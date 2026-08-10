@@ -1,0 +1,312 @@
+"""Canonical-to-native inputs for the official UniDriveVLA detector."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+from cwmdrivevla.datasets.transforms.trajectory import convert_trajectory_xy
+from cwmdrivevla.engine import BaseProcessor, unbatch_canonical
+
+
+def _required(mapping: Mapping[str, Any], path: str) -> Any:
+    value: Any = mapping
+    for part in path.split("."):
+        if not isinstance(value, Mapping) or part not in value:
+            raise ValueError(f"UniDriveVLA requires canonical field {path}")
+        value = value[part]
+    if value is None:
+        raise ValueError(f"UniDriveVLA requires canonical field {path}")
+    return value
+
+
+def _camera_order(sample: Mapping[str, Any], images: Mapping[str, Any]) -> list[str]:
+    configured = sample["sensors"].get("camera_names")
+    if isinstance(configured, Sequence) and not isinstance(configured, (str, bytes)):
+        names = [str(name) for name in configured if name in images]
+        if names:
+            return names
+    return list(images)
+
+
+def _image_tensor(value: Any) -> torch.Tensor:
+    if isinstance(value, (str, Path)):
+        raise ValueError(
+            "UniDriveVLA image paths require the configured official native image transform"
+        )
+    tensor = torch.as_tensor(value)
+    if tensor.ndim != 3:
+        raise ValueError(f"UniDriveVLA images must be 3-D, got {tuple(tensor.shape)}")
+    if tensor.shape[-1] in (1, 3, 4):
+        tensor = tensor[..., :3].permute(2, 0, 1)
+    if tensor.shape[0] != 3:
+        raise ValueError(f"UniDriveVLA images must have three channels, got {tuple(tensor.shape)}")
+    return tensor.contiguous().float()
+
+
+def _stack(values: list[Any]) -> Any:
+    tensors = [torch.as_tensor(value) for value in values]
+    try:
+        return torch.stack(tensors)
+    except (RuntimeError, TypeError):
+        return tensors
+
+
+def _present(mapping: Mapping[str, Any], name: str) -> Any:
+    value = mapping.get(name)
+    return None if value is None else value
+
+
+def _trajectory_offsets(
+    value: Any, representation: Any, coordinate_system: Any
+) -> torch.Tensor:
+    return convert_trajectory_xy(
+        value,
+        source_coordinate_system=coordinate_system,
+        source_representation=representation or "offset",
+        target_coordinate_system="x_forward_y_left_z_up",
+        target_representation="offset",
+    )
+
+
+def _sample_polyline(value: Any, sample_num: int) -> np.ndarray:
+    points = np.asarray(value, dtype=np.float32)
+    if points.ndim != 2 or points.shape[0] < 2 or points.shape[1] < 2:
+        raise ValueError(
+            f"UniDriveVLA map polylines require shape (N>=2, >=2), got {points.shape}"
+        )
+    points = points[:, :2]
+    segment_lengths = np.linalg.norm(np.diff(points, axis=0), axis=-1)
+    cumulative = np.concatenate([[0.0], np.cumsum(segment_lengths)])
+    if cumulative[-1] <= 0:
+        return np.repeat(points[:1], sample_num, axis=0)
+    distances = np.linspace(0.0, cumulative[-1], sample_num)
+    return np.stack(
+        [np.interp(distances, cumulative, points[:, axis]) for axis in range(2)],
+        axis=-1,
+    ).astype(np.float32)
+
+
+def _permute_polyline(line: np.ndarray, *, padding: float = 1e5) -> np.ndarray:
+    sample_num = len(line)
+    permutation_count = 2 * (sample_num - 1)
+    if np.allclose(line[0], line[-1], atol=1e-3):
+        core = line[:-1]
+        permutations = [np.roll(core, shift, axis=0) for shift in range(sample_num - 1)]
+        flipped = np.flip(core, axis=0)
+        permutations.extend(
+            np.roll(flipped, shift, axis=0) for shift in range(sample_num - 1)
+        )
+        result = np.zeros((permutation_count, sample_num, 2), dtype=np.float32)
+        result[:, :-1] = np.stack(permutations)
+        result[:, -1] = result[:, 0]
+        return result
+    result = np.full((permutation_count, sample_num, 2), padding, dtype=np.float32)
+    result[0] = line
+    result[1] = np.flip(line, axis=0)
+    return result
+
+
+class UniDriveVLAProcessor(BaseProcessor):
+    """Build the keyword arguments consumed by the preserved detector.
+
+    A native transform may be injected for path-backed samples. It receives one
+    unbatched canonical sample and must return an official-style native mapping.
+    Tensor-backed canonical samples are converted without importing MMDetection.
+    """
+
+    def __init__(
+        self,
+        config: Mapping[str, Any],
+        *,
+        native_transform: Callable[..., Mapping[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(config)
+        self.flavor = str(self.config.get("FLAVOR", "nuscenes")).lower()
+        if self.flavor not in {"nuscenes", "bench2drive"}:
+            raise ValueError("UniDriveVLA FLAVOR must be nuscenes or bench2drive")
+        self.native_transform = native_transform
+
+    def prepare(self, canonical_batch: Mapping[str, Any], *, training: bool) -> dict[str, Any]:
+        samples = unbatch_canonical(canonical_batch)
+        native_samples = [self._sample(sample, training=training) for sample in samples]
+        keys = set().union(*(sample.keys() for sample in native_samples))
+        result: dict[str, Any] = {}
+        list_keys = {
+            "img_metas", "gt_bboxes_3d", "gt_labels_3d", "gt_map_pts",
+            "gt_map_labels", "gt_agent_fut_trajs", "gt_agent_fut_masks",
+        }
+        for key in keys:
+            values = [sample.get(key) for sample in native_samples]
+            if any(value is None for value in values):
+                continue
+            result[key] = values if key in list_keys else _stack(values)
+        if self.flavor == "bench2drive" and training:
+            if "gt_ego_fut_trajs" in result:
+                result["gt_ego_fut_trajs_2hz"] = result["gt_ego_fut_trajs"]
+            if "gt_ego_fut_masks" in result:
+                result["gt_ego_fut_masks_2hz"] = result["gt_ego_fut_masks"]
+        return result
+
+    def _sample(self, sample: Mapping[str, Any], *, training: bool) -> dict[str, Any]:
+        if self.native_transform is not None:
+            transformed = self.native_transform(sample, training=training)
+            if not isinstance(transformed, Mapping):
+                raise TypeError("UniDriveVLA native transform must return a mapping")
+            output = dict(transformed)
+            images = _required(sample, "sensors.images")
+            if not isinstance(images, Mapping):
+                raise ValueError("UniDriveVLA sensors.images must be a camera mapping")
+            names = _camera_order(sample, images)
+        else:
+            images = _required(sample, "sensors.images")
+            if not isinstance(images, Mapping):
+                raise ValueError("UniDriveVLA sensors.images must be a camera mapping")
+            names = _camera_order(sample, images)
+            image_values = [_image_tensor(images[name]) for name in names]
+            projections = _required(sample, "sensors.projection")
+            sizes = _required(sample, "sensors.image_size")
+            if not isinstance(projections, Mapping) or not isinstance(sizes, Mapping):
+                raise ValueError("UniDriveVLA projection and image_size must be camera mappings")
+            projection = torch.stack(
+                [torch.as_tensor(projections[name], dtype=torch.float32) for name in names]
+            )
+            image_wh = torch.as_tensor(
+                [[float(sizes[name][1]), float(sizes[name][0])] for name in names],
+                dtype=torch.float32,
+            )
+            output = {
+                "img": torch.stack(image_values),
+                "projection_mat": projection,
+                "image_wh": image_wh,
+            }
+        timestamp = sample["meta"].get("timestamp")
+        timestamp = 0.0 if timestamp is None else float(timestamp)
+        if self.flavor == "nuscenes" and abs(timestamp) > 1e4:
+            timestamp /= 1e6
+        pose = sample["ego"].get("pose")
+        global_pose = np.eye(4, dtype=np.float32) if pose is None else np.asarray(
+            pose, dtype=np.float32
+        )
+        lidar = sample["sensors"].get("lidar")
+        if isinstance(lidar, Mapping) and lidar.get("lidar_to_ego") is not None:
+            global_pose = global_pose @ np.asarray(lidar["lidar_to_ego"], dtype=np.float32)
+        meta = {
+            "sample_idx": sample["meta"].get("sample_id"),
+            "token": sample["meta"].get("sample_id"),
+            "scene_token": sample["meta"].get("scene_id"),
+            "timestamp": timestamp,
+            "camera_names": names,
+            "T_global": global_pose,
+            "T_global_inv": np.linalg.inv(global_pose).astype(np.float32),
+        }
+        tracking = sample.get("targets", {}).get("tracking")
+        if isinstance(tracking, Mapping) and tracking.get("instance_ids") is not None:
+            meta["instance_id"] = np.asarray(tracking["instance_ids"], dtype=np.int64)
+        output.setdefault("timestamp", torch.tensor(timestamp, dtype=torch.float64))
+        output.setdefault("img_metas", meta)
+        status = sample["ego"].get("status")
+        history = sample["ego"].get("history")
+        command = sample["navigation"].get("command")
+        if status is not None:
+            output["ego_status"] = torch.as_tensor(status, dtype=torch.float32)
+        if history is not None:
+            output["hist_traj"] = torch.as_tensor(history, dtype=torch.float32)
+        if command is not None:
+            output["gt_ego_fut_cmd"] = torch.as_tensor(command, dtype=torch.float32)
+        focal = self._focal(sample, names)
+        if focal is not None:
+            output["focal"] = focal
+        if training:
+            self._targets(output, sample.get("targets", {}))
+        return output
+
+    @staticmethod
+    def _focal(sample: Mapping[str, Any], names: list[str]) -> torch.Tensor | None:
+        calibration = sample["sensors"].get("calibration")
+        if not isinstance(calibration, Mapping):
+            return None
+        values = []
+        for name in names:
+            item = calibration.get(name)
+            if not isinstance(item, Mapping) or item.get("intrinsic") is None:
+                return None
+            intrinsic = np.asarray(item["intrinsic"])
+            values.append(float(intrinsic[0, 0]))
+        return torch.as_tensor(values, dtype=torch.float32)
+
+    def _targets(self, output: dict[str, Any], targets: Mapping[str, Any]) -> None:
+        detection = _present(targets, "detection")
+        if isinstance(detection, Mapping):
+            if detection.get("boxes") is not None:
+                boxes = torch.as_tensor(detection["boxes"], dtype=torch.float32).clone()
+                if boxes.ndim == 2 and boxes.shape[1] > 6:
+                    boxes[:, 6] = torch.remainder(boxes[:, 6] + np.pi, 2 * np.pi) - np.pi
+                output["gt_bboxes_3d"] = boxes
+            if detection.get("labels") is not None:
+                output["gt_labels_3d"] = torch.as_tensor(detection["labels"], dtype=torch.long)
+            if detection.get("attributes") is not None:
+                output["gt_attr_labels"] = torch.as_tensor(
+                    detection["attributes"], dtype=torch.long
+                )
+        map_target = _present(targets, "map")
+        if isinstance(map_target, Mapping):
+            if map_target.get("vectors") is not None:
+                vectors = map_target["vectors"]
+                if isinstance(vectors, (np.ndarray, torch.Tensor)) and vectors.ndim == 4:
+                    output["gt_map_pts"] = torch.as_tensor(vectors, dtype=torch.float32)
+                elif len(vectors) and all(np.asarray(vector).ndim == 3 for vector in vectors):
+                    output["gt_map_pts"] = torch.as_tensor(
+                        np.stack(vectors), dtype=torch.float32
+                    )
+                else:
+                    sample_num = int(self.config.get("MAP_SAMPLE_NUM", 20))
+                    output["gt_map_pts"] = torch.as_tensor(
+                        np.stack(
+                            [
+                                _permute_polyline(_sample_polyline(vector, sample_num))
+                                for vector in vectors
+                            ]
+                        )
+                        if len(vectors)
+                        else np.empty((0, 2 * (sample_num - 1), sample_num, 2)),
+                        dtype=torch.float32,
+                    )
+            if map_target.get("labels") is not None:
+                output["gt_map_labels"] = torch.as_tensor(map_target["labels"], dtype=torch.long)
+        motion = _present(targets, "motion")
+        if isinstance(motion, Mapping):
+            if motion.get("future") is not None:
+                output["gt_agent_fut_trajs"] = torch.as_tensor(motion["future"], dtype=torch.float32)
+            if motion.get("future_mask") is not None:
+                output["gt_agent_fut_masks"] = torch.as_tensor(motion["future_mask"])
+        planning = _present(targets, "planning")
+        if isinstance(planning, Mapping):
+            if planning.get("trajectory") is not None:
+                output["gt_ego_fut_trajs"] = _trajectory_offsets(
+                    planning["trajectory"],
+                    planning.get("representation"),
+                    planning.get("coordinate_system", "x_forward_y_left_z_up"),
+                )
+            if planning.get("mask") is not None:
+                output["gt_ego_fut_masks"] = torch.as_tensor(planning["mask"])
+            if planning.get("command") is not None:
+                output["gt_ego_fut_cmd"] = torch.as_tensor(planning["command"], dtype=torch.float32)
+        occupancy = _present(targets, "occupancy")
+        if isinstance(occupancy, Mapping):
+            dense = occupancy.get("dense", occupancy.get("labels"))
+            if dense is not None:
+                output["gt_occ_dense"] = torch.as_tensor(dense)
+        depth = _present(targets, "depth")
+        if isinstance(depth, Mapping) and depth.get("depth") is not None:
+            output["gt_depth"] = torch.as_tensor(depth["depth"], dtype=torch.float32)
+        ego_state = _present(targets, "ego_state")
+        if isinstance(ego_state, Mapping) and ego_state.get("valid_mask") is not None:
+            output["ego_status_mask"] = torch.as_tensor(ego_state["valid_mask"])
+
+
+__all__ = ["UniDriveVLAProcessor"]

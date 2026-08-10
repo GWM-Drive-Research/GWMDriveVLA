@@ -1,0 +1,31 @@
+DATASET: NAVSIMDataset
+SPLIT: train
+
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+
+SOURCE:
+  # scene_log | autovla_json | feature_cache
+  TYPE: scene_log
+  LOG_PATH: /path/to/navsim/logs/trainval
+  SENSOR_ROOT: /path/to/navsim/sensor_blobs/trainval
+  HISTORY_FRAMES: 4
+  FUTURE_FRAMES: 10
+  LOAD_SENSORS: true
+
+INPUTS:
+  - images
+  - ego_status
+  - ego_history
+  - navigation
+
+TASKS:
+  planning:
+    FUTURE_STEPS: 10
+    INTERVAL_SECONDS: 0.5
+
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 4
+  SHUFFLE: true

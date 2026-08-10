@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cwmdrivevla-clean"
+version = "0.1.0"
+description = "Unified datasets, models, training, and evaluation for driving VLA methods"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "PyYAML>=6"]
+
+[project.scripts]
+cwmdrivevla-eval = "cwmdrivevla.evaluation.cli:main"
+
+[project.optional-dependencies]
+data = ["Pillow>=9", "PyYAML>=6", "torch>=2"]
+evaluation = ["nuscenes-devkit>=1.1.11", "scikit-image>=0.21", "scipy>=1.11"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["cwmdrivevla*"]

@@ -1,0 +1,101 @@
+"""OpenStereo-style explicit Dataset lookup and DataLoader construction."""
+
+from .collate import canonical_collate
+from .bench2drive import Bench2DriveDataset
+from .config import normalized_config
+from .errors import DatasetConfigError, MissingDependencyError
+from .multimodal import MultimodalConversationDataset
+from .navsim import NAVSIMDataset
+from .nuscenes import NuScenesDataset
+from .transformed import TransformedDataset
+from .transforms import build_dataset_transforms
+from .waymo import WaymoDataset
+
+DATASETS = {
+    "bench2drive": Bench2DriveDataset,
+    "multimodalconversation": MultimodalConversationDataset,
+    "navsim": NAVSIMDataset,
+    "nuscenes": NuScenesDataset,
+    "waymo": WaymoDataset,
+}
+
+
+def _canonical_name(value):
+    return "".join(character for character in str(value).lower() if character.isalnum()).removesuffix("dataset")
+
+
+def _dataset_config(config):
+    value = normalized_config(config)
+    nested = value.get("DATA_CONFIG")
+    if isinstance(nested, dict):
+        return nested
+    # Dataset files intentionally use top-level keys, while evaluation files use
+    # DATA for benchmark metadata and sidecars.  After config composition the
+    # explicit top-level DATASET must therefore take precedence over evaluator
+    # DATA; otherwise the evaluator section is mistaken for the physical reader.
+    if "DATASET" in value:
+        return value
+    nested = value.get("DATA")
+    if isinstance(nested, dict):
+        return nested
+    return value
+
+
+def available_datasets():
+    return tuple(DATASETS)
+
+
+def build_dataset(config):
+    value = _dataset_config(config)
+    name = value.get("DATASET", value.get("NAME"))
+    constructor = DATASETS.get(_canonical_name(name))
+    if constructor is None:
+        raise DatasetConfigError(
+            f"Unknown Dataset {name!r}; available Datasets: {list(DATASETS)}"
+        )
+    return constructor(value)
+
+
+def build_dataloader(
+    config,
+    *,
+    distributed=False,
+    training=False,
+):
+    try:
+        from torch.utils.data import DataLoader, DistributedSampler
+    except ImportError as exc:
+        raise MissingDependencyError(
+            "PyTorch is required to build a DataLoader; Dataset objects can still be used directly"
+        ) from exc
+    value = normalized_config(config)
+    loader_config = value.get("DATALOADER", {})
+    if not isinstance(loader_config, dict):
+        raise DatasetConfigError("DATALOADER configuration must be a mapping")
+    dataset = build_dataset(value)
+    transform = build_dataset_transforms(_dataset_config(value), training=training)
+    if transform:
+        dataset = TransformedDataset(dataset, transform)
+    shuffle = bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False)))
+    sampler = DistributedSampler(dataset, shuffle=shuffle) if distributed else None
+    if sampler is not None:
+        shuffle = False
+    return DataLoader(
+        dataset,
+        batch_size=int(loader_config.get("BATCH_SIZE", value.get("BATCH_SIZE", 1))),
+        shuffle=shuffle,
+        sampler=sampler,
+        num_workers=int(loader_config.get("NUM_WORKERS", value.get("NUM_WORKERS", 0))),
+        pin_memory=bool(loader_config.get("PIN_MEMORY", False)),
+        drop_last=bool(loader_config.get("DROP_LAST", False)),
+        collate_fn=canonical_collate,
+    )
+
+
+__all__ = [
+    "DATASETS",
+    "available_datasets",
+    "build_dataset",
+    "build_dataloader",
+    "TransformedDataset",
+]

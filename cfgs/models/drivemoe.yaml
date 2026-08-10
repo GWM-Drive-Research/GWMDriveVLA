@@ -1,0 +1,18 @@
+MODEL:
+  NAME: DriveMoE
+  # DriveMoE model source is bundled in cwmdrivevla/models/drivemoe.
+  OFFICIAL_CONFIG_FILE: /absolute/path/to/drivemoe_stage1_closed_loop.yaml
+  STATISTICS_PATH: /absolute/path/to/b2d_statistics.json
+  # Optional base for relative pretrained-model/checkpoint paths in the official config.
+  WORKING_DIRECTORY: /absolute/path/to/drivemoe_artifacts
+  INTERVAL_SECONDS: 0.1
+  # Stage, train_vlm, LoRA, optimizer values, and schedules come from the
+  # official Hydra config unless explicitly overridden here.
+  USE_8BIT_OPTIMIZER: true
+
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  GRADIENT_ACCUMULATION_STEPS: 1
+  MAX_GRAD_NORM: 1.0

@@ -1,0 +1,31 @@
+DATASET: WaymoDataset
+ROOT: /path/to/waymo_e2e
+SPLIT: training
+
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+
+SOURCE:
+  # autovla_json is dependency-light; waymo_e2e/raw reads official TFRecord + LMDB.
+  TYPE: autovla_json
+  PATH: /path/to/autovla_waymo_json
+  SENSOR_ROOT: /path/to/waymo_e2e
+  RAW_TRAJECTORY_FREQ: 4
+  MODEL_FREQ: 2
+
+INPUTS:
+  - images
+  - ego_status
+  - ego_history
+  - navigation
+
+TASKS:
+  planning:
+    INTERVAL_SECONDS: 0.5
+  language: {}
+
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 4
+  SHUFFLE: true

@@ -1,0 +1,26 @@
+DATA:
+  NAME: nuscenes
+  DATA_ROOT: ../../data/nuscenes
+  VERSION: v1.0-trainval
+  SPLIT: val
+  # Token-keyed canonical map and motion targets. Detection/tracking use the devkit dataset.
+  GROUND_TRUTH: ../../data/nuscenes/evaluation/perception_ground_truth.pkl
+
+EVALUATION:
+  TASKS:
+    - NAME: detection
+      PROTOCOLS:
+        - NAME: official
+          VERSION: "1"
+    - NAME: tracking
+      PROTOCOLS:
+        - NAME: official
+          VERSION: "1"
+    - NAME: map
+      PROTOCOLS:
+        - NAME: official
+          VERSION: "1"
+    - NAME: motion
+      PROTOCOLS:
+        - NAME: official
+          VERSION: "1"

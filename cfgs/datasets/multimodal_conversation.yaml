@@ -1,0 +1,25 @@
+DATASET: MultimodalConversationDataset
+ROOT: /path/to/media
+SPLIT: train
+
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+
+SOURCE:
+  # conversation | json | jsonl | unidrive_ar | vqa
+  TYPE: unidrive_ar
+  PATHS:
+    - /path/to/unidrive_ar.jsonl
+    - /path/to/vqa.json
+
+# LANGUAGE and IMAGES are defaults for this Dataset and may be omitted.
+INPUTS:
+  - images
+TASKS:
+  language: {}
+
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 4
+  SHUFFLE: true

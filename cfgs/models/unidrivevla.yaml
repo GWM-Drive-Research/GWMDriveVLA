@@ -1,0 +1,18 @@
+MODEL:
+  NAME: UniDriveVLA
+  FLAVOR: nuscenes
+  OFFICIAL_CONFIG_FILE: ""
+  CHECKPOINT: ""
+  # Defaults to the bundled flavor root. Relative paths resolve from that root.
+  WORKING_DIRECTORY: ""
+  # Values consumed by the pinned official config, for example:
+  # VLM_PRETRAINED_PATH, OCCWORLD_VAE_PATH, DATA_INFOS_ROOT, NUM_GPUS.
+  CONFIG_ENV: {}
+  INTERVAL_SECONDS: 0.5
+  # Optimizer, parameter-wise multipliers, clipping, and schedule are read
+  # from OFFICIAL_CONFIG_FILE. Set LEARNING_RATE/WEIGHT_DECAY only to override.
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  GRADIENT_ACCUMULATION_STEPS: 1

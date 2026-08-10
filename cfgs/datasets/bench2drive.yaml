@@ -1,0 +1,38 @@
+DATASET: Bench2DriveDataset
+ROOT: /path/to/Bench2Drive
+SPLIT: train
+
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+
+SOURCE:
+  # raw_route | drivemoe_window | unidrive_info
+  TYPE: unidrive_info
+  ANN_FILE: /path/to/b2d_infos_train.pkl
+  # UniDriveVLA map supervision sidecar; omit when map_annos is in ANN_FILE.
+  MAP_FILE: /path/to/b2d_map_infos.pkl
+
+INPUTS:
+  - images
+  - lidar
+  - calibration
+  - ego_status
+  - ego_pose
+  - navigation
+
+TASKS:
+  planning:
+    FUTURE_STEPS: 6
+    INTERVAL_SECONDS: 0.5
+  detection: {}
+  tracking: {}
+  map: {}
+  motion: {}
+  ego_state: {}
+  # depth: {}  # Uses gt_depth, or LAZ + laspy when no precomputed target exists.
+
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 4
+  SHUFFLE: true

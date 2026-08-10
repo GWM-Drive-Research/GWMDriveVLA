@@ -1,0 +1,15 @@
+DriveMoE model source notice
+============================
+
+The model implementation files in this directory were copied from:
+
+  https://github.com/Thinklab-SJTU/DriveMoE
+  revision e39df2f
+
+Only the files needed to construct and execute the DriveMoE model were copied. Package imports
+were rewritten from the upstream `src.model` namespace to this package; model computation and
+state-dict-producing attributes were not intentionally changed.
+
+The pinned upstream revision did not contain a repository-level license file. Redistribution
+permission must therefore be confirmed with the upstream authors before a public release. The
+license header embedded in `scheduler.py` is retained from that individual upstream file.
