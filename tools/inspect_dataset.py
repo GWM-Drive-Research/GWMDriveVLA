@@ -13,6 +13,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from cwmdrivevla.datasets.inspect import inspect_dataset_config
+from cwmdrivevla.utils.config import deep_merge
 
 
 def load_config(path):
@@ -28,11 +29,19 @@ def load_config(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True)
+    parser.add_argument(
+        "--config",
+        required=True,
+        action="append",
+        help="experiment YAML/JSON; repeat only to merge machine-local overrides",
+    )
     parser.add_argument("--limit", type=int, default=3)
     parser.add_argument("--output")
     args = parser.parse_args(argv)
-    report = inspect_dataset_config(load_config(args.config), args.limit)
+    config = {}
+    for path in args.config:
+        config = deep_merge(config, load_config(path))
+    report = inspect_dataset_config(config, args.limit)
     payload = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
         Path(args.output).write_text(payload + "\n", encoding="utf-8")

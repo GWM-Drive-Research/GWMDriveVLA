@@ -75,6 +75,16 @@ def _working_directory(path: Path):
         os.chdir(previous)
 
 
+def _resolve_official_config_path(value: str | Path) -> Path:
+    """Resolve bundled configs/assets first, then the active working directory."""
+
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        return path
+    bundled = Path(__file__).resolve().parent / path
+    return bundled if bundled.is_file() else path.resolve()
+
+
 def _load_official_checkpoint(model: torch.nn.Module, value: str | Path):
     path = Path(value).expanduser()
     if not path.is_file():
@@ -124,6 +134,11 @@ class DriveMoETrainer(Trainer):
                 native_config.get("WORKING_DIRECTORY") or Path.cwd()
             ).expanduser()
             with _working_directory(working_directory):
+                config_path = _resolve_official_config_path(config_path)
+                if not config_path.is_file():
+                    raise ModelConfigError(
+                        f"DriveMoE official config does not exist: {config_path}"
+                    )
                 if not OmegaConf.has_resolver("eval"):
                     OmegaConf.register_new_resolver("eval", _safe_arithmetic)
                 self.official_config = _rewrite_official_targets(
@@ -152,6 +167,11 @@ class DriveMoETrainer(Trainer):
                     tokenizer_padding=official.tokenizer_padding,
                 )
             processor_config = dict(native_config)
+            statistics = processor_config.get("STATISTICS_PATH")
+            if statistics:
+                processor_config["STATISTICS_PATH"] = str(
+                    _resolve_official_config_path(statistics)
+                )
             processor_config.setdefault(
                 "FLOW_SAMPLING", official.get("flow_sampling", "beta")
             )
@@ -204,6 +224,7 @@ class DriveMoETrainer(Trainer):
         if not isinstance(native_output, (tuple, list)) or len(native_output) != 3:
             raise TypeError("DriveMoE infer_action must return actions and router logits")
         actions, camera_logits, scenario_logits = native_output
+        normalized_actions = torch.as_tensor(actions).detach().cpu().numpy()
         trajectories = self.processor.recover_actions(actions).detach().cpu().numpy()
         camera_ids = camera_logits.argmax(dim=-1).detach().cpu().tolist()
         final_scenario = (
@@ -222,9 +243,15 @@ class DriveMoETrainer(Trainer):
                 },
                 "camera_routing": {"class_id": int(camera_id)},
                 "scenario_routing": {"class_id": int(scenario_id)},
+                "action_prediction": {
+                    "action": action,
+                    "trajectory": trajectory,
+                    "camera_route": int(camera_id),
+                    "scenario_route": int(scenario_id),
+                },
             }
-            for trajectory, camera_id, scenario_id in zip(
-                trajectories, camera_ids, scenario_ids, strict=True
+            for action, trajectory, camera_id, scenario_id in zip(
+                normalized_actions, trajectories, camera_ids, scenario_ids, strict=True
             )
         ]
 

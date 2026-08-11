@@ -1,0 +1,39 @@
+# DriveMoE stage-2 training; CHECKPOINT must point to the stage-1 model.
+RUN:
+  MODE: train
+
+DATASET: Bench2DriveDataset
+SPLIT: train
+SOURCE:
+  TYPE: drivemoe_window
+  PATH: /path/to/b2d_action/train
+  INTERVAL_SECONDS: 0.1
+INPUTS: [images, ego_status, navigation]
+TASKS:
+  planning:
+    FUTURE_STEPS: 10
+    INTERVAL_SECONDS: 0.1
+  camera_routing: {}
+  scenario_routing: {}
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+DATALOADER:
+  BATCH_SIZE: 8
+  NUM_WORKERS: 8
+  SHUFFLE: true
+
+MODEL:
+  NAME: DriveMoE
+  OFFICIAL_CONFIG_FILE: official_configs/train/DriveMoE/stage2_closed_loop.yaml
+  STATISTICS_PATH: official_configs/statistics/b2d_statistics.json
+  WORKING_DIRECTORY: /path/to/drivemoe_artifacts
+  CHECKPOINT: /path/to/drivemoe_stage1.pt
+  INTERVAL_SECONDS: 0.1
+  USE_8BIT_OPTIMIZER: true
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  GRADIENT_ACCUMULATION_STEPS: 1
+  MAX_GRAD_NORM: 1.0

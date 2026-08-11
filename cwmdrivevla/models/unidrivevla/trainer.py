@@ -99,6 +99,16 @@ def _activate_project_flavor(flavor: str) -> Path:
     return project_root
 
 
+def _resolve_official_config_path(project_root: Path, value: str | Path) -> Path:
+    """Resolve a native config from the selected bundled project flavor."""
+
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        return path
+    bundled = project_root / path
+    return bundled if bundled.is_file() else path.resolve()
+
+
 def _install_qwen_overlay(package_root: Path) -> None:
     try:
         import transformers
@@ -205,7 +215,12 @@ class UniDriveVLATrainer(Trainer):
                 raise ModelConfigError(
                     "UniDriveVLA requires its pinned Transformers 4.57.1, mmcv, and mmdet"
                 ) from exc
-            official = Config.fromfile(str(Path(config_path).expanduser().resolve()))
+            config_path = _resolve_official_config_path(project_root, config_path)
+            if not config_path.is_file():
+                raise ModelConfigError(
+                    f"UniDriveVLA official config does not exist: {config_path}"
+                )
+            official = Config.fromfile(str(config_path))
             self.official_config = official
             model = build_detector(
                 official.model,
@@ -394,4 +409,5 @@ __all__ = [
     "UniDriveVLATrainer",
     "_install_mmcv_deepspeed_compatibility",
     "_official_environment",
+    "_resolve_official_config_path",
 ]

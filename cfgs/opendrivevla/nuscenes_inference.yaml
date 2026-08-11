@@ -1,0 +1,41 @@
+# OpenDriveVLA nuScenes open-loop inference from the official generated caches.
+RUN:
+  MODE: inference
+
+DATASET: NuScenesDataset
+ROOT: /path/to/nuscenes
+SPLIT: val
+SOURCE:
+  TYPE: opendrivevla
+  ANN_FILE: /path/to/nuscenes_infos_temporal_val.pkl
+  CONTEXT_CACHE: /path/to/cached_nuscenes_info_val.pkl
+  FEATURE_ROOT: /path/to/uniad_results_for_vlm/val
+  FEATURE_TEMPLATE: "{sample_id}.pth"
+  FEATURE_REQUIRED: true
+INPUTS: [images, lidar, calibration, ego_status, ego_history, navigation, uniad_feature]
+TASKS:
+  planning:
+    FUTURE_STEPS: 6
+    INTERVAL_SECONDS: 0.5
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 4
+  SHUFFLE: false
+
+MODEL:
+  NAME: OpenDriveVLA
+  MODEL_PATH: /path/to/OpenDriveVLA-checkpoint
+  FUTURE_STEPS: 6
+  INTERVAL_SECONDS: 0.5
+  MAX_NEW_TOKENS: 512
+  DEVICE_MAP: auto
+  AUTOCAST_DTYPE: bfloat16
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  MOVE_MODEL_TO_DEVICE: false
+  GRADIENT_ACCUMULATION_STEPS: 1

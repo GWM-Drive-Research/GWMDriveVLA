@@ -1,118 +1,139 @@
 # CWMDriveVLA
 
 CWMDriveVLA is a source-contained framework for reproducing and developing
-vision-language-action methods for autonomous driving. It unifies dataset
-access, model integration, training, prediction export, and protocol-specific
-evaluation without rewriting the native model networks.
+vision-language-action methods for autonomous driving. It gives different
+methods one dataset contract, one train/inference lifecycle, and explicit
+benchmark protocols without rewriting their native model networks.
 
-The release currently integrates
+The release integrates
 [AutoVLA](https://github.com/ucla-mobility/AutoVLA),
 [DriveMoE](https://github.com/Thinklab-SJTU/DriveMoE),
 [OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA), and
 [UniDriveVLA](https://github.com/xiaomi-research/unidrivevla). Required model
-source is bundled inside `cwmdrivevla`; runtime code does not import a
-repository-level `third_party` checkout.
+source and native model configuration are kept inside each model package;
+runtime code never imports a repository-level `third_party` checkout.
 
 ## Highlights
 
 - **One data contract:** every dataset returns `meta`, `sensors`, `ego`,
   `navigation`, `features`, and `targets`.
-- **Explicit data boundaries:** Readers decode storage formats; Tasks build
-  semantic targets; Processors convert canonical batches into native model
-  inputs.
-- **Preserved native models:** each method keeps the necessary upstream model
-  closure and model-specific behavior.
+- **Clear ownership:** Readers decode storage, Tasks build supervision,
+  dataset transforms augment canonical samples, and Processors adapt them to a
+  native model.
+- **Native model preservation:** each integration keeps the necessary official
+  model closure and method-specific configuration.
 - **One lifecycle:** the shared Trainer owns AMP, optimization, checkpointing,
-  prediction export, and train/predict loops.
-- **Protocol-aware evaluation:** evaluators are selected by
-  `(dataset, task, protocol, version)`, not by model name.
-- **Composable YAML:** dataset, model, experiment, evaluation, and machine-local
-  configuration can be combined without editing source files.
+  train/predict loops, and canonical prediction export.
+- **Protocol-aware evaluation:** metrics are selected by
+  `(dataset, task, protocol, version)`, never by model name.
+- **One experiment file:** a public YAML under `cfgs/<model>/` describes the
+  complete dataset-reader-task-model-trainer route. A second YAML is needed
+  only for machine-local paths.
 
 ## Supported integrations
 
-| Method | Reproduced data route | Model package |
+| Method | Reproduced route | Public experiments |
 |---|---|---|
-| AutoVLA | nuScenes, NAVSIM, and Waymo VLA/planning routes | [`cwmdrivevla/models/autovla`](cwmdrivevla/models/autovla) |
-| DriveMoE | Bench2Drive action/planning with expert routing | [`cwmdrivevla/models/drivemoe`](cwmdrivevla/models/drivemoe) |
-| OpenDriveVLA | nuScenes temporal/context records plus UniAD feature cache | [`cwmdrivevla/models/opendrivevla`](cwmdrivevla/models/opendrivevla) |
-| UniDriveVLA | nuScenes and Bench2Drive unified perception/planning | [`cwmdrivevla/models/unidrivevla`](cwmdrivevla/models/unidrivevla) |
+| AutoVLA | NAVSIM/nuPlan training and nuScenes open-loop inference | [`cfgs/autovla`](cfgs/autovla) |
+| DriveMoE | Bench2Drive stage-1/stage-2 training and open-loop action/router inference | [`cfgs/drivemoe`](cfgs/drivemoe) |
+| OpenDriveVLA | nuScenes temporal/context/UniAD caches and NAVSIM UniAD feature caches | [`cfgs/opendrivevla`](cfgs/opendrivevla) |
+| UniDriveVLA | nuScenes and Bench2Drive unified perception/planning | [`cfgs/unidrivevla`](cfgs/unidrivevla) |
 
-Physical datasets include nuScenes, NAVSIM, Bench2Drive, Waymo, and multimodal
-conversation data. See the [model guide](docs/1.model_zoo.md) for integration
-boundaries and the [dataset guide](docs/2.prepare_dataset.md) for exact Reader
-and preprocessing-artifact routes.
+Physical dataset support also includes raw nuScenes, NAVSIM, Bench2Drive,
+Waymo, and multimodal conversation exports. See the
+[model zoo](docs/1.model_zoo.md) and
+[dataset guide](docs/2.prepare_dataset.md) for exact boundaries.
 
-## Getting started
+## Quick start
 
-Python 3.10 or newer is required. Start from the official dependency
-environment for the method you want to run, then install this package:
+Use the official dependency environment for the method you want to run, then:
 
 ```bash
-git clone -b clean-release https://github.com/liyiersan/CWMDriveVLA.git
+git clone -b release_v1 https://github.com/XiandaGuo/CWMDriveVLA.git
 cd CWMDriveVLA
 pip install -e .
 pip install -e ".[data,evaluation]"  # optional dataset/evaluation dependencies
 ```
 
-Inspect a configured dataset before loading a model:
+Copy the path fields you need into an untracked `local.yaml`, then inspect the
+same experiment that you will train or evaluate:
 
 ```bash
 python tools/inspect_dataset.py \
-  --config cfgs/datasets/navsim.yaml \
+  --config cfgs/autovla/navsim_sft_train.yaml \
+  --config local.yaml \
   --limit 2
+
+python tools/train.py \
+  --config cfgs/autovla/navsim_sft_train.yaml \
+  --config local.yaml \
+  --output-dir output/autovla_sft
 ```
 
-Run training, prediction export, and evaluation through the four stable entry
-points under `tools/`. The complete commands and path-override pattern are in
-the [getting-started tutorial](docs/0.get_started.md).
+Export canonical predictions and score one explicit protocol:
+
+```bash
+python tools/inference.py \
+  --config cfgs/drivemoe/bench2drive_open_loop_eval.yaml \
+  --config local.yaml \
+  --output-dir output/drivemoe_open_loop
+
+python tools/eval.py \
+  --config cfgs/evaluation/bench2drive/action_drivemoe_v1.yaml \
+  --predictions output/drivemoe_open_loop/predictions.jsonl \
+  --output output/drivemoe_open_loop/metrics.json
+```
+
+The [getting-started guide](docs/0.get_started.md) explains path overrides and
+the full workflow.
 
 ## Documentation
 
-- [0. Getting started](docs/0.get_started.md) — installation and the first
-  inspect/train/inference/evaluation workflow.
-- [1. Model zoo](docs/1.model_zoo.md) — supported model families, data routes,
+- [0. Getting started](docs/0.get_started.md) — first inspect, train,
+  inference, and evaluation run.
+- [1. Model zoo](docs/1.model_zoo.md) — supported methods, experiments,
   checkpoints, and environment boundaries.
-- [2. Prepare datasets](docs/2.prepare_dataset.md) — Reader types, canonical
-  samples, preprocessing artifacts, and dataset preparation.
-- [3. Detailed configuration](docs/3.detailed_config.md) — YAML composition and
-  all framework configuration sections.
-- [4. Create a model integration](docs/4.how_to_create_your_model.md) — the
-  minimal model, optional Processor, Trainer, registry, and YAML workflow.
+- [2. Prepare datasets](docs/2.prepare_dataset.md) — Reader routes, canonical
+  samples, and generated preprocessing assets.
+- [3. Detailed configuration](docs/3.detailed_config.md) — public experiments,
+  local overrides, native configs, and every YAML section.
+- [4. Create a model integration](docs/4.how_to_create_your_model.md) — native
+  model closure, optional Processor, Trainer, registration, and experiment.
 - [5. Evaluation](docs/5.evaluation.md) — prediction records, built-in
-  protocols, ground truth, and closed-loop boundaries.
-- [6. Architecture](docs/6.architecture.md) — component ownership, data flow,
-  package layout, and source-containment rules.
+  protocols, ground truth, and open/closed-loop boundaries.
+- [6. Architecture](docs/6.architecture.md) — data flow, ownership, package
+  layout, and source-containment rules.
 - [7. Advanced usage](docs/7.advanced_usages.md) — adding Readers, Tasks,
   datasets, transforms, evaluators, and mixed data.
-
-New users should read documents 0–3 in order. Model authors can continue with
-4 and 6; benchmark and dataset contributors should continue with 5 and 7.
 
 ## Repository layout
 
 ```text
 CWMDriveVLA/
-|-- cfgs/                  # dataset, model, and evaluation YAML
+|-- cfgs/
+|   |-- autovla/           # complete public experiments, grouped by model
+|   |-- drivemoe/
+|   |-- opendrivevla/
+|   |-- unidrivevla/
+|   `-- evaluation/        # one dataset/task/protocol per YAML
 |-- cwmdrivevla/
 |   |-- datasets/          # datasets, Readers, Tasks, and transforms
 |   |-- engine/            # shared Trainer and Processor contracts
-|   |-- evaluation/        # records, evaluator registry, and metrics
-|   |-- models/            # one source-contained package per method
-|   |-- utils/             # framework utilities
+|   |-- evaluation/        # evaluator registry and protocol metrics
+|   |-- models/            # native model source plus private official configs
+|   |-- utils/             # small framework utilities
 |   `-- vendor/            # pinned shared MMDetection3D dependency
-|-- docs/                  # user and developer tutorials
-|-- tools/                 # inspect, train, inference, and evaluation entry points
+|-- docs/                  # user and developer guides
+|-- tools/                 # inspect, train, inference, and evaluation CLIs
 `-- pyproject.toml
 ```
 
 ## Licenses and acknowledgements
 
-CWMDriveVLA contains model source derived from the four upstream research
-projects linked above and a pinned MMDetection3D source. Keep the bundled
-licenses and notices when redistributing the code. Dataset, simulator,
-checkpoint, and pretrained-model terms remain separate; review the upstream
-terms for the exact assets you use.
+Bundled model source is derived from the four upstream research projects linked
+above. Keep the included licenses and notices when redistributing it. Dataset,
+simulator, checkpoint, and pretrained-model terms are separate and remain
+governed by their upstream owners.
 
-The documentation organization follows the clear landing-page-plus-tutorial
-pattern used by [OpenStereo](https://github.com/XiandaGuo/OpenStereo).
+The documentation and public experiment layout follow OpenStereo's clear
+landing-page-plus-model-config pattern.

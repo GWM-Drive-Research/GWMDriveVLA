@@ -18,6 +18,16 @@ from cwmdrivevla.utils.config import ModelConfigError, model_config, normalized_
 from .processor import AutoVLAActionEncoder, AutoVLAProcessor, AutoVLASFTBatchBuilder
 
 
+def _resolve_official_config_path(value: str | Path) -> Path:
+    """Resolve bundled configs first, then preserve working-directory overrides."""
+
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        return path
+    bundled = Path(__file__).resolve().parent / path
+    return bundled if bundled.is_file() else path.resolve()
+
+
 @contextmanager
 def _official_environment(runtime_root: Path, config: Mapping[str, Any]):
     """Run official relative paths from an explicit, reversible directory."""
@@ -47,7 +57,7 @@ def _official_config(config: Mapping[str, Any]) -> dict[str, Any]:
         raise ModelConfigError(
             "AutoVLA requires MODEL.OFFICIAL_CONFIG or MODEL.OFFICIAL_CONFIG_FILE"
         )
-    path = Path(str(path_value)).expanduser()
+    path = _resolve_official_config_path(str(path_value))
     if not path.is_file():
         raise ModelConfigError(f"AutoVLA official config does not exist: {path}")
     if path.suffix.lower() == ".json":

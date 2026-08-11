@@ -99,10 +99,9 @@ class UniadTrackMapVisionTower(nn.Module):
             config_path = os.environ.get("CWMDRIVEVLA_OPENDRIVEVLA_UNIAD_CONFIG")
         if config_path is None:
             config_path = (
-                Path(__file__).resolve().parents[6]
-                / "cfgs"
-                / "models"
-                / "opendrivevla"
+                Path(__file__).resolve().parents[3]
+                / "projects"
+                / "configs"
                 / "stage1_track_map"
                 / "base_track_map.py"
             )

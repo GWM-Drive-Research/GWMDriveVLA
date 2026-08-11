@@ -1,0 +1,34 @@
+# UniDriveVLA Bench2Drive stage-2 2B with motion enabled.
+RUN:
+  MODE: train
+DATASET: Bench2DriveDataset
+ROOT: /path/to/Bench2Drive
+SPLIT: train
+SOURCE:
+  TYPE: unidrive_info
+  ANN_FILE: /path/to/data/infos/b2d_infos_train.pkl
+  MAP_FILE: /path/to/data/infos/b2d_map_infos.pkl
+INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+TASKS:
+  planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+  detection: {}
+  tracking: {}
+  map: {}
+  motion: {}
+  depth: {}
+TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
+MODEL:
+  NAME: UniDriveVLA
+  FLAVOR: bench2drive
+  OFFICIAL_CONFIG_FILE: projects/configs/unidrivevla_b2d_stage2_unified_2b.py
+  WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/bench2drive
+  CHECKPOINT: ""
+  CONFIG_ENV:
+    PROJECT_DIR: /path/to/unidrivevla/Bench2Drive
+    VLM_PRETRAINED_PATH: /path/to/Qwen3-VL-2B-Instruct
+    STAGE1_CHECKPOINT: /path/to/stage1/checkpoint.pt
+    DEEPSPEED_CONFIG: /path/to/zero_configs/adam_zero1_bf16.json
+    NUM_GPUS: 64
+  INTERVAL_SECONDS: 0.5
+TRAINER: {AMP: true, AMP_DTYPE: bfloat16, MODEL_DTYPE: bfloat16, GRADIENT_ACCUMULATION_STEPS: 1}

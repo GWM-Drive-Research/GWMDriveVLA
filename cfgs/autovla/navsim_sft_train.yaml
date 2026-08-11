@@ -1,0 +1,39 @@
+# AutoVLA supervised fine-tuning on exported NAVSIM/nuPlan conversations.
+RUN:
+  MODE: train
+
+DATASET: NAVSIMDataset
+SPLIT: train
+SOURCE:
+  TYPE: autovla_json
+  PATH: /path/to/autovla/navsim/trainval
+  SENSOR_ROOT: /path/to/navsim/sensor_blobs/trainval
+INPUTS: [images, ego_status, ego_history, navigation]
+TASKS:
+  planning:
+    FUTURE_STEPS: 10
+    INTERVAL_SECONDS: 0.5
+  language: {}
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 4
+  SHUFFLE: true
+
+MODEL:
+  NAME: AutoVLA
+  STAGE: sft
+  OFFICIAL_CONFIG_FILE: official_configs/training/qwen2.5-vl-3B-mix-sft.yaml
+  WORKING_DIRECTORY: /path/to/autovla_artifacts
+  CHECKPOINT: ""
+  CHECKPOINT_STRICT: false
+  INTERVAL_SECONDS: 0.5
+  COORDINATE_SYSTEM: x_forward_y_left_z_up
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  MAX_GRAD_NORM: 1.0
+  GRADIENT_CLIP_ALGORITHM: value

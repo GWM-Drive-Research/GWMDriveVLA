@@ -1,0 +1,34 @@
+# UniDriveVLA nuScenes stage-2 2B with motion enabled.
+RUN:
+  MODE: train
+DATASET: NuScenesDataset
+ROOT: /path/to/nuscenes
+SPLIT: train
+SOURCE:
+  TYPE: unidrive_info
+  ANN_FILE: /path/to/data/infos/nuscenes_infos_train.pkl
+INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+TASKS:
+  planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+  detection: {}
+  tracking: {}
+  map: {}
+  motion: {}
+  occupancy: {}
+TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
+MODEL:
+  NAME: UniDriveVLA
+  FLAVOR: nuscenes
+  OFFICIAL_CONFIG_FILE: projects/configs/UniDriveVLA/unidrivevla_stage2_2b.py
+  WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/nuscenes
+  CHECKPOINT: ""
+  CONFIG_ENV:
+    VLM_PRETRAINED_PATH: /path/to/Qwen3-VL-2B-Instruct
+    OCCWORLD_VAE_PATH: /path/to/occvae_latest.pth
+    DEEPSPEED_CONFIG: /path/to/zero_configs/adam_zero1_bf16.json
+    STAGE1_CHECKPOINT: /path/to/stage1/mp_rank_00_model_states.pt
+    DATA_INFOS_ROOT: /path/to/data/infos
+    NUM_GPUS: 32
+  INTERVAL_SECONDS: 0.5
+TRAINER: {AMP: true, AMP_DTYPE: bfloat16, MODEL_DTYPE: bfloat16, GRADIENT_ACCUMULATION_STEPS: 1}

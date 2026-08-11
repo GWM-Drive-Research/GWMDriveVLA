@@ -1,0 +1,39 @@
+# AutoVLA nuScenes open-loop inference using the official SFT evaluation setup.
+RUN:
+  MODE: inference
+
+DATASET: NuScenesDataset
+ROOT: /path/to/nuscenes
+SPLIT: val
+SOURCE:
+  TYPE: autovla_json
+  PATH: /path/to/autovla/nuscenes/nuscenes_val
+INPUTS: [images, ego_status, ego_history, navigation]
+TASKS:
+  planning:
+    FUTURE_STEPS: 10
+    INTERVAL_SECONDS: 0.5
+  language: {}
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 2
+  SHUFFLE: false
+
+MODEL:
+  NAME: AutoVLA
+  STAGE: sft
+  OFFICIAL_CONFIG_FILE: official_configs/eval/qwen2.5-vl-3B-nusc-sft-eval.yaml
+  WORKING_DIRECTORY: /path/to/autovla_artifacts
+  CHECKPOINT: /path/to/AutoVLA.ckpt
+  CHECKPOINT_STRICT: false
+  INTERVAL_SECONDS: 0.5
+  COORDINATE_SYSTEM: x_forward_y_left_z_up
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  MAX_GRAD_NORM: 1.0
+  GRADIENT_CLIP_ALGORITHM: value

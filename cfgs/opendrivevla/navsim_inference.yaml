@@ -1,0 +1,45 @@
+# OpenDriveVLA NAVSIM inference using a separately generated UniAD feature cache.
+RUN:
+  MODE: inference
+
+DATASET: NAVSIMDataset
+SPLIT: navtest
+SOURCE:
+  TYPE: feature_cache
+  CACHE_ROOT: /path/to/navsim/uniad_cache
+  TEMPLATE: "{token}.pkl"
+  REQUIRED: true
+  BASE:
+    TYPE: scene_log
+    LOG_PATH: /path/to/navsim/logs/navtest
+    SENSOR_ROOT: /path/to/navsim/sensor_blobs/navtest
+    HISTORY_FRAMES: 4
+    FUTURE_FRAMES: 10
+    LOAD_SENSORS: true
+INPUTS: [images, ego_status, ego_history, navigation, navsim_feature]
+TASKS:
+  planning:
+    FUTURE_STEPS: 10
+    INTERVAL_SECONDS: 0.5
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 4
+  SHUFFLE: false
+
+MODEL:
+  NAME: OpenDriveVLA
+  MODEL_PATH: /path/to/OpenDriveVLA-checkpoint
+  FUTURE_STEPS: 10
+  INTERVAL_SECONDS: 0.5
+  MAX_NEW_TOKENS: 512
+  DEVICE_MAP: auto
+  AUTOCAST_DTYPE: bfloat16
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  MOVE_MODEL_TO_DEVICE: false
+  GRADIENT_ACCUMULATION_STEPS: 1

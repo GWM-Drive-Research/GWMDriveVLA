@@ -1,4 +1,4 @@
-"""Train one CWMDriveVLA model from composed dataset and model YAML files."""
+"""Train one CWMDriveVLA experiment, optionally merged with local overrides."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         action="append",
         type=Path,
-        help="YAML file; repeat to merge dataset, model, and local overrides",
+        help="experiment YAML; repeat only to merge machine-local overrides",
     )
     parser.add_argument("--output-dir", type=Path, default=Path("output/train"))
     parser.add_argument("--resume", type=Path, help="Framework training checkpoint")

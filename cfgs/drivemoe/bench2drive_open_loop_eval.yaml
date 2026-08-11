@@ -1,0 +1,38 @@
+# DriveMoE official Bench2Drive open-loop action/router inference.
+RUN:
+  MODE: inference
+
+DATASET: Bench2DriveDataset
+SPLIT: val
+SOURCE:
+  TYPE: drivemoe_window
+  PATH: /path/to/b2d_action/val
+  INTERVAL_SECONDS: 0.1
+INPUTS: [images, ego_status, navigation]
+TASKS:
+  planning:
+    FUTURE_STEPS: 10
+    INTERVAL_SECONDS: 0.1
+  camera_routing: {}
+  scenario_routing: {}
+TRANSFORMS:
+  TRAIN: []
+  EVAL: []
+DATALOADER:
+  BATCH_SIZE: 32
+  NUM_WORKERS: 32
+  SHUFFLE: false
+
+MODEL:
+  NAME: DriveMoE
+  OFFICIAL_CONFIG_FILE: official_configs/eval/DriveMoE/open_loop.yaml
+  STATISTICS_PATH: official_configs/statistics/b2d_statistics.json
+  WORKING_DIRECTORY: /path/to/drivemoe_artifacts
+  CHECKPOINT: /path/to/drivemoe_stage2.pt
+  INTERVAL_SECONDS: 0.1
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  GRADIENT_ACCUMULATION_STEPS: 1
+  MAX_GRAD_NORM: 1.0

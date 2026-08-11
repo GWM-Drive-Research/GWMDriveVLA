@@ -3,8 +3,7 @@ DATA:
   VERSION: v1
   SPLIT: navtest
   ASSETS:
-    METRIC_CACHE: ../../data/navsim/metric_cache
-
+    METRIC_CACHE: ../../../data/navsim/metric_cache
 EVALUATION:
   TASKS:
     - NAME: planning
