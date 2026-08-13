@@ -1,62 +1,81 @@
-# CWMDriveVLA
+<div align="center">
+<!-- PROJECT TITLE -->
+<h1 align="center">GWM-Drive-VLA: A Unified Framework for Driving VLA Models</h1>
+<a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-%3E%3D3.10-blue.svg" alt="Python 3.10+"></a>
+</div>
 
-CWMDriveVLA is a source-contained framework for reproducing and developing
-vision-language-action methods for autonomous driving. It gives different
-methods one dataset contract, one train/inference lifecycle, and explicit
-benchmark protocols without rewriting their native model networks.
+GWM-Drive-VLA is a flexible, extensible, and source-contained framework for
+reproducing, training, and evaluating vision-language-action (VLA) models for
+autonomous driving. It gives different methods one dataset contract, one
+train/inference lifecycle, and explicit benchmark protocols without rewriting
+their native model networks.
 
-The release integrates
-[AutoVLA](https://github.com/ucla-mobility/AutoVLA),
-[DriveMoE](https://github.com/Thinklab-SJTU/DriveMoE),
-[OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA), and
-[UniDriveVLA](https://github.com/xiaomi-research/unidrivevla). Required model
-source and native model configuration are kept inside each model package;
-runtime code never imports a repository-level `third_party` checkout.
+## What's New
 
-## Highlights
+- **[August 2026]**: The `release_v1` codebase integrates AutoVLA, DriveMoE,
+  OpenDriveVLA, and UniDriveVLA in a unified framework, with model-grouped
+  experiment configurations and protocol-aware evaluation.
 
-- **One data contract:** every dataset returns `meta`, `sensors`, `ego`,
-  `navigation`, `features`, and `targets`.
-- **Clear ownership:** Readers decode storage, Tasks build supervision,
-  dataset transforms augment canonical samples, and Processors adapt them to a
-  native model.
-- **Native model preservation:** each integration keeps the necessary official
-  model closure and method-specific configuration.
-- **One lifecycle:** the shared Trainer owns AMP, optimization, checkpointing,
+## Overall
+
+GWM-Drive-VLA follows the OpenStereo design: datasets and training utilities
+are shared, while each VLA integration owns its model source, configuration,
+processor, and trainer. Readers decode physical storage, Tasks construct
+supervision, dataset transforms operate on canonical samples, and Processors
+adapt those samples to the native model interface. See the
+[architecture guide](docs/6.architecture.md) for the complete data flow and
+component boundaries.
+
+Required model source and native model configurations are kept inside each
+model package. Runtime code does not depend on a repository-level
+`third_party` checkout.
+
+## Highlighted Features
+
+- **Multiple VLA integrations**: AutoVLA, DriveMoE, OpenDriveVLA, and
+  UniDriveVLA are exposed through one framework while retaining their native
+  model implementations.
+- **One data contract**: Every dataset returns the canonical `meta`, `sensors`,
+  `ego`, `navigation`, `features`, and `targets` fields.
+- **Multiple dataset routes**: Included Readers cover raw nuScenes, NAVSIM,
+  Bench2Drive, Waymo, generated feature caches, and multimodal conversation
+  exports.
+- **Unified training and inference**: The shared Trainer owns device movement,
+  AMP, optimization, gradient accumulation and clipping, checkpointing,
   train/predict loops, and canonical prediction export.
-- **Protocol-aware evaluation:** metrics are selected by
-  `(dataset, task, protocol, version)`, never by model name.
-- **One experiment file:** a public YAML under `cfgs/<model>/` describes the
-  complete dataset-reader-task-model-trainer route. A second YAML is needed
-  only for machine-local paths.
+- **Protocol-aware evaluation**: Metrics are selected by
+  `(dataset, task, protocol, version)` rather than by model name.
+- **One public experiment file**: A YAML under `cfgs/<model>/` describes the
+  complete dataset-reader-task-model-trainer route. Machine-specific paths can
+  be supplied separately through an untracked local override.
 
-## Supported integrations
+## Supported Integrations
 
 | Method | Reproduced route | Public experiments |
 |---|---|---|
-| AutoVLA | NAVSIM/nuPlan training and nuScenes open-loop inference | [`cfgs/autovla`](cfgs/autovla) |
-| DriveMoE | Bench2Drive stage-1/stage-2 training and open-loop action/router inference | [`cfgs/drivemoe`](cfgs/drivemoe) |
-| OpenDriveVLA | nuScenes temporal/context/UniAD caches and NAVSIM UniAD feature caches | [`cfgs/opendrivevla`](cfgs/opendrivevla) |
-| UniDriveVLA | nuScenes and Bench2Drive unified perception/planning | [`cfgs/unidrivevla`](cfgs/unidrivevla) |
+| [AutoVLA](https://github.com/ucla-mobility/AutoVLA) | NAVSIM/nuPlan training and nuScenes open-loop inference | [`cfgs/autovla`](cfgs/autovla) |
+| [DriveMoE](https://github.com/Thinklab-SJTU/DriveMoE) | Bench2Drive stage-1/stage-2 training and open-loop action/router inference | [`cfgs/drivemoe`](cfgs/drivemoe) |
+| [OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA) | nuScenes temporal/context/UniAD caches and NAVSIM UniAD feature caches | [`cfgs/opendrivevla`](cfgs/opendrivevla) |
+| [UniDriveVLA](https://github.com/xiaomi-research/unidrivevla) | nuScenes and Bench2Drive unified perception/planning | [`cfgs/unidrivevla`](cfgs/unidrivevla) |
 
-Physical dataset support also includes raw nuScenes, NAVSIM, Bench2Drive,
-Waymo, and multimodal conversation exports. See the
-[model zoo](docs/1.model_zoo.md) and
-[dataset guide](docs/2.prepare_dataset.md) for exact boundaries.
+See the [model zoo](docs/1.model_zoo.md) and
+[dataset guide](docs/2.prepare_dataset.md) for the exact support boundaries,
+required assets, and environment notes.
 
-## Quick start
+## Getting Started
 
-Use the official dependency environment for the method you want to run, then:
+Use the official dependency environment for the method you want to run. The
+framework itself requires Python 3.10 or newer and can be installed with:
 
 ```bash
-git clone -b release_v1 https://github.com/XiandaGuo/CWMDriveVLA.git
-cd CWMDriveVLA
+git clone https://github.com/GWM-Drive-Research/GWM-Drive-VLA.git
+cd GWM-Drive-VLA
 pip install -e .
 pip install -e ".[data,evaluation]"  # optional dataset/evaluation dependencies
 ```
 
-Copy the path fields you need into an untracked `local.yaml`, then inspect the
-same experiment that you will train or evaluate:
+Copy the machine-specific path fields you need into an untracked `local.yaml`,
+then inspect the same experiment that you plan to train or evaluate:
 
 ```bash
 python tools/inspect_dataset.py \
@@ -70,7 +89,7 @@ python tools/train.py \
   --output-dir output/autovla_sft
 ```
 
-Export canonical predictions and score one explicit protocol:
+Export canonical predictions and score one explicit evaluation protocol:
 
 ```bash
 python tools/inference.py \
@@ -84,32 +103,21 @@ python tools/eval.py \
   --output output/drivemoe_open_loop/metrics.json
 ```
 
-The [getting-started guide](docs/0.get_started.md) explains path overrides and
-the full workflow.
+Please see the [getting-started guide](docs/0.get_started.md) for path
+overrides, environment boundaries, checkpoint usage, and the complete
+workflow. Additional tutorials include:
 
-## Documentation
+- [Prepare datasets](docs/2.prepare_dataset.md)
+- [Detailed configuration](docs/3.detailed_config.md)
+- [Create a model integration](docs/4.how_to_create_your_model.md)
+- [Evaluation](docs/5.evaluation.md)
+- [Architecture](docs/6.architecture.md)
+- [Advanced usage](docs/7.advanced_usages.md)
 
-- [0. Getting started](docs/0.get_started.md) — first inspect, train,
-  inference, and evaluation run.
-- [1. Model zoo](docs/1.model_zoo.md) — supported methods, experiments,
-  checkpoints, and environment boundaries.
-- [2. Prepare datasets](docs/2.prepare_dataset.md) — Reader routes, canonical
-  samples, and generated preprocessing assets.
-- [3. Detailed configuration](docs/3.detailed_config.md) — public experiments,
-  local overrides, native configs, and every YAML section.
-- [4. Create a model integration](docs/4.how_to_create_your_model.md) — native
-  model closure, optional Processor, Trainer, registration, and experiment.
-- [5. Evaluation](docs/5.evaluation.md) — prediction records, built-in
-  protocols, ground truth, and open/closed-loop boundaries.
-- [6. Architecture](docs/6.architecture.md) — data flow, ownership, package
-  layout, and source-containment rules.
-- [7. Advanced usage](docs/7.advanced_usages.md) — adding Readers, Tasks,
-  datasets, transforms, evaluators, and mixed data.
-
-## Repository layout
+## Repository Layout
 
 ```text
-CWMDriveVLA/
+GWM-Drive-VLA/
 |-- cfgs/
 |   |-- autovla/           # complete public experiments, grouped by model
 |   |-- drivemoe/
@@ -120,20 +128,49 @@ CWMDriveVLA/
 |   |-- datasets/          # datasets, Readers, Tasks, and transforms
 |   |-- engine/            # shared Trainer and Processor contracts
 |   |-- evaluation/        # evaluator registry and protocol metrics
-|   |-- models/            # native model source plus private official configs
-|   |-- utils/             # small framework utilities
-|   `-- vendor/            # pinned shared MMDetection3D dependency
+|   |-- models/            # native model source and private official configs
+|   |-- utils/             # framework utilities
+|   `-- vendor/            # pinned shared dependencies
 |-- docs/                  # user and developer guides
 |-- tools/                 # inspect, train, inference, and evaluation CLIs
 `-- pyproject.toml
 ```
 
-## Licenses and acknowledgements
+## Model Zoo
 
-Bundled model source is derived from the four upstream research projects linked
-above. Keep the included licenses and notices when redistributing it. Dataset,
-simulator, checkpoint, and pretrained-model terms are separate and remain
-governed by their upstream owners.
+Supported experiment routes, required checkpoints, dependency boundaries, and
+reproduction checklists are documented in the
+[model zoo](docs/1.model_zoo.md). Dataset, simulator, checkpoint, and
+pretrained-model assets are not redistributed unless their upstream terms
+explicitly permit it.
 
-The documentation and public experiment layout follow OpenStereo's clear
-landing-page-plus-model-config pattern.
+## Contributors
+
+- [Pinhan Fu (傅品翰)](https://scholar.google.com/citations?user=jsK0hcEAAAAJ&hl=zh-CN&oi=ao), [fupinhan168@163.com](mailto:fupinhan168@163.com)
+- Ruijie Luo (罗睿杰), [2051109212@qq.com](mailto:2051109212@qq.com)
+- [Qian Zhou (周潜)](https://liyiersan.github.io/), [zhouqian@whu.edu.cn](mailto:zhouqian@whu.edu.cn)
+- [Xianda Guo (国显达)](https://xiandaguo.net/), [xianda_guo@163.com](mailto:xianda_guo@163.com)
+
+## Acknowledgement
+
+[OpenStereo](https://github.com/XiandaGuo/OpenStereo) &nbsp;
+[AutoVLA](https://github.com/ucla-mobility/AutoVLA) &nbsp;
+[OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA) &nbsp;
+[UniDriveVLA](https://github.com/xiaomi-research/unidrivevla) &nbsp;
+[DriveMoE](https://github.com/Thinklab-SJTU/DriveMoE)
+
+The documentation and public experiment layout follow OpenStereo's concise
+landing-page and model-config organization. We thank all upstream authors and
+contributors whose work makes this unified framework possible.
+
+## License
+
+The original GWM-Drive-VLA framework code and documentation are licensed under
+the [Apache License 2.0](LICENSE).
+
+This license does not apply to bundled third-party model implementations,
+datasets, checkpoints, pretrained models, simulators, or dependencies. Those
+components remain subject to their respective upstream licenses and terms.
+Each bundled model integration retains its included license or notice under
+`cwmdrivevla/models/<model>/`. Keep all applicable licenses and notices when
+redistributing this repository.
