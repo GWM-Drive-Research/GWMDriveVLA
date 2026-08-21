@@ -13,17 +13,12 @@ from typing import Any
 
 import torch
 
-from cwmdrivevla.engine import LossResult, Trainer, detach_to_cpu
+from cwmdrivevla.engine import LossResult, Trainer, unbatch_canonical
 from cwmdrivevla.utils.config import ModelConfigError, model_config, normalized_config
 from cwmdrivevla.vendor.mmdetection3d_1_0_0rc6.activate import activate_mmdetection3d
 
 from .processor import UniDriveVLAProcessor
-
-
-def _tensor(value: Any) -> Any:
-    if hasattr(value, "tensor"):
-        value = value.tensor
-    return detach_to_cpu(value)
+from .output_adapter import UniDriveVLAOutputAdapter
 
 
 def _install_mmcv_deepspeed_compatibility() -> None:
@@ -170,6 +165,38 @@ class UniDriveVLATrainer(Trainer):
         if processor is None:
             processor = UniDriveVLAProcessor(native_config)
         self.interval_seconds = float(native_config.get("INTERVAL_SECONDS", 0.5))
+        task_names = tuple(str(name).lower() for name in config.get("TASKS", {}))
+        if self.flavor == "bench2drive":
+            # The unified Bench2Drive protocol currently consumes planning only.
+            task_names = tuple(name for name in task_names if name == "planning")
+        classes = native_config.get("CLASSES") or _value(
+            self.official_config, "class_names"
+        ) or _value(self.official_config, "det_class_names")
+        map_classes = native_config.get("MAP_CLASSES") or _value(
+            self.official_config, "map_class_names"
+        )
+        eval_mode = _value(self.official_config, "eval_mode")
+        if eval_mode is None:
+            evaluation = _value(self.official_config, "evaluation", {})
+            eval_mode = _value(evaluation, "eval_mode", {})
+        self.output_adapter = UniDriveVLAOutputAdapter(
+            tasks=task_names,
+            classes=classes,
+            map_classes=map_classes,
+            interval_seconds=self.interval_seconds,
+            tracking_threshold=float(
+                native_config.get(
+                    "TRACKING_THRESHOLD",
+                    _value(eval_mode, "tracking_threshold", 0.2),
+                )
+            ),
+            motion_threshold=float(
+                native_config.get(
+                    "MOTION_THRESHOLD",
+                    _value(eval_mode, "motion_threshhold", 0.2),
+                )
+            ),
+        )
         trainer_config = dict(config.get("TRAINER", {}))
         optimizer_hook = _value(self.official_config, "optimizer_config")
         grad_clip = _value(optimizer_hook, "grad_clip")
@@ -278,55 +305,30 @@ class UniDriveVLATrainer(Trainer):
         )
 
     def decode_predictions(self, native_output, native_batch, canonical_batch):
-        del native_batch, canonical_batch
         if isinstance(native_output, Mapping):
             native_output = [native_output]
         if not isinstance(native_output, (list, tuple)):
             raise TypeError("UniDriveVLA evaluation forward must return per-sample results")
-        return [self._decode_sample(item) for item in native_output]
-
-    def _decode_sample(self, item: Any) -> dict[str, dict[str, Any]]:
-        if not isinstance(item, Mapping):
-            raise TypeError("UniDriveVLA sample output must be a mapping")
-        value = item.get("img_bbox", item)
-        if not isinstance(value, Mapping):
-            raise TypeError("UniDriveVLA img_bbox output must be a mapping")
-        prediction: dict[str, dict[str, Any]] = {}
-        planning = value.get("final_planning", value.get("planning"))
-        if planning is not None:
-            prediction["planning"] = {
-                "trajectory": _tensor(planning),
-                "representation": "absolute",
-                "coordinate_system": "x_forward_y_left_z_up",
-                "interval_seconds": self.interval_seconds,
-            }
-        if any(name in value for name in ("boxes_3d", "scores_3d", "labels_3d")):
-            prediction["detection"] = {
-                "boxes": _tensor(value.get("boxes_3d")),
-                "scores": _tensor(value.get("scores_3d")),
-                "labels": _tensor(value.get("labels_3d")),
-                "coordinate_system": "x_forward_y_left_z_up",
-            }
-        if any(name in value for name in ("map_pts_3d", "map_scores_3d", "map_labels_3d")):
-            prediction["map"] = {
-                "vectors": _tensor(value.get("map_pts_3d")),
-                "scores": _tensor(value.get("map_scores_3d")),
-                "labels": _tensor(value.get("map_labels_3d")),
-                "coordinate_system": "x_forward_y_left_z_up",
-            }
-        if value.get("trajs_3d") is not None:
-            prediction["motion"] = {
-                "trajectories": _tensor(value["trajs_3d"]),
-                "coordinate_system": "x_forward_y_left_z_up",
-            }
-        occupancy = value.get("occ", value.get("occupancy"))
-        if occupancy is not None:
-            prediction["occupancy"] = {"prediction": _tensor(occupancy)}
-        if not prediction:
+        if not isinstance(native_batch, Mapping):
+            raise TypeError("UniDriveVLA native batch must be a mapping")
+        native_metas = native_batch.get("img_metas")
+        if isinstance(native_metas, Mapping):
+            native_metas = [native_metas]
+        if not isinstance(native_metas, (list, tuple)):
+            raise ValueError("UniDriveVLA native batch requires per-sample img_metas")
+        samples = unbatch_canonical(canonical_batch)
+        if not (len(native_output) == len(native_metas) == len(samples)):
             raise ValueError(
-                f"UniDriveVLA output has no recognized task keys: {sorted(value)}"
+                "UniDriveVLA decode batch lengths differ: "
+                f"outputs={len(native_output)}, metas={len(native_metas)}, "
+                f"samples={len(samples)}"
             )
-        return prediction
+        return [
+            self.output_adapter.decode(item, sample, native_meta)
+            for item, sample, native_meta in zip(
+                native_output, samples, native_metas, strict=True
+            )
+        ]
 
     def configure_optimizer(self) -> torch.optim.Optimizer:
         config = self.model_config
