@@ -35,10 +35,12 @@ def _normalize_trajectory(value: Any, sample_id: str, field: str) -> np.ndarray:
     if trajectory.ndim == 3 and trajectory.shape[0] == 1:
         trajectory = trajectory[0]
     if trajectory.ndim != 2 or trajectory.shape[1] < 2:
-        raise ValueError(f"sample {sample_id!r} {field} must have shape [6, D], D >= 2")
-    if trajectory.shape[0] != _FUTURE_STEPS:
-        raise ValueError(f"sample {sample_id!r} {field} must contain exactly 6 steps")
-    return trajectory[:, :2]
+        raise ValueError(
+            f"sample {sample_id!r} {field} must have shape [T, D], T >= 6, D >= 2"
+        )
+    if trajectory.shape[0] < _FUTURE_STEPS:
+        raise ValueError(f"sample {sample_id!r} {field} must contain at least 6 steps")
+    return trajectory[:_FUTURE_STEPS, :2]
 
 
 def _normalize_mask(value: Any, sample_id: str) -> np.ndarray:
@@ -47,8 +49,9 @@ def _normalize_mask(value: Any, sample_id: str) -> np.ndarray:
         mask = mask[0]
     if mask.ndim == 1:
         mask = mask[:, None]
-    if mask.ndim != 2 or mask.shape[0] != _FUTURE_STEPS:
-        raise ValueError(f"sample {sample_id!r} planning mask must contain exactly 6 steps")
+    if mask.ndim != 2 or mask.shape[0] < _FUTURE_STEPS:
+        raise ValueError(f"sample {sample_id!r} planning mask must contain at least 6 steps")
+    mask = mask[:_FUTURE_STEPS]
     if mask.shape[1] == 1:
         mask = np.repeat(mask, 2, axis=1)
     if mask.shape[1] < 2:

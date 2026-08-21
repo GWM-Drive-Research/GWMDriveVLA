@@ -50,8 +50,6 @@ class DepthTask:
         masks = {}
         for name, projection in projections.items():
             if name not in image_sizes:
-                from ..errors import MissingDataError
-
                 raise MissingDataError(f"Missing image_size for depth camera {name}")
             depth_maps[name], masks[name] = project_sparse_depth(
                 points,

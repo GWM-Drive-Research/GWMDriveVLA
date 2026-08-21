@@ -326,6 +326,7 @@ class SFTAutoVLA(pl.LightningModule):
         super().__init__()
         self.cfg = config
         self.save_hyperparameters()
+        self.assistant_id = torch.as_tensor(config['model']['tokens']['assistant_id'])
 
         self.autovla = AutoVLA(config)
         self.autovla.train()
@@ -466,16 +467,14 @@ class SFTAutoVLA(pl.LightningModule):
         #     'traj_mse': traj_mse
         # }
 
-    @staticmethod
-    def find_assistant_start_idx(labels):
-        assistant_id = torch.tensor(ASSISTANT_ID).to(labels.device)
+    def find_assistant_start_idx(self, labels):
+        assistant_id = self.assistant_id.to(labels.device)
 
         for j in range(len(labels) - len(assistant_id) + 1):
             if torch.equal(labels[j:j + len(assistant_id)], assistant_id):
-                start_idx = j
-                break
+                return j
 
-        return start_idx
+        raise ValueError("assistant token sequence is absent from labels")
 
 
 class AutoVLA(torch.nn.Module):
