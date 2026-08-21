@@ -15,6 +15,10 @@ class GroundTruthProvider(ABC):
     def get(self, sample_id: str, task: str) -> Mapping[str, Any]:
         """Return one task target for one sample."""
 
+    def sample_ids(self) -> frozenset[str] | None:
+        """Return the exact indexed token set when the provider can expose it."""
+        return None
+
 
 class DatasetGroundTruthProvider(GroundTruthProvider):
     """Index targets already produced by canonical Dataset Tasks."""
@@ -47,6 +51,9 @@ class DatasetGroundTruthProvider(GroundTruthProvider):
         if not isinstance(target, Mapping):
             raise ValueError(f"ground truth {sample_id!r}/{task} must be a mapping")
         return target
+
+    def sample_ids(self) -> frozenset[str]:
+        return frozenset(self._records)
 
 
 class AssetGroundTruthProvider(GroundTruthProvider):
@@ -101,6 +108,9 @@ class AssetGroundTruthProvider(GroundTruthProvider):
         if not isinstance(target, Mapping):
             raise ValueError(f"ground truth {sample_id!r}/{task} must be a mapping")
         return target
+
+    def sample_ids(self) -> frozenset[str]:
+        return frozenset(self._records)
 
 
 __all__ = [

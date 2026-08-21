@@ -329,7 +329,48 @@ class Trainer:
             )
         if not records:
             raise ValueError("Evaluation loader produced no batches")
+        self._validate_dataset_pass(records)
         return records
+
+    def _validate_dataset_pass(self, records: Sequence[Mapping[str, Any]]) -> None:
+        predicted_values = [str(record["sample_id"]) for record in records]
+        predicted = set(predicted_values)
+        if len(predicted) != len(predicted_values):
+            duplicates = sorted(
+                sample_id
+                for sample_id in predicted
+                if predicted_values.count(sample_id) > 1
+            )
+            raise ValueError(
+                f"prediction dataset pass has duplicate sample IDs: {duplicates[:5]}"
+            )
+        dataset = getattr(self.eval_loader, "dataset", None)
+        if dataset is None:
+            return
+        expected_values = getattr(dataset, "sample_ids", None)
+        if callable(expected_values):
+            expected_values = expected_values()
+        if expected_values is not None:
+            expected_list = [str(value) for value in expected_values]
+            expected = set(expected_list)
+            if len(expected) != len(expected_list):
+                raise ValueError("evaluation dataset exposes duplicate sample_ids")
+            missing = expected - predicted
+            extra = predicted - expected
+            if missing or extra:
+                raise ValueError(
+                    "prediction dataset pass coverage mismatch: "
+                    f"missing={len(missing)}, extra={len(extra)}, "
+                    f"missing_examples={sorted(missing)[:5]}, "
+                    f"extra_examples={sorted(extra)[:5]}"
+                )
+            return
+        expected_count = len(dataset)
+        if len(records) != expected_count:
+            raise ValueError(
+                "prediction dataset pass count mismatch: "
+                f"expected={expected_count}, actual={len(records)}"
+            )
 
     @staticmethod
     def _write_predictions(records: list[dict[str, Any]], output_dir: str | Path) -> Path:

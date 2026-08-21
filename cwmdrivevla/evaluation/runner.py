@@ -90,25 +90,63 @@ def _validated_records(
 
 
 class EvaluationSuite:
-    def __init__(self, data_config, configured, registry, ground_truth=None) -> None:
+    def __init__(
+        self,
+        data_config,
+        configured,
+        registry,
+        ground_truth=None,
+        allow_partial: bool = False,
+    ) -> None:
+        configured = tuple(configured)
         self.data_config = dict(data_config)
         self.specs = tuple(key for key, _protocol in configured)
-        self._evaluators = tuple(
-            registry.build(
-                key,
-                data_config=self.data_config,
-                protocol_config=protocol,
-                ground_truth=(
-                    ground_truth.get(key.task, ground_truth.get("*"))
-                    if isinstance(ground_truth, Mapping)
-                    else ground_truth
-                ),
+        self.allow_partial = bool(allow_partial)
+        evaluators = []
+        providers = []
+        for key, protocol in configured:
+            provider = (
+                ground_truth.get(key.task, ground_truth.get("*"))
+                if isinstance(ground_truth, Mapping)
+                else ground_truth
             )
-            for key, protocol in configured
-        )
+            evaluators.append(
+                registry.build(
+                    key,
+                    data_config=self.data_config,
+                    protocol_config=protocol,
+                    ground_truth=provider,
+                )
+            )
+            sample_ids = getattr(provider, "sample_ids", None)
+            if callable(sample_ids) and all(
+                existing is not provider for existing in providers
+            ):
+                providers.append(provider)
+        self._evaluators = tuple(evaluators)
+        self._ground_truth_providers = tuple(providers)
+
+    def _validate_coverage(self, records: Sequence[Mapping[str, Any]]) -> None:
+        predicted = {str(record["sample_id"]) for record in records}
+        for provider in self._ground_truth_providers:
+            expected = provider.sample_ids()
+            if expected is None:
+                continue
+            missing = expected - predicted
+            extra = predicted - expected
+            if extra or (missing and not self.allow_partial):
+                missing_examples = sorted(missing)[:5]
+                extra_examples = sorted(extra)[:5]
+                raise ValueError(
+                    "prediction/ground-truth coverage mismatch for "
+                    f"{type(provider).__name__}: missing={len(missing)}, "
+                    f"extra={len(extra)}, missing_examples={missing_examples}, "
+                    f"extra_examples={extra_examples}"
+                )
 
     def evaluate(self, records: Sequence[Mapping[str, Any]]) -> dict[str, float]:
         records = _validated_records(records, self.specs)
+        self._validate_coverage(records)
         output: dict[str, float] = {}
         for evaluator in self._evaluators:
             metrics = evaluator.evaluate(records)
@@ -135,9 +173,19 @@ def build_evaluator(
     *,
     registry: EvaluatorRegistry | None = None,
     ground_truth: Any = None,
+    allow_partial: bool | None = None,
 ) -> EvaluationSuite:
     data, specs = _parse_config(config)
-    return EvaluationSuite(data, specs, registry or DEFAULT_REGISTRY, ground_truth)
+    if allow_partial is None:
+        evaluation = _mapping(_get(config, "EVALUATION"), "EVALUATION")
+        allow_partial = bool(_get(evaluation, "ALLOW_PARTIAL", False))
+    return EvaluationSuite(
+        data,
+        specs,
+        registry or DEFAULT_REGISTRY,
+        ground_truth,
+        allow_partial=allow_partial,
+    )
 
 
 def evaluate_records(

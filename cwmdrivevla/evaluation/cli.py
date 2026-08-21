@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import argparse
-import json
 from collections.abc import Mapping, Sequence
+import json
 from pathlib import Path
+import sys
 from typing import Any
 
+from cwmdrivevla.engine.manifest import (
+    build_run_manifest,
+    complete_run_manifest,
+    path_metadata,
+    write_run_manifest,
+)
 from cwmdrivevla.utils.config import load_config
+
 from .ground_truth import AssetGroundTruthProvider
 from .runner import evaluate_records
 
@@ -111,15 +119,51 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     config = load_config(args.config)
     _resolve_data_paths(config, args.config.resolve().parent)
-    result = evaluate_records(
+    command = list(sys.argv if argv is None else [sys.argv[0], *argv])
+    manifest = build_run_manifest(
         config,
-        _load_records(args.predictions),
-        ground_truth=_ground_truth(config),
+        config_paths=[args.config],
+        argv=command,
     )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-        encoding="utf-8",
+    write_run_manifest(args.output.parent, manifest)
+    try:
+        records = _load_records(args.predictions)
+        result = evaluate_records(
+            config,
+            records,
+            ground_truth=_ground_truth(config),
+        )
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(
+            json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        write_run_manifest(
+            args.output.parent,
+            complete_run_manifest(
+                manifest,
+                status="failed",
+                error={"type": type(exc).__name__, "message": str(exc)},
+            ),
+        )
+        raise
+    write_run_manifest(
+        args.output.parent,
+        complete_run_manifest(
+            manifest,
+            run={"mode": "evaluation", "sample_count": len(records)},
+            inputs={
+                "predictions": path_metadata(
+                    args.predictions, hash_file=True, required=True
+                )
+            },
+            outputs={
+                "metrics": path_metadata(
+                    args.output, hash_file=True, required=True
+                )
+            },
+        ),
     )
     return 0
 
