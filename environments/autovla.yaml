@@ -1,0 +1,32 @@
+# Source: AutoVLA ba34eed74ce6729e7986592d0e66cbaca397b4fa
+name: cwmdrivevla-autovla
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip>=23.3
+  - numpy=1.23.4
+  - pytorch=2.4.0
+  - torchvision=0.19.0
+  - pytorch-cuda=12.1
+  - pip:
+      - transformers==4.49.0
+      - tokenizers==0.21.1
+      - accelerate==1.5.2
+      - peft==0.14.0
+      - qwen-vl-utils==0.0.10
+      - pytorch-lightning==2.2.1
+      - torchmetrics==1.7.0
+      - nuplan-devkit @ git+https://github.com/motional/nuplan-devkit@nuplan-devkit-v1.2
+      - hydra-core==1.2.0
+      - omegaconf==2.3.0
+      - opencv-python==4.9.0.80
+      - timm==1.0.15
+      - scikit-learn==1.2.2
+      - einops==0.8.1
+      - datasets==3.6.0
+      - huggingface-hub==0.29.3
+      - pyquaternion==0.9.9
+      - casadi==3.6.7
