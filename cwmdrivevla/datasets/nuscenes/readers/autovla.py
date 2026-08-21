@@ -54,7 +54,10 @@ class AutoVLAJsonReader:
                 records_by_id[sample_id] = record
         self.records = [records_by_id[sample_id] for sample_id in ordered_ids]
         self.sample_ids = tuple(ordered_ids)
-        self.sensor_root = Path(str(config["SENSOR_ROOT"])).expanduser() if config.get("SENSOR_ROOT") else None
+        sensor_root = config.get("SENSOR_ROOT") or config.get("ROOT")
+        self.sensor_root = (
+            Path(str(sensor_root)).expanduser().resolve() if sensor_root else None
+        )
 
     def __len__(self):
         return len(self.records)
