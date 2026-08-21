@@ -78,9 +78,15 @@ def _occupancy(value: Any, sample_id: str, protocol: str) -> np.ndarray:
     result = as_numpy(value).astype(bool, copy=False)
     if result.ndim == 4 and result.shape[0] == 1:
         result = result[0]
-    if result.ndim != 3 or result.shape[0] != _FUTURE_STEPS:
+    if result.ndim != 3:
         raise ValueError(
-            f"sample {sample_id!r} {protocol} occupancy must have shape [6, H, W]"
+            f"sample {sample_id!r} {protocol} occupancy must have shape [6 or 7, H, W]"
+        )
+    if result.shape[0] == _FUTURE_STEPS + 1:
+        result = result[1:]
+    if result.shape[0] != _FUTURE_STEPS:
+        raise ValueError(
+            f"sample {sample_id!r} {protocol} occupancy must contain 6 future frames"
         )
     if protocol == "stp3":
         result = np.flip(result, axis=(-1, -2))
