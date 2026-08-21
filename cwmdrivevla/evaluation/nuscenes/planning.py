@@ -82,7 +82,13 @@ def _occupancy(value: Any, sample_id: str, protocol: str) -> np.ndarray:
         raise ValueError(
             f"sample {sample_id!r} {protocol} occupancy must have shape [6, H, W]"
         )
-    return result
+    if protocol == "stp3":
+        result = np.flip(result, axis=(-1, -2))
+    elif protocol == "uniad":
+        result = np.flip(result, axis=-1)
+    else:
+        raise ValueError(f"unsupported nuScenes planning protocol {protocol!r}")
+    return np.ascontiguousarray(result)
 
 
 def _vehicle_footprint_offsets() -> np.ndarray:
@@ -195,7 +201,7 @@ class _OfficialPlanningAssetProvider(GroundTruthProvider):
                 "trajectory": self.values["trajectory"][sample_id],
                 "mask": self.values["mask"][sample_id],
                 "interval_seconds": 0.5,
-                "coordinate_system": "x_forward_y_left_z_up",
+                "coordinate_system": "x_right_y_forward",
                 "representation": "absolute",
                 "occupancy": {
                     self.protocol: self.values["occupancy"][sample_id]
