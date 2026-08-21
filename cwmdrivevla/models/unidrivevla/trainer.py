@@ -152,6 +152,37 @@ class UniDriveVLATrainer(Trainer):
         **kwargs: Any,
     ) -> None:
         config = normalized_config(config)
+        runtime = kwargs.get("distributed")
+        world_size = int(getattr(runtime, "world_size", 1))
+        distributed_enabled = bool(getattr(runtime, "enabled", False))
+        model_section = config.get("MODEL")
+        if not isinstance(model_section, dict):
+            model_section = config
+        config_env = model_section.get("CONFIG_ENV", {})
+        if not isinstance(config_env, Mapping):
+            raise ModelConfigError("UniDriveVLA MODEL.CONFIG_ENV must be a mapping")
+        config_env = dict(config_env)
+        configured_num_gpus = config_env.get("NUM_GPUS")
+        if configured_num_gpus is not None:
+            try:
+                configured_num_gpus = int(configured_num_gpus)
+            except (TypeError, ValueError) as exc:
+                raise ModelConfigError(
+                    "UniDriveVLA MODEL.CONFIG_ENV.NUM_GPUS must be an integer"
+                ) from exc
+        if (
+            distributed_enabled
+            and configured_num_gpus is not None
+            and configured_num_gpus != world_size
+        ):
+            raise ModelConfigError(
+                "UniDriveVLA CONFIG_ENV.NUM_GPUS "
+                f"{configured_num_gpus} conflicts with runtime world size {world_size}"
+            )
+        self.configured_num_gpus = configured_num_gpus
+        self.runtime_num_gpus = world_size
+        config_env["NUM_GPUS"] = world_size
+        model_section["CONFIG_ENV"] = config_env
         native_config = model_config(config)
         self.flavor = str(native_config.get("FLAVOR", "nuscenes")).lower()
         if self.flavor not in {"nuscenes", "bench2drive"}:

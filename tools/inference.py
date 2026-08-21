@@ -10,6 +10,10 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from cwmdrivevla.engine.distributed import (
+    finalize_distributed,
+    initialize_distributed,
+)
 from cwmdrivevla.engine.manifest import (
     build_run_manifest,
     complete_run_manifest,
@@ -35,51 +39,73 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    config = load_configs(args.config)
-    command = list(sys.argv if argv is None else [sys.argv[0], *argv])
-    manifest = build_run_manifest(
-        config,
-        config_paths=args.config,
-        checkpoint_path=args.checkpoint,
-        argv=command,
-    )
-    write_run_manifest(args.output_dir, manifest)
+    context = initialize_distributed()
+    manifest = None
     try:
+        config = load_configs(args.config)
+        command = list(sys.argv if argv is None else [sys.argv[0], *argv])
+        if context.is_main:
+            manifest = build_run_manifest(
+                config,
+                config_paths=args.config,
+                checkpoint_path=args.checkpoint,
+                argv=command,
+                distributed=context,
+            )
+            write_run_manifest(args.output_dir, manifest)
+
         from cwmdrivevla.datasets import build_dataloader
         from cwmdrivevla.models import build_trainer
 
         loader = build_dataloader(
             config,
-            distributed=False,
+            distributed=context,
             training=False,
         )
-        trainer = build_trainer(config, eval_loader=loader)
+        trainer = build_trainer(
+            config,
+            eval_loader=loader,
+            distributed=context,
+        )
         if args.checkpoint:
             trainer.load_checkpoint(args.checkpoint)
         summary = trainer.predict(output_dir=args.output_dir)
-    except Exception as exc:
-        write_run_manifest(
-            args.output_dir,
-            complete_run_manifest(
-                manifest,
-                status="failed",
-                error={"type": type(exc).__name__, "message": str(exc)},
-            ),
-        )
-        raise
-    write_run_manifest(
-        args.output_dir,
-        complete_run_manifest(
-            manifest,
-            run={"mode": "inference", "sample_count": summary.sample_count},
-            outputs={
-                "predictions": path_metadata(
-                    summary.predictions_path, hash_file=True, required=True
+        if context.is_main:
+            run = {"mode": "inference", "sample_count": summary.sample_count}
+            runtime_num_gpus = getattr(trainer, "runtime_num_gpus", None)
+            if isinstance(runtime_num_gpus, int):
+                run["runtime_num_gpus"] = runtime_num_gpus
+                run["configured_num_gpus"] = getattr(
+                    trainer, "configured_num_gpus", None
                 )
-            },
-        ),
-    )
-    return 0
+            write_run_manifest(
+                args.output_dir,
+                complete_run_manifest(
+                    manifest,
+                    run=run,
+                    outputs={
+                        "predictions": path_metadata(
+                            summary.predictions_path,
+                            hash_file=True,
+                            required=True,
+                        )
+                    },
+                ),
+            )
+        return 0
+    except Exception as exc:
+        if context.is_main and manifest is not None:
+            write_run_manifest(
+                args.output_dir,
+                complete_run_manifest(
+                    manifest,
+                    status="failed",
+                    error={"type": type(exc).__name__, "message": str(exc)},
+                ),
+            )
+        raise
+    finally:
+        finalize_distributed(context)
 
 
 __all__ = ["build_parser", "main"]

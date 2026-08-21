@@ -64,6 +64,7 @@ def build_dataloader(
 ):
     try:
         from torch.utils.data import DataLoader, DistributedSampler
+        from cwmdrivevla.engine.distributed import DistributedEvalSampler
     except ImportError as exc:
         raise MissingDependencyError(
             "PyTorch is required to build a DataLoader; Dataset objects can still be used directly"
@@ -77,8 +78,29 @@ def build_dataloader(
     if transform:
         dataset = TransformedDataset(dataset, transform)
     shuffle = bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False)))
-    sampler = DistributedSampler(dataset, shuffle=shuffle) if distributed else None
-    if sampler is not None:
+    enabled = bool(getattr(distributed, "enabled", distributed))
+    sampler = None
+    if enabled:
+        rank = getattr(distributed, "rank", None)
+        world_size = getattr(distributed, "world_size", None)
+        if rank is None or world_size is None:
+            try:
+                from torch import distributed as torch_distributed
+
+                rank = torch_distributed.get_rank()
+                world_size = torch_distributed.get_world_size()
+            except (RuntimeError, ValueError) as exc:
+                raise DatasetConfigError(
+                    "distributed DataLoader requires an initialized process group"
+                ) from exc
+        if training:
+            sampler = DistributedSampler(
+                dataset, num_replicas=world_size, rank=rank, shuffle=shuffle
+            )
+        else:
+            sampler = DistributedEvalSampler(
+                dataset, rank=rank, world_size=world_size
+            )
         shuffle = False
     return DataLoader(
         dataset,

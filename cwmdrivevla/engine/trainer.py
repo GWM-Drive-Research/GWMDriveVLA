@@ -16,6 +16,15 @@ from cwmdrivevla.utils.config import model_config, normalized_config
 
 from .batch import detach_to_cpu, move_to_device, unbatch_canonical
 from .contracts import LossResult, NativeBatch, TaskPrediction
+from .distributed import (
+    DistributedContext,
+    broadcast_error,
+    broadcast_buffers,
+    broadcast_module,
+    gather_records,
+    reduce_sum_count,
+    sync_gradients,
+)
 from .processor import BaseProcessor
 
 
@@ -55,13 +64,27 @@ class Trainer:
         eval_loader: Iterable[Mapping[str, Any]] | None = None,
         optimizer: torch.optim.Optimizer | Iterable[torch.optim.Optimizer] | None = None,
         device: str | torch.device | None = None,
+        distributed: DistributedContext | None = None,
     ) -> None:
         self.config = normalized_config(config)
         self.model_config = model_config(self.config)
         trainer_cfg = self.config.get("TRAINER", {})
-        self.device = torch.device(
+        requested_device = torch.device(
             device if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
         )
+        if distributed is not None:
+            if device is not None and requested_device != distributed.device:
+                raise ValueError(
+                    f"explicit device {requested_device} conflicts with distributed "
+                    f"device {distributed.device}"
+                )
+            self.distributed = distributed
+            self.device = distributed.device
+        else:
+            self.device = requested_device
+            self.distributed = DistributedContext(
+                False, 0, 1, 0, self.device, None
+            )
         self.processor = processor if processor is not None else self.build_processor()
         native_model = model if model is not None else self.build_model()
         if not isinstance(native_model, torch.nn.Module):
@@ -84,6 +107,19 @@ class Trainer:
         )
         if self.model_dtype is not None:
             self.model.to(dtype=self.model_dtype)
+        if self.distributed.enabled:
+            module_devices = {
+                value.device
+                for value in (*self.model.parameters(), *self.model.buffers())
+            }
+            unexpected_devices = module_devices - {self.device}
+            if unexpected_devices:
+                values = ", ".join(sorted(str(value) for value in unexpected_devices))
+                raise ValueError(
+                    "distributed models must be placed entirely on the local "
+                    f"rank device {self.device}; found {values}"
+                )
+        broadcast_module(self.model, self.distributed)
         self.train_loader = train_loader
         self.eval_loader = eval_loader
         self.eval_only = train_loader is None and eval_loader is not None and optimizer is None
@@ -175,6 +211,7 @@ class Trainer:
         return next(self.model.parameters(), torch.empty(0, device=self.device)).device
 
     def train_step(self, canonical_batch: Mapping[str, Any]) -> LossResult:
+        broadcast_buffers(self.model, self.distributed)
         native_batch = self.prepare_batch(canonical_batch, training=True)
         native_batch = move_to_device(native_batch, self.native_device)
         native_output = self.forward_native(native_batch, training=True)
@@ -233,6 +270,7 @@ class Trainer:
     def _step_optimizers(self) -> bool:
         for optimizer in self.optimizers:
             self.scaler.unscale_(optimizer)
+        sync_gradients(self.model.parameters(), self.distributed)
         if self.max_grad_norm is not None:
             if self.gradient_clip_algorithm == "value":
                 torch.nn.utils.clip_grad_value_(self.model.parameters(), float(self.max_grad_norm))
@@ -308,7 +346,10 @@ class Trainer:
             raise ValueError("Training loader produced no batches")
         if micro_step % self.gradient_accumulation_steps:
             self._step_optimizers()
-        return TrainSummary(self.global_step, sum(losses) / len(losses))
+        total_loss, loss_count = reduce_sum_count(
+            sum(losses), len(losses), self.distributed
+        )
+        return TrainSummary(self.global_step, total_loss / loss_count)
 
     @torch.no_grad()
     def _prediction_records(self) -> list[dict[str, Any]]:
@@ -327,9 +368,19 @@ class Trainer:
             records.extend(
                 build_prediction_records(detach_to_cpu(samples), detach_to_cpu(predictions))
             )
-        if not records:
-            raise ValueError("Evaluation loader produced no batches")
-        self._validate_dataset_pass(records)
+        records = gather_records(records, self.distributed)
+        error = None
+        if self.distributed.is_main:
+            try:
+                if not records:
+                    raise ValueError("Evaluation loader produced no batches")
+                self._validate_dataset_pass(records)
+                records = self._order_dataset_records(records)
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+        error = broadcast_error(error, self.distributed)
+        if error is not None:
+            raise ValueError(f"prediction validation failed: {error}")
         return records
 
     def _validate_dataset_pass(self, records: Sequence[Mapping[str, Any]]) -> None:
@@ -372,6 +423,20 @@ class Trainer:
                 f"expected={expected_count}, actual={len(records)}"
             )
 
+    def _order_dataset_records(
+        self, records: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        dataset = getattr(self.eval_loader, "dataset", None)
+        if dataset is None:
+            return records
+        expected_values = getattr(dataset, "sample_ids", None)
+        if callable(expected_values):
+            expected_values = expected_values()
+        if expected_values is None:
+            return records
+        lookup = {str(record["sample_id"]): record for record in records}
+        return [lookup[str(sample_id)] for sample_id in expected_values]
+
     @staticmethod
     def _write_predictions(records: list[dict[str, Any]], output_dir: str | Path) -> Path:
         destination = Path(output_dir)
@@ -388,12 +453,20 @@ class Trainer:
 
     def predict(self, *, output_dir: str | Path) -> EvaluationSummary:
         records = self._prediction_records()
+        if not self.distributed.is_main:
+            return EvaluationSummary(
+                0, Path(output_dir) / "predictions.jsonl", None
+            )
         return EvaluationSummary(
             len(records), self._write_predictions(records, output_dir), None
         )
 
     def evaluate(self, *, output_dir: str | Path) -> EvaluationSummary:
         records = self._prediction_records()
+        if not self.distributed.is_main:
+            return EvaluationSummary(
+                0, Path(output_dir) / "predictions.jsonl", None
+            )
         predictions_path = self._write_predictions(records, output_dir)
         destination = Path(output_dir)
         metrics = None
@@ -407,6 +480,8 @@ class Trainer:
 
     def save_checkpoint(self, path: str | Path) -> Path:
         destination = Path(path)
+        if not self.distributed.is_main:
+            return destination
         destination.parent.mkdir(parents=True, exist_ok=True)
         checkpoint = {
             "model": self.model.state_dict(),

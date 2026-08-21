@@ -218,6 +218,11 @@ class OpenDriveVLATrainer(Trainer):
     ) -> None:
         config = normalized_config(config)
         native_config = model_config(config)
+        runtime = kwargs.get("distributed")
+        if bool(getattr(runtime, "enabled", False)):
+            # Each torchrun worker must own one device; Hugging Face "auto"
+            # would otherwise spread every worker across all visible GPUs.
+            native_config["DEVICE_MAP"] = int(runtime.local_rank)
         self.future_steps = int(native_config.get("FUTURE_STEPS", 6))
         self.interval_seconds = float(native_config.get("INTERVAL_SECONDS", 0.5))
         precision = str(native_config.get("AUTOCAST_DTYPE", "float16")).lower()

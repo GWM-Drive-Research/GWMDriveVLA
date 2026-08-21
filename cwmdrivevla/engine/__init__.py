@@ -2,6 +2,18 @@
 
 from .batch import detach_to_cpu, infer_batch_size, move_to_device, unbatch_canonical
 from .contracts import LossResult, NativeBatch, TaskPrediction
+from .distributed import (
+    DistributedContext,
+    DistributedEvalSampler,
+    broadcast_error,
+    broadcast_buffers,
+    broadcast_module,
+    finalize_distributed,
+    gather_records,
+    initialize_distributed,
+    reduce_sum_count,
+    sync_gradients,
+)
 from .manifest import (
     build_run_manifest,
     complete_run_manifest,
@@ -15,6 +27,16 @@ from .trainer import EvaluationSummary, Trainer, TrainSummary
 
 __all__ = [
     "BaseProcessor",
+    "DistributedContext",
+    "DistributedEvalSampler",
+    "broadcast_error",
+    "broadcast_buffers",
+    "broadcast_module",
+    "finalize_distributed",
+    "gather_records",
+    "initialize_distributed",
+    "reduce_sum_count",
+    "sync_gradients",
     "EvaluationSummary",
     "LossResult",
     "NativeBatch",
