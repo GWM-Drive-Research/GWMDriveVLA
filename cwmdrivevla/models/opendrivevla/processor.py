@@ -332,11 +332,16 @@ class OpenDriveVLAProcessor(BaseProcessor):
                 raise ValueError(
                     "OpenDriveVLA ego.status must preserve official 9-value lcf state"
                 )
-            delta = history[-1, :2] - history[-2, :2]
+            if history.shape[0] < 3:
+                raise ValueError(
+                    "OpenDriveVLA nuScenes ego.history needs at least three x/y positions"
+                )
+            recent_displacements = np.diff(history[-3:, :2], axis=0)
+            acceleration = recent_displacements[-1] - recent_displacements[-2]
             ego = (
                 f"- Velocity (vx,vy): ({status[0] * 0.5:.2f},{status[1] * 0.5:.2f})"
                 f" - Heading Angular Velocity (v_yaw): ({status[4]:.2f})"
-                f" - Acceleration (ax,ay): ({delta[0]:.2f},{delta[1]:.2f})"
+                f" - Acceleration (ax,ay): ({acceleration[0]:.2f},{acceleration[1]:.2f})"
                 f" - Can Bus: ({status[2]:.2f},{status[3]:.2f})"
                 f" - Heading Speed: ({status[7] * 0.5:.2f})"
                 f" - Steering: ({status[8]:.2f})"

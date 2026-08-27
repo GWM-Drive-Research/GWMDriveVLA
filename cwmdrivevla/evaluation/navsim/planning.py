@@ -153,12 +153,33 @@ class OfficialNAVSIMScorer:
             sampling,
         )
 
+    @staticmethod
+    def _validate_observation_horizon(
+        metric_cache: Any, sampling: Any, sample_id: str
+    ) -> None:
+        observation = getattr(metric_cache, "observation", None)
+        time_indices = getattr(observation, "_global_to_local_idcs", None)
+        if time_indices is None:
+            raise ValueError(
+                f"NAVSIM metric cache for {sample_id!r} does not expose its observation timeline"
+            )
+        required = int(sampling.num_poses) + 10
+        available = len(time_indices)
+        if available < required:
+            raise ValueError(
+                f"NAVSIM metric cache for {sample_id!r} contains {available} time indices; "
+                f"official TTC scoring requires at least {required}. Regenerate the cache "
+                "with NAVSIM v1.1 or use a compatible v1.1 metric cache."
+            )
+
     def score(self, sample_id: str, trajectory: Sequence[Sequence[float]]) -> Mapping[str, float]:
         if self._runtime is None:
             self._load()
         np, trajectory_type, loader, score_fn, simulator, scorer, sampling = self._runtime
+        metric_cache = loader.get_from_token(sample_id)
+        self._validate_observation_horizon(metric_cache, sampling, sample_id)
         result = score_fn(
-            metric_cache=loader.get_from_token(sample_id),
+            metric_cache=metric_cache,
             model_trajectory=trajectory_type(np.asarray(trajectory, dtype=np.float32)),
             future_sampling=sampling,
             simulator=simulator,

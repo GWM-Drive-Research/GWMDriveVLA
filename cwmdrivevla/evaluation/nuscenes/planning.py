@@ -140,14 +140,14 @@ def collision_steps(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Reproduce the official PlanningMetric point and ego-box collision steps."""
 
-    signed_prediction = prediction * np.array([-1.0, 1.0])
-    signed_target = target * np.array([-1.0, 1.0])
-    target_box_collision = _single_box_collision(signed_target, occupancy)
-    prediction_box_collision = _single_box_collision(signed_prediction, occupancy)
-    y_index = ((signed_prediction[:, 1] - _BEV_START[0]) / _BEV_RESOLUTION[0]).astype(
+    official_prediction = prediction[:, [1, 0]]
+    official_target = target[:, [1, 0]]
+    target_box_collision = _single_box_collision(official_target, occupancy)
+    prediction_box_collision = _single_box_collision(official_prediction, occupancy)
+    y_index = ((official_prediction[:, 1] - _BEV_START[0]) / _BEV_RESOLUTION[0]).astype(
         np.int64
     )
-    x_index = ((signed_prediction[:, 0] - _BEV_START[1]) / _BEV_RESOLUTION[1]).astype(
+    x_index = ((official_prediction[:, 0] - _BEV_START[1]) / _BEV_RESOLUTION[1]).astype(
         np.int64
     )
     in_bounds = (

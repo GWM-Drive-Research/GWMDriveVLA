@@ -224,7 +224,7 @@ class DriveMoETrainer(Trainer):
         if not isinstance(native_output, (tuple, list)) or len(native_output) != 3:
             raise TypeError("DriveMoE infer_action must return actions and router logits")
         actions, camera_logits, scenario_logits = native_output
-        normalized_actions = torch.as_tensor(actions).detach().cpu().numpy()
+        normalized_actions = torch.as_tensor(actions).detach().float().cpu().numpy()
         trajectories = self.processor.recover_actions(actions).detach().cpu().numpy()
         camera_ids = camera_logits.argmax(dim=-1).detach().cpu().tolist()
         final_scenario = (

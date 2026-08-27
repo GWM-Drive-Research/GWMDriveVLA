@@ -280,16 +280,20 @@ class DriveMoEProcessor(BaseProcessor):
         front = _camera(source, "CAM_FRONT")
         current = front[-1]
         history = front[-2] if len(front) >= 2 else _previous_front(current)
-        values = [
+        # Preserve TorchDataset.__getitem__'s load order because every call
+        # consumes TensorFlow augmentation state.  Reorder only after loading
+        # to match the seven-view tensor expected by DriveMoE.infer_action.
+        load_values = [
             current,
             history,
+            _camera(source, "CAM_BACK")[-1],
             _camera(source, "CAM_FRONT_LEFT")[-1],
             _camera(source, "CAM_FRONT_RIGHT")[-1],
-            _camera(source, "CAM_BACK")[-1],
             _camera(source, "CAM_BACK_LEFT")[-1],
             _camera(source, "CAM_BACK_RIGHT")[-1],
         ]
-        return torch.stack([_to_chw_uint8(value, self.image_loader) for value in values])
+        loaded = [_to_chw_uint8(value, self.image_loader) for value in load_values]
+        return torch.stack([loaded[index] for index in (0, 1, 3, 4, 2, 5, 6)])
 
     def _state(self, sample: Mapping[str, Any]) -> torch.Tensor:
         status = _required(sample, "ego.status")
@@ -305,13 +309,28 @@ class DriveMoEProcessor(BaseProcessor):
         heading = _standardize(
             _required(status, "heading"), self.statistics["theta"]
         ).reshape(speed.shape[0], 1)
-        target = _required(sample, "navigation.target_point")
+        navigation = _required(sample, "navigation")
+        if not isinstance(navigation, Mapping):
+            raise ValueError("DriveMoE navigation must be a mapping")
+        route = navigation.get("route")
+        if route is None:
+            target = np.asarray(_required(sample, "navigation.target_point"))
+            route = np.broadcast_to(target[:2], (speed.shape[0], 2))
+        route = np.asarray(route, dtype=np.float32)
+        if route.ndim != 2 or route.shape[1] < 2:
+            raise ValueError("DriveMoE navigation.route must have shape [history, 2]")
+        if route.shape[0] != speed.shape[0]:
+            raise ValueError(
+                "DriveMoE navigation history must match the ego-state history: "
+                f"got {route.shape[0]} route steps and {speed.shape[0]} state steps"
+            )
         target = torch.stack(
             [
-                _standardize(np.asarray(target)[0], self.statistics["command_far_x"]),
-                _standardize(np.asarray(target)[1], self.statistics["command_far_y"]),
-            ]
-        ).reshape(1, 2).expand(speed.shape[0], -1)
+                _standardize(route[:, 0], self.statistics["command_far_x"]),
+                _standardize(route[:, 1], self.statistics["command_far_y"]),
+            ],
+            dim=-1,
+        )
         return torch.cat([speed, acceleration, angular, heading, target], dim=-1)
 
     def _waypoint(self, sample: Mapping[str, Any]) -> torch.Tensor:

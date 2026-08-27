@@ -31,8 +31,8 @@ MODEL:
   CHECKPOINT: /path/to/drivemoe_stage2.pt
   INTERVAL_SECONDS: 0.1
 TRAINER:
-  AMP: true
+  AMP: false
   AMP_DTYPE: bfloat16
-  MODEL_DTYPE: bfloat16
+  MODEL_DTYPE: float32
   GRADIENT_ACCUMULATION_STEPS: 1
   MAX_GRAD_NORM: 1.0
