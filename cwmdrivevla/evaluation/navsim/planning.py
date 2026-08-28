@@ -68,8 +68,14 @@ def _trajectory(payload: Mapping[str, Any], sample_id: str) -> list[list[float]]
             f"NAVSIM prediction for {sample_id!r} cannot supply score fields: {sorted(forbidden)}"
         )
     poses = payload.get("trajectory")
-    if not isinstance(poses, Sequence) or isinstance(poses, (str, bytes)) or len(poses) != 8:
-        raise ValueError(f"NAVSIM planning prediction {sample_id!r} requires exactly 8 poses")
+    if (
+        not isinstance(poses, Sequence)
+        or isinstance(poses, (str, bytes))
+        or len(poses) not in {8, 10}
+    ):
+        raise ValueError(
+            f"NAVSIM planning prediction {sample_id!r} requires exactly 8 or 10 poses"
+        )
     result: list[list[float]] = []
     for index, pose in enumerate(poses):
         if not isinstance(pose, Sequence) or isinstance(pose, (str, bytes)) or len(pose) != 3:
@@ -178,9 +184,14 @@ class OfficialNAVSIMScorer:
         np, trajectory_type, loader, score_fn, simulator, scorer, sampling = self._runtime
         metric_cache = loader.get_from_token(sample_id)
         self._validate_observation_horizon(metric_cache, sampling, sample_id)
+        poses = np.asarray(trajectory, dtype=np.float32)
+        model_sampling = type(sampling)(
+            num_poses=len(poses),
+            interval_length=0.5,
+        )
         result = score_fn(
             metric_cache=metric_cache,
-            model_trajectory=trajectory_type(np.asarray(trajectory, dtype=np.float32)),
+            model_trajectory=trajectory_type(poses, model_sampling),
             future_sampling=sampling,
             simulator=simulator,
             scorer=scorer,

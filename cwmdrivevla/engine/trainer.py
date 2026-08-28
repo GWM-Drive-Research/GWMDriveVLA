@@ -119,10 +119,16 @@ class Trainer:
                     "distributed models must be placed entirely on the local "
                     f"rank device {self.device}; found {values}"
                 )
-        broadcast_module(self.model, self.distributed)
         self.train_loader = train_loader
         self.eval_loader = eval_loader
         self.eval_only = train_loader is None and eval_loader is not None and optimizer is None
+        broadcast_on_init = bool(trainer_cfg.get("BROADCAST_MODEL_ON_INIT", True))
+        if not broadcast_on_init and not self.eval_only:
+            raise ValueError(
+                "TRAINER.BROADCAST_MODEL_ON_INIT=false is only supported for eval-only runs"
+            )
+        if broadcast_on_init:
+            broadcast_module(self.model, self.distributed)
         if self.eval_only:
             self.optimizers: tuple[torch.optim.Optimizer, ...] = ()
             self.optimizer: torch.optim.Optimizer | None = None
