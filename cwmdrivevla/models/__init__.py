@@ -1,4 +1,4 @@
-"""Lazy model discovery and legacy trainer compatibility."""
+"""Lazy model discovery with legacy-first trainer compatibility."""
 
 from __future__ import annotations
 
@@ -31,15 +31,24 @@ TRAINER_SPECS = LEGACY_TRAINER_SPECS
 def trainer_class(name: Any):
     canonical = canonical_model_name(name)
     spec = LEGACY_TRAINER_SPECS.get(canonical)
-    if spec is None:
-        raise ModelConfigError(
-            f"Unknown legacy model {name!r}; available models: {list(available_models())}"
-        )
-    return _load_symbol(spec)
+    if spec is not None:
+        return _load_symbol(spec)
+    return resolve_model_components(canonical).trainer_class
 
 
 def build_trainer(config: Any, **kwargs: Any):
-    return trainer_class(require_model_name(config))(config, **kwargs)
+    name = require_model_name(config)
+    spec = LEGACY_TRAINER_SPECS.get(name)
+    if spec is not None:
+        return _load_symbol(spec)(config, **kwargs)
+
+    components = resolve_model_components(name)
+    return components.trainer_class(
+        config,
+        model_class=components.model_class,
+        processor_class=components.processor_class,
+        **kwargs,
+    )
 
 
 __all__ = [

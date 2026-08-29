@@ -1,0 +1,24 @@
+{
+  "manifest": {
+    "dataset": "bench2drive",
+    "split": "val"
+  },
+  "records": {
+    "toy-1": {
+      "action_prediction": {
+        "action": [[1.5, 0.0]],
+        "trajectory": [[1.5, 0.0]],
+        "camera_route": 0,
+        "scenario_route": 0
+      }
+    },
+    "toy-2": {
+      "action_prediction": {
+        "action": [[3.0, 0.0]],
+        "trajectory": [[3.0, 0.0]],
+        "camera_route": 0,
+        "scenario_route": 0
+      }
+    }
+  }
+}

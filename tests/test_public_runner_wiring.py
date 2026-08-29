@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+import importlib
+import json
+from pathlib import Path
+import sys
+
+import pytest
+import torch
+
+import cwmdrivevla.datasets as datasets_package
+import cwmdrivevla.models as models_package
+from cwmdrivevla.engine.distributed import DistributedContext
+from cwmdrivevla.utils.config import load_config
+from tools import eval as eval_tool
+from tools import inference as inference_tool
+from tools import train as train_tool
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+MODEL_PACKAGES = FIXTURES / "model_packages"
+TRAIN_CONFIG = FIXTURES / "configs" / "toy_train.yaml"
+EVAL_CONFIG = FIXTURES / "configs" / "toy_eval.yaml"
+CANONICAL_SECTIONS = {
+    "meta",
+    "sensors",
+    "ego",
+    "navigation",
+    "features",
+    "targets",
+}
+
+
+def _canonical_batch() -> dict[str, object]:
+    batch = {
+        "meta": {"sample_id": ["toy-1", "toy-2"]},
+        "sensors": {},
+        "ego": {},
+        "navigation": {},
+        "features": {"value": torch.tensor([1.0, 2.0])},
+        "targets": {"target": torch.tensor([2.0, 4.0])},
+    }
+    assert set(batch) == CANONICAL_SECTIONS
+    return batch
+
+
+class _ToyDataset:
+    sample_ids = ("toy-1", "toy-2")
+
+    def __len__(self) -> int:
+        return len(self.sample_ids)
+
+
+class _ToyLoader:
+    dataset = _ToyDataset()
+
+    def __iter__(self):
+        yield _canonical_batch()
+
+
+@pytest.fixture
+def toy_public_runtime(monkeypatch):
+    prefix = "cwmdrivevla.models.toy"
+    for module_name in tuple(sys.modules):
+        if module_name == prefix or module_name.startswith(f"{prefix}."):
+            sys.modules.pop(module_name)
+    monkeypatch.setattr(
+        models_package,
+        "__path__",
+        [*models_package.__path__, str(MODEL_PACKAGES)],
+    )
+    importlib.invalidate_caches()
+
+    context = DistributedContext(False, 0, 1, 0, torch.device("cpu"), None)
+    lifecycle: list[tuple[str, object]] = []
+    loader_calls: list[tuple[object, bool]] = []
+
+    def initialize_distributed():
+        lifecycle.append(("initialize", context))
+        return context
+
+    def finalize_distributed(value):
+        lifecycle.append(("finalize", value))
+
+    def build_dataloader(config, *, distributed, training):
+        loader_calls.append((distributed, training))
+        return _ToyLoader()
+
+    for runner in (train_tool, inference_tool):
+        monkeypatch.setattr(runner, "initialize_distributed", initialize_distributed)
+        monkeypatch.setattr(runner, "finalize_distributed", finalize_distributed)
+    monkeypatch.setattr(datasets_package, "build_dataloader", build_dataloader)
+
+    yield context, lifecycle, loader_calls
+
+    for module_name in tuple(sys.modules):
+        if module_name == prefix or module_name.startswith(f"{prefix}."):
+            sys.modules.pop(module_name)
+    importlib.invalidate_caches()
+
+
+def test_public_runners_keep_train_inference_and_evaluation_independent(
+    tmp_path,
+    toy_public_runtime,
+):
+    context, lifecycle, loader_calls = toy_public_runtime
+    train_config = load_config(TRAIN_CONFIG)
+    evaluation_config = load_config(EVAL_CONFIG)
+    assert "EVALUATION" not in train_config
+    assert "MODEL" not in evaluation_config
+
+    train_output = tmp_path / "train"
+    assert train_tool.main(
+        [
+            "--config",
+            str(TRAIN_CONFIG),
+            "--output-dir",
+            str(train_output),
+            "--max-steps",
+            "1",
+        ]
+    ) == 0
+    checkpoint_path = train_output / "checkpoint.pt"
+    assert checkpoint_path.is_file()
+    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    assert checkpoint["global_step"] == 1
+    assert checkpoint["model"]["scale"].item() == pytest.approx(1.5)
+
+    inference_override = tmp_path / "inference_override.yaml"
+    inference_override.write_text(
+        "OPTIMIZATION:\n  NAME: OptimizerMustNotBeConstructed\n",
+        encoding="utf-8",
+    )
+    assert not hasattr(torch.optim, "OptimizerMustNotBeConstructed")
+    inference_output = tmp_path / "inference"
+    assert inference_tool.main(
+        [
+            "--config",
+            str(TRAIN_CONFIG),
+            "--config",
+            str(inference_override),
+            "--output-dir",
+            str(inference_output),
+            "--checkpoint",
+            str(checkpoint_path),
+        ]
+    ) == 0
+    predictions_path = inference_output / "predictions.jsonl"
+    records = [
+        json.loads(line)
+        for line in predictions_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [record["sample_id"] for record in records] == ["toy-1", "toy-2"]
+    assert [
+        record["predictions"]["planning"]["trajectory"] for record in records
+    ] == [[[1.5, 0.0]], [[3.0, 0.0]]]
+    assert all(
+        set(record["predictions"]["planning"])
+        == {
+            "trajectory",
+            "interval_seconds",
+            "coordinate_system",
+            "representation",
+        }
+        for record in records
+    )
+
+    metrics_path = tmp_path / "offline_eval" / "metrics.json"
+    loader_call_count = len(loader_calls)
+    assert eval_tool.main(
+        [
+            "--config",
+            str(EVAL_CONFIG),
+            "--predictions",
+            str(predictions_path),
+            "--output",
+            str(metrics_path),
+        ]
+    ) == 0
+    assert len(loader_calls) == loader_call_count
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert metrics["num_predictions"] == 2
+    assert metrics["results"][
+        "action_prediction/drivemoe@1/trajectory_l1_loss"
+    ] == 0.0
+
+    assert loader_calls == [(context, True), (context, False)]
+    assert lifecycle == [
+        ("initialize", context),
+        ("finalize", context),
+        ("initialize", context),
+        ("finalize", context),
+    ]

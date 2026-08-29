@@ -1,0 +1,15 @@
+MODEL:
+  NAME: toy
+DATA:
+  NAME: bench2drive
+  VERSION: v1
+  SPLIT: val
+DATALOADER:
+  BATCH_SIZE: 2
+  NUM_WORKERS: 0
+OPTIMIZATION:
+  NAME: SGD
+  LR: 0.1
+  WEIGHT_DECAY: 0.0
+TRAINER:
+  AMP: false
