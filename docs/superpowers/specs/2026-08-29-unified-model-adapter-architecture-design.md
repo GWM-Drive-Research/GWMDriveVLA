@@ -579,7 +579,13 @@ the loaded parameter set.
   default when the CLI does not explicitly override it, and preserve official
   checkpoint key domains.
 - Final nuScenes inference requires `ego_history`, the VAD temporal context
-  cache, batch size one, no shuffle, and scene-contiguous rank assignment. Reset native temporal
+  cache, batch size one, no shuffle, and scene-contiguous rank assignment. The
+  VAD cache exposes `gt_ego_his_trajs` as raw per-step offsets. Before native
+  forward, reproduce official `LoadAnnotations3D_E2E(hist_steps=4,
+  use_cumsum=True)`: keep at most the first four offsets, take their cumulative
+  sum, and subtract the final cumulative position from every row. The resulting
+  four-step, current-ego-relative tensor is `hist_traj`; never pass the raw
+  offsets directly or apply the transform twice. Reset native temporal
   banks/queues on scene or batch-slot discontinuity so state is preserved only
   within one continuous scene. The default official-result task set is planning,
   detection, map, and motion; tracking is opt-in because no official number is
