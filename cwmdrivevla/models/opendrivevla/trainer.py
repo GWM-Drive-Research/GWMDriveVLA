@@ -180,6 +180,12 @@ def _activate_official_packages() -> None:
         sys.modules[public_name] = bundled
 
 
+def _vision_tower_test_mode(config: Mapping[str, Any]) -> bool:
+    run = config.get("RUN", {})
+    mode = str(run.get("MODE", "train") if isinstance(run, Mapping) else "train")
+    return mode.lower() in {"eval", "evaluation", "inference", "predict", "test"}
+
+
 def _load_official_model(
     path: str | Path,
     native_config: Mapping[str, Any],
@@ -243,7 +249,7 @@ class OpenDriveVLATrainer(Trainer):
                 "multimodal": True,
                 "overwrite_config": {
                     "image_aspect_ratio": "pad",
-                    "vision_tower_test_mode": False,
+                    "vision_tower_test_mode": _vision_tower_test_mode(config),
                 },
             }
             attention = native_config.get("ATTN_IMPLEMENTATION")
