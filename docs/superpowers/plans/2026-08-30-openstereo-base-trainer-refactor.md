@@ -337,6 +337,7 @@ git commit -m "feat: support trainer-free custom models"
 
 **Files:**
 - Modify: `cwmdrivevla/models/autovla/autovla.py`
+- Create: `cwmdrivevla/models/autovla/lightning_modules.py`
 - Modify: `cwmdrivevla/models/autovla/processor.py`
 - Modify: `cwmdrivevla/models/autovla/trainer.py`
 - Modify: `cwmdrivevla/models/__init__.py`
@@ -367,7 +368,7 @@ Expected: `Model`/new entry APIs are absent while old trainer characterization h
 
 - [ ] **Step 3: Add the thin AutoVLAModel entry without copying official algorithms**
 
-Move construction/checkpoint/forward/loss/prediction ownership out of the trainer by composing the existing `GRPOAutoVLA`, `SFTAutoVLA`, and `AutoVLA` classes in the same file. Do not reimplement reward, SFT token loss, prompt creation, or generation. Before delegating either preserved native `training_step`, install the model-local Lightning-service bridge: `all_gather` uses the active framework process group with the exact shape/order rules above, and `log` performs the requested distributed scalar reduction before exposing detached `LossResult.metrics`; fail clearly when configured distributed state and the process group disagree. Reject full one-rank GRPO training before entering its non-finite native normalization, while leaving the single-rank gather service testable. Proxy the full framework state-dict method signatures to the selected native module. Override/synchronize model movement so, after BaseTrainer moves parameters, the inference core's `.device` used by `AutoVLA.predict()` matches the real parameter device; test this with the injected core.
+Move construction/checkpoint/forward/loss/prediction ownership out of the trainer by composing the existing `GRPOAutoVLA`, `SFTAutoVLA`, and `AutoVLA` classes without reimplementing reward, SFT token loss, prompt creation, or generation. Keep the native Lightning SFT/GRPO class bodies intact in `lightning_modules.py` and import them only inside real native construction (or explicit compatibility access); importing/resolving the same-name `autovla.py` entry must not attempt Lightning, even when an installed Lightning distribution is discoverable but broken. Test that case in an isolated process rather than relying on Lightning being absent. Before delegating either preserved native `training_step`, install the model-local Lightning-service bridge: `all_gather` uses the active framework process group with the exact shape/order rules above, and `log` performs the requested distributed scalar reduction before exposing detached `LossResult.metrics`; fail clearly when configured distributed state and the live process group disagree, including backend mismatch for a disabled one-rank context. Reject full one-rank GRPO training before entering its non-finite native normalization, while leaving the single-rank gather service testable. Proxy the full framework state-dict method signatures to the selected native module. Override/synchronize model movement so, after BaseTrainer moves parameters, the inference core's `.device` used by `AutoVLA.predict()` matches the real parameter device; test this with the injected core.
 
 - [ ] **Step 4: Add Processor.from_model and shrink the trainer**
 
@@ -396,7 +397,7 @@ Expected: convention discovery selects the thin AutoVLA model/trainer and all te
 - [ ] **Step 8: Commit Task 4**
 
 ```bash
-git add cwmdrivevla/models/autovla cwmdrivevla/models/__init__.py tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_optimizer_parity.py tests/test_base_trainer_model_contract.py tests/test_optimizer_scheduler_hooks.py tests/fixtures/checkpoints/autovla_legacy.pt tests/fixtures/checkpoints/autovla_legacy.sha256
+git add cwmdrivevla/models/autovla/autovla.py cwmdrivevla/models/autovla/lightning_modules.py cwmdrivevla/models/autovla/processor.py cwmdrivevla/models/autovla/trainer.py cwmdrivevla/models/__init__.py tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_optimizer_parity.py tests/test_base_trainer_model_contract.py tests/test_optimizer_scheduler_hooks.py tests/fixtures/checkpoints/autovla_legacy.pt tests/fixtures/checkpoints/autovla_legacy.sha256
 git commit -m "refactor: move AutoVLA computation into its model"
 ```
 
@@ -559,14 +560,25 @@ git commit -m "refactor: isolate DriveMoE optimizer policy"
 - Create: `cwmdrivevla/models/unidrivevla/unidrivevla.py`
 - Create: `cwmdrivevla/models/unidrivevla/official_runtime.py`
 - Modify: `cwmdrivevla/models/unidrivevla/processor.py`
+- Modify: `cwmdrivevla/models/unidrivevla/output_adapter.py`
 - Rewrite: `cwmdrivevla/models/unidrivevla/trainer.py`
 - Modify: `cwmdrivevla/models/__init__.py`
 - Modify: `cwmdrivevla/engine/trainer.py`
 - Modify: `tools/train.py`
 - Modify: `tools/inference.py`
+- Modify: all six existing `cfgs/unidrivevla/*stage*.yaml` training-compatibility recipes
+- Create: `cfgs/unidrivevla/nuscenes_stage3_2b_inference.yaml`
+- Create: `cfgs/unidrivevla/nuscenes_stage3_8b_inference.yaml`
 - Create: `tests/test_unidrivevla_model_entry.py`
+- Create: `tests/test_unidrivevla_official_runtime.py`
+- Create: `tests/test_unidrivevla_batching.py`
+- Create: `tests/test_unidrivevla_temporal_state.py`
 - Create: `tests/test_unidrivevla_optimizer_semantics.py`
 - Create: `tests/test_framework_checkpoint_compatibility.py`
+- Modify: `tests/test_autovla_model_entry.py`
+- Modify: `tests/test_minimal_custom_model.py`
+- Modify: `tests/test_base_trainer_model_contract.py`
+- Modify: `tests/test_optimizer_scheduler_hooks.py`
 - Create before migration: `tests/fixtures/checkpoints/unidrivevla_legacy.pt`
 - Create before migration: `tests/fixtures/checkpoints/unidrivevla_legacy.sha256`
 
@@ -575,51 +587,75 @@ git commit -m "refactor: isolate DriveMoE optimizer policy"
 - Produces: `Processor = UniDriveVLAProcessor` with `from_model`.
 - Produces: `Trainer = UniDriveVLATrainer`, implementing only `build_optimizer` and `build_scheduler`.
 - Removes: the final `LEGACY_TRAINER_SPECS`, `configure_*`, `forward_native`, `compute_loss`, and `decode_predictions` compatibility paths.
+- Supports as an official-result route: final Stage-3 nuScenes open-loop inference with the native repository `stage2` architecture config. Bench2Drive construction may be smoke-tested, but its paper result is CARLA closed-loop and is not a generic offline-evaluation claim.
+- Does not claim official distributed-training parity: the official VLM pretrain, co-training, DeepSpeed/ZeRO, sequence sampler, gradient checkpointing, EMA, and MMCV hook lifecycle remain outside BaseTrainer.
 
-- [ ] **Step 1: Write failing UniDriveVLA construction and output tests**
+- [ ] **Step 0: Record the official stage map and make checkpoint roles unambiguous**
 
-Before changing the old trainer, generate and hash a small committed legacy Uni checkpoint fixture with named parameters and distinguishable optimizer state. Then use controlled fake official modules to prove flavor activation and conflict rejection; cwd/environment restoration; persistent, idempotent successful `projects`/Qwen overlay state; cleanup of incomplete overlay state after failure; checkpoint-versus-`init_weights` selection; training/eval `return_loss`; scalar loss aggregation; nuScenes configured tasks; Bench2Drive planning-only output; canonical/meta batch-length validation; and exact native state-dict keys.
+Lock upstream source revision `xiaomi-research/unidrivevla@a93c175` and the naming mismatch in tests/comments: released/paper Stage 1 is VLM pretraining; released Stage 2 uses the repository `stage1` downstream config; final released Stage 3 uses the repository `stage2` config. The user's `UniDriveVLA_Stage3_Nuscenes_2B.pt` is a final DeepSpeed/MMCV dictionary whose model state lives under `module`, contains only the official `planning_head.*` subset, and omits optimizer/scheduler state; it is an official overlay for construction/evaluation, not a framework resume checkpoint or a self-contained model. Native repository `stage2` training (released Stage 3) requires the previous released Stage-2 checkpoint through `load_from`; released Stage 2/native `stage1` does not. Final evaluation first constructs from the matching released Stage-1 HF directory and then requires a compatible released Stage-3 overlay with a non-zero meaningful key match; it never falls through to random parameters.
+
+- [ ] **Step 1: Write failing runtime, construction, checkpoint, and output tests**
+
+Before changing the old trainer, generate and hash a small committed legacy Uni checkpoint fixture with named parameters, named buffers, and distinguishable optimizer/scheduler/scaler/global-step state. Use controlled fake official modules to prove construction-mode checkpoint selection, including MMCV `.pth`, DeepSpeed `module`, framework checkpoint separation, prefix normalization, shape diagnostics, strict and `strict=False` results, and a mandatory non-zero matched-key count. Proxy full `state_dict(destination, prefix, keep_vars)` and installed-PyTorch-compatible `load_state_dict(strict, assign)` signatures without a `native_model.` prefix.
+
+In separate runtime tests, require a mutation-free preflight for the selected flavor root, both public package aliases, pinned Transformers 4.57.1, Qwen overlay, vendor stack, and required assets. Only after every preflight succeeds may aliases/shims/backend state be installed. Restore cwd and environment on success and every failure; clean package attributes and `sys.modules` after partial overlay failure; make successful same-flavor activation idempotent; reject flavor switching before partial mutation. Resolve the official config, working directory, Stage-1 VLM directory, final/initializer checkpoint, DeepSpeed config when training, and only the OccVAE/anchors referenced by the selected native config to absolute paths while still inside the official root. OccVAE is mandatory for nuScenes but must not be imposed on Bench2Drive.
+
+Lock the exact native call `native_model(return_loss=self.training, **native_batch)`, loss aggregation, and per-sample output nesting. nuScenes final inference supports planning, detection, map, and motion; tracking is code-supported but has no published official number and is opt-in; occupancy is training-only and must not be requested at inference. Bench2Drive's framework output is planning-only and is explicitly an offline smoke, not its official CARLA metric. Validate canonical/output/meta lengths, missing or mixed native nesting, DataContainer/list unwrapping, task metadata, and sample ordering.
 
 - [ ] **Step 2: Run the new entry tests and verify RED**
 
-Run: `python -m pytest -q tests/test_unidrivevla_model_entry.py`
+Run: `python -m pytest -q tests/test_unidrivevla_model_entry.py tests/test_unidrivevla_official_runtime.py tests/test_unidrivevla_batching.py tests/test_unidrivevla_temporal_state.py`
 
 Expected: the same-name entry does not exist.
 
-- [ ] **Step 3: Move official runtime activation into a focused helper**
+- [ ] **Step 3: Move official runtime activation into one transactional helper**
 
-Move the flavor-scoped environment, project-root resolution, Qwen overlay, and compatibility installation out of the trainer into `official_runtime.py`, retaining scoped restoration and single-flavor conflict errors.
+Move the flavor-scoped environment, project-root/asset resolution, Qwen overlay, MMCV/DeepSpeed compatibility, and vendor activation out of the trainer into `official_runtime.py`, satisfying every atomicity and restoration invariant from Step 1. Importing/resolving the same-name entry must not import MMCV, MMDetection, DeepSpeed, Transformers, Qwen, or either native project tree.
 
 - [ ] **Step 4: Implement UniDriveVLAModel and Processor.from_model**
 
-Use runtime-aware `from_config` to validate configured versus actual GPU count and set effective `NUM_GPUS` before `Config.fromfile` computes `runner.max_iters`; a non-distributed run records configured GPUs but uses one effective GPU without a mismatch error. Load the official config/detector/checkpoint/native transform, route `forward` via `self.training`, aggregate losses through `get_loss`, reuse `UniDriveVLAOutputAdapter` for canonical task predictions, and expose official runtime-derived `runner.max_iters`/grad clipping through `get_trainer_defaults`. Proxy the full native state-dict method signatures. Expose read-only configured/runtime GPU attributes on the model and update both public tools to read them from `trainer.model` for manifest diagnostics.
+Use runtime-aware `from_config` to set effective `NUM_GPUS` before `Config.fromfile` computes `runner.max_iters`: a distributed run rejects an explicitly configured mismatch; a non-distributed run records the configured value but evaluates with one effective GPU. Build the official detector, load the mode-appropriate official checkpoint, create the native transform, route `forward` through the exact call above, aggregate losses in `get_loss`, and reuse the output adapter from `get_predictions`. Expose official runtime-derived `runner.max_iters`/grad clipping through `get_trainer_defaults`. Expose read-only configured/runtime GPU attributes on the model; update both public tools to read diagnostics from `trainer.model`, not a legacy trainer attribute.
 
-- [ ] **Step 5: Write failing official optimizer/scheduler tests**
+`Processor.from_model(full_config, model)` consumes the model-owned native transform. It must preserve canonical batch size and unwrap official DataContainer/list nesting without dropping fields. The final nuScenes path requires `ego_history`; fail before native forward with sample context if history is absent rather than allowing the native `hist_traj.detach()` crash.
 
-Assert that `build_optimizer(model.native_model, deepcopy(official.optimizer))` is mandatory and receives the maintained MMCV optimizer config, including longest custom-key matching and `bypass_duplicate`; absence of MMCV fails explicitly while tests may inject a fake builder. Verify VLM LR multiplier, weight decay, warmup/cosine boundaries, ordered scheduler-to-optimizer identity, grad-clip default, model-provided `runner.max_iters`, explicit `TRAINER.MAX_STEPS` precedence, `--epochs` disabling inherited max steps, and `--max-steps` final precedence. Unsupported scheduler `policy`, `warmup`, or `by_epoch=True` values fail instead of being approximated.
+- [ ] **Step 5: Preserve temporal inference state without cross-scene leakage**
 
-- [ ] **Step 6: Rewrite the Uni trainer as optimizer policy only**
+Require `DATALOADER.SHUFFLE=false` and `EVAL_SAMPLER=scene_contiguous` in both final inference YAMLs. Before each native inference forward, compare per-batch-slot scene IDs, batch size, and continuity metadata with the preceding call; reset every native instance-bank/queue cache for a new scene, changed batch layout, or discontinuity. Tests must cover two scenes, batch-size changes, repeated same-scene frames, and two ranks, proving no cross-scene state while retaining within-scene temporal state. Do not claim the framework training sampler matches the official GroupInBatch/sequence-slot sampler.
 
-Use the official MMCV optimizer builder on `model.native_model`; do not retain a handwritten fallback or pass the wrapper with prefixed names. Keep the thin Trainer limited to optimizer/scheduler construction; BaseTrainer consumes model-provided runner/grad-clip defaults without overriding explicit framework config or CLI values.
+- [ ] **Step 6: Write failing official optimizer/scheduler compatibility tests**
 
-- [ ] **Step 7: Write framework checkpoint compatibility tests before cleanup**
+Assert that `mmcv.runner.build_optimizer(model.native_model, deepcopy(official.optimizer))` is mandatory and receives an unmodified copy of the native config, including type, betas, decay, longest alphabetical custom-key matching, non-trainable parameters, and `bypass_duplicate`; absence of MMCV fails explicitly while tests may inject a recording builder. Cover the maintained recipes: nuScenes repository stage1/stage2 LR `2e-4`/`1e-4`, weight decay `1e-7`, VLM multiplier `0.5`, no clip; Bench2Drive LR `2e-4`/`1e-4`, weight decay `.01`, clip norm 5.
+
+Match the pinned MMCV iter-based cosine/linear-warmup LR trace exactly at iteration zero, warmup boundary, final iteration, gradient accumulation, and checkpoint resume, including MMCV's pre-iteration hook timing even though BaseTrainer invokes a scheduler after optimizer steps. Reject unsupported policy/warmup/by-epoch settings rather than approximating them. Preserve model-provided `runner.max_iters` defaults while keeping explicit `TRAINER.MAX_STEPS`, `--epochs`, and `--max-steps` precedence deterministic. These are optimizer/scheduler compatibility guarantees only, not full official distributed-training parity.
+
+- [ ] **Step 7: Rewrite the Uni trainer as optimizer policy only**
+
+Use the official MMCV optimizer builder on `model.native_model`; do not retain a handwritten fallback or pass the wrapper with prefixed names. Keep the `UniDriveVLATrainer` class body limited to `build_optimizer` and `build_scheduler`; any scheduler adapter is a module-level helper. BaseTrainer consumes model-provided runner/grad-clip defaults without overriding explicit framework config or CLI values.
+
+- [ ] **Step 8: Correct public configs and encode the supported evaluation route**
+
+Add `nuscenes_stage3_2b_inference.yaml` and `nuscenes_stage3_8b_inference.yaml`. Each uses the native repository `stage2` architecture config, requires a final released Stage-3 checkpoint plus matching released Stage-1 VLM directory, OccVAE, `kmeans_det_900.npy`, `kmeans_map_100.npy`, and `kmeans_motion_6.npy`; includes `SOURCE.CONTEXT_CACHE` for `vad_nuscenes_infos_temporal_val.pkl`; includes `ego_history`; requests only planning/detection/map/motion by default; omits training-only `STAGE1_CHECKPOINT`, DeepSpeed JSON, occupancy, and hard-coded training GPU counts; and pins `DATALOADER.BATCH_SIZE: 1`, `SHUFFLE: false`, and `EVAL_SAMPLER: scene_contiguous`. Batch size one is mandatory because the existing sampler assigns whole scenes to ranks but does not provide stable temporal identities for multiple batch slots. Document `planing_gt_segmentation_val` as a protocol-side requirement for the ST-P3/UniAD collision scorers, not as a model-construction asset.
+
+Annotate all six existing downstream training recipes with the released-stage/native-config mapping and an explicit `OFFICIAL_DISTRIBUTED_TRAINING_PARITY: false` capability marker. Keep their authoritative optimizer values but do not present them as complete reproduction configs. Do not add a generic Bench2Drive "official evaluation" YAML: the paper result requires CARLA 0.9.15, the official leaderboard agent/PID controller, 220 route splits, and separate closed-loop metrics. A future `bench2drive_stage3_2b_offline_smoke.yaml` may be added only with "offline smoke, no official metric parity" in its name and documentation.
+
+- [ ] **Step 9: Write framework checkpoint compatibility tests before cleanup**
 
 Load the committed pre-refactor DriveMoE and Uni fixtures rather than regenerating them with new code. Save and load representative one- and two-optimizer trainers; assert the exact model key set, optimizer/scheduler counts and order, scaler/global-step restoration, and the parameter-name-to-distinguishable-optimizer-state mapping.
 
-- [ ] **Step 8: Remove the final legacy and computation compatibility paths**
+- [ ] **Step 10: Remove the final legacy and computation compatibility paths**
 
-Delete the final legacy table/export. Make BaseTrainer call `self.model(...)`, `self.model.get_loss(...)`, and `self.model.get_predictions(...)` directly. Remove `configure_*`, `forward_native`, `compute_loss`, and `decode_predictions` from the common class. Keep only `Trainer = BaseTrainer` as the documented short-term class-name alias if existing external imports still require it.
+Delete `LEGACY_TRAINER_SPECS`, its `TRAINER_SPECS` alias/export, legacy-first discovery branches, `_live_legacy_trainer_types`, `_is_legacy_trainer`, the public and private computation-dispatch wrappers, and `configure_optimizer(s)`/`configure_scheduler(s)` compatibility. Make BaseTrainer call `self.model(...)`, `self.model.get_loss(...)`, and `self.model.get_predictions(...)` directly. Update the four named legacy-compatibility test files above and add an AST/source negative test proving the obsolete hooks and tables no longer exist. Keep only `Trainer = BaseTrainer` as a documented class-name alias if external imports still require it.
 
-- [ ] **Step 9: Run UniDrive, checkpoint, and full local tests**
+- [ ] **Step 11: Run UniDrive, checkpoint, structural, and full local tests**
 
-Run: `python -m pytest -q tests/test_unidrivevla_model_entry.py tests/test_unidrivevla_optimizer_semantics.py tests/test_framework_checkpoint_compatibility.py tests`
+Run: `python -m pytest -q tests/test_unidrivevla_model_entry.py tests/test_unidrivevla_official_runtime.py tests/test_unidrivevla_batching.py tests/test_unidrivevla_temporal_state.py tests/test_unidrivevla_optimizer_semantics.py tests/test_framework_checkpoint_compatibility.py tests`
 
-Expected: all four maintained models resolve conventionally and all tests pass.
+Expected: all four maintained models resolve conventionally; the final nuScenes configs validate the exact asset/task/temporal contract; dependency-light imports remain clean; obsolete legacy dispatch is absent; all tests pass.
 
-- [ ] **Step 10: Commit Task 7**
+- [ ] **Step 12: Commit Task 7**
 
 ```bash
-git add cwmdrivevla/models/unidrivevla cwmdrivevla/models/__init__.py cwmdrivevla/engine/trainer.py tools/train.py tools/inference.py tests/test_unidrivevla_model_entry.py tests/test_unidrivevla_optimizer_semantics.py tests/test_framework_checkpoint_compatibility.py tests/fixtures/checkpoints/unidrivevla_legacy.pt tests/fixtures/checkpoints/unidrivevla_legacy.sha256
+git add cwmdrivevla/models/unidrivevla/unidrivevla.py cwmdrivevla/models/unidrivevla/official_runtime.py cwmdrivevla/models/unidrivevla/processor.py cwmdrivevla/models/unidrivevla/output_adapter.py cwmdrivevla/models/unidrivevla/trainer.py cwmdrivevla/models/__init__.py cwmdrivevla/engine/trainer.py tools/train.py tools/inference.py cfgs/unidrivevla/nuscenes_stage1_2b.yaml cfgs/unidrivevla/nuscenes_stage1_8b.yaml cfgs/unidrivevla/nuscenes_stage2_2b.yaml cfgs/unidrivevla/nuscenes_stage2_8b.yaml cfgs/unidrivevla/bench2drive_stage1_2b.yaml cfgs/unidrivevla/bench2drive_stage2_2b.yaml cfgs/unidrivevla/nuscenes_stage3_2b_inference.yaml cfgs/unidrivevla/nuscenes_stage3_8b_inference.yaml tests/test_unidrivevla_model_entry.py tests/test_unidrivevla_official_runtime.py tests/test_unidrivevla_batching.py tests/test_unidrivevla_temporal_state.py tests/test_unidrivevla_optimizer_semantics.py tests/test_framework_checkpoint_compatibility.py tests/test_autovla_model_entry.py tests/test_minimal_custom_model.py tests/test_base_trainer_model_contract.py tests/test_optimizer_scheduler_hooks.py tests/fixtures/checkpoints/unidrivevla_legacy.pt tests/fixtures/checkpoints/unidrivevla_legacy.sha256
 git commit -m "refactor: complete convention model migration"
 ```
 
@@ -721,7 +757,9 @@ Run new framework inference with `torchrun --nproc_per_node=2`, the maintained n
 
 - [ ] **Step 4: Run conditional official-route startup smokes where assets exist**
 
-For AutoVLA+NAVSIM, AutoVLA+nuScenes, DriveMoE+Bench2Drive, UniDriveVLA+nuScenes, and UniDriveVLA+Bench2Drive, inspect the named config, checkpoint, dataset, and runtime asset first. When complete, run two-GPU inference on a small fixed sample subset and compare the framework's native/canonical outputs with the maintained official reference. Also run one real AutoVLA GRPO batch when its reward/reference/data assets exist; if the shared loop cannot execute it, the gate fails and the fix remains inside the tested AutoVLA model-local runtime bridge rather than adding a general or private Trainer hook. When incomplete, record the exact missing absolute path/package/reference and the ready-to-run command; label it `not run`, not `pass`. Dependency-light fakes never establish GRPO parity.
+For AutoVLA+NAVSIM, AutoVLA+nuScenes, DriveMoE+Bench2Drive, and final Stage-3 UniDriveVLA+nuScenes, inspect the named config, checkpoint, dataset, and runtime asset first. When complete, run two-GPU inference on a small fixed sample subset and compare the framework's native/canonical outputs with the maintained official reference. The UniDriveVLA nuScenes gate uses `nuscenes_stage3_2b_inference.yaml` (or its 8B counterpart), includes the Stage-1 VLM directory, OccVAE, VAD temporal cache, and det/map/motion anchors, and excludes occupancy. Also run one real AutoVLA GRPO batch when its reward/reference/data assets exist; if the shared loop cannot execute it, the gate fails and the fix remains inside the tested AutoVLA model-local runtime bridge rather than adding a general or private Trainer hook.
+
+UniDriveVLA+Bench2Drive is not a two-GPU offline parity smoke. Run it as an official gate only when CARLA 0.9.15, the 220 route splits, official leaderboard agent/PID controller, final B2D Stage-3 weight, Stage-1 VLM directory, anchors, and separate compatible environment are present; compute the complete official closed-loop metric suite. Any info-PKL framework pass is labeled `offline construction smoke` and cannot be compared with the paper's closed-loop result. When any route is incomplete, record the exact missing absolute path/package/reference and the ready-to-run command; label it `not run`, not `pass`. Dependency-light fakes never establish result parity.
 
 - [ ] **Step 5: Write the experiment record with evidence and caveats**
 

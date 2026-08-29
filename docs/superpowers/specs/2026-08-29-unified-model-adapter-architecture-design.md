@@ -490,6 +490,10 @@ the loaded parameter set.
 
 - Keep and reuse the existing `autovla.py`, action tokenizer, processor, and
   official config modules.
+- Keep the preserved native Lightning SFT/GRPO classes behind an explicit lazy
+  `lightning_modules.py` boundary. Same-name model discovery must not attempt a
+  discoverable-but-broken Lightning import; real construction raises an
+  actionable dependency error.
 - Compose existing SFT, GRPO, and inference behavior rather than reproducing it
   inside the framework entry.
 - BaseTrainer handles ordinary inference and the common SFT/GRPO lifecycle; the
@@ -546,17 +550,50 @@ the loaded parameter set.
   Bench2Drive, Qwen-VL, and output-adapter modules.
 - Keep native input conversion in the Processor and canonical output conversion
   in the model/output adapter.
+- Treat the published stage name and native downstream config name as separate
+  fields. Published Stage 1 is the VLM directory, published Stage 2 uses the
+  native `stage1` config, and final published Stage 3 uses the native `stage2`
+  architecture config. The released Stage-3 checkpoint is an official partial
+  `planning_head.*` overlay applied after construction from the matching
+  released Stage-1 VLM directory; it is neither a self-contained model nor a
+  framework/optimizer resume checkpoint.
 - Restore scoped cwd/environment values after construction, while keeping a
   successful flavor-specific `projects` binding and Qwen overlay process-local,
   idempotent, and incompatible with switching flavor in the same process; clean
   incomplete overlay state when construction fails.
+- Perform a mutation-free runtime and asset preflight before installing any
+  package aliases, vendor shims, Qwen overlay, or backend state. Resolve native
+  config, checkpoint, Stage-1 VLM directory, and only the OccVAE/anchors
+  referenced by the selected native config to absolute paths while still inside
+  the official working root. OccVAE is required for nuScenes and must not be
+  imposed on Bench2Drive. Support MMCV state dicts
+  and DeepSpeed `module` dictionaries, require a non-zero key match, and report
+  prefix/shape incompatibility before inference.
 - A small trainer overrides `build_optimizer` and `build_scheduler`; the formal
   path must call MMCV's official optimizer builder on the native model with a
   deep copy of the official optimizer config, preserving longest custom-key and
   `bypass_duplicate` semantics. Missing MMCV is an explicit dependency error,
   not a handwritten approximation.
-- Preserve official `runner.max_iters` behavior as the default when the CLI does
-  not explicitly override it, and preserve official checkpoint key domains.
+- Match the pinned MMCV iteration-based cosine/warmup trace and hook timing for
+  optimizer/scheduler compatibility. Preserve official `runner.max_iters` as a
+  default when the CLI does not explicitly override it, and preserve official
+  checkpoint key domains.
+- Final nuScenes inference requires `ego_history`, the VAD temporal context
+  cache, batch size one, no shuffle, and scene-contiguous rank assignment. Reset native temporal
+  banks/queues on scene or batch-slot discontinuity so state is preserved only
+  within one continuous scene. The default official-result task set is planning,
+  detection, map, and motion; tracking is opt-in because no official number is
+  published, and occupancy is training-only because native inference does not
+  export it.
+- The supported official-result claim is final Stage-3 nuScenes open-loop
+  inference/evaluation. Bench2Drive's reported result is a CARLA 0.9.15
+  closed-loop route/PID/leaderboard pipeline; a generic info-PKL pass is only an
+  offline construction smoke and must never be labeled official metric parity.
+- Optimizer/scheduler compatibility is not full training reproduction. Do not
+  claim parity for the separate VLM pretrain, co-training mixtures, DeepSpeed/
+  ZeRO, gradient checkpointing, sequence-slot sampling, EMA, or the complete
+  MMCV hook lifecycle unless those systems receive their own measured runtime
+  integration.
 
 ## Error Handling
 
@@ -664,12 +701,15 @@ model-specific runtime assets are all available:
 - AutoVLA + nuScenes using `cfgs/autovla/nuscenes_sft_eval.yaml`;
 - DriveMoE + Bench2Drive using
   `cfgs/drivemoe/bench2drive_open_loop_eval.yaml`;
-- UniDriveVLA + nuScenes using an applicable maintained
-  `cfgs/unidrivevla/nuscenes_stage*_*.yaml` experiment and matching official
-  stage/checkpoint assets;
-- UniDriveVLA + Bench2Drive using an applicable maintained
-  `cfgs/unidrivevla/bench2drive_stage*_*.yaml` experiment and matching official
-  stage/checkpoint assets.
+- UniDriveVLA + nuScenes using
+  `cfgs/unidrivevla/nuscenes_stage3_2b_inference.yaml` (or the maintained 8B
+  counterpart), a released final Stage-3 checkpoint, its matching released
+  Stage-1 VLM directory, OccVAE, VAD temporal context, and all referenced
+  anchors. The conditional parity comparison covers the official open-loop
+  planning/detection/map/motion route, never occupancy;
+- UniDriveVLA + Bench2Drive only through the official CARLA closed-loop agent,
+  route runner, PID conversion, and complete leaderboard metric suite. A generic
+  framework offline smoke is recorded separately and cannot satisfy this gate.
 
 OpenDriveVLA + NAVSIM is not an official-upstream metric-parity gate; the
 framework's feature-cache route may remain a compatibility experiment but cannot
