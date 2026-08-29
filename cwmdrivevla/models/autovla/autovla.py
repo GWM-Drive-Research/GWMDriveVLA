@@ -1,17 +1,44 @@
-import torch
+from __future__ import annotations
+
+from collections.abc import Mapping
+from contextlib import contextmanager
+import inspect
+import json
 import os
-from tqdm import tqdm
-from typing import Dict, Any
-import pytorch_lightning as pl
 from pathlib import Path
-import torch.nn.functional as F
+from typing import Any
+
 import numpy as np
-from typing import List
-from torch.distributed.fsdp import StateDictType
-from transformers import Qwen2_5_VLForConditionalGeneration, AutoProcessor
-from qwen_vl_utils import process_vision_info
-from .action_tokenizer import ActionTokenizer
-from transformers.modeling_outputs import CausalLMOutputWithPast
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+from cwmdrivevla.engine.contracts import LossResult
+from cwmdrivevla.engine.distributed import DistributedContext
+from cwmdrivevla.models.base import BaseModel
+from cwmdrivevla.utils.config import (
+    ModelConfigError,
+    model_config,
+    normalized_config,
+)
+
+try:
+    import pytorch_lightning as pl
+except ModuleNotFoundError as error:
+    _LIGHTNING_IMPORT_ERROR = error
+
+    class _MissingLightningModule(torch.nn.Module):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            del args, kwargs
+            super().__init__()
+            raise RuntimeError(
+                "AutoVLA native SFT/GRPO construction requires pytorch-lightning"
+            ) from _LIGHTNING_IMPORT_ERROR
+
+    class _DependencyLightLightningNamespace:
+        LightningModule = _MissingLightningModule
+
+    pl = _DependencyLightLightningNamespace()
 
 
 class GRPOAutoVLA(pl.LightningModule):
@@ -482,6 +509,14 @@ class AutoVLA(torch.nn.Module):
         super().__init__()
         self.device = device
 
+        try:
+            from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+        except ImportError as exc:
+            raise RuntimeError(
+                "AutoVLA construction requires transformers with Qwen2.5-VL support"
+            ) from exc
+        from .action_tokenizer import ActionTokenizer
+
         model_path = config['model']['pretrained_model_path']
         self.vlm = Qwen2_5_VLForConditionalGeneration.from_pretrained(
             model_path,
@@ -690,6 +725,13 @@ class AutoVLA(torch.nn.Module):
                 },
             ]
 
+        try:
+            from qwen_vl_utils import process_vision_info
+        except ImportError as exc:
+            raise RuntimeError(
+                "AutoVLA prompt construction requires qwen-vl-utils"
+            ) from exc
+
         image_inputs, video_inputs = process_vision_info(messages)
 
         text = self.processor.apply_chat_template(
@@ -710,6 +752,461 @@ class AutoVLA(torch.nn.Module):
         inputs.pop('gt_trajectory')
         inputs.pop('gt_action')
         inputs.pop('has_cot')
-        outputs: CausalLMOutputWithPast = self.vlm(**inputs)
+        outputs = self.vlm(**inputs)
 
         return outputs
+
+
+def _resolve_official_config_path(value: str | Path) -> Path:
+    """Resolve bundled configs before working-directory overrides."""
+
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        return path
+    bundled = Path(__file__).resolve().parent / path
+    return bundled if bundled.is_file() else path.resolve()
+
+
+@contextmanager
+def _official_environment(runtime_root: Path, config: Mapping[str, Any]):
+    """Run official relative paths from an explicit, reversible directory."""
+
+    working_directory = Path(config.get("WORKING_DIRECTORY") or runtime_root)
+    if not working_directory.is_absolute():
+        working_directory = runtime_root / working_directory
+    working_directory = working_directory.resolve()
+    if not working_directory.is_dir():
+        raise ModelConfigError(
+            f"AutoVLA working directory does not exist: {working_directory}"
+        )
+    previous = Path.cwd()
+    try:
+        os.chdir(working_directory)
+        yield working_directory
+    finally:
+        os.chdir(previous)
+
+
+def _lower_mapping_keys(value: Mapping[str, Any]) -> dict[str, Any]:
+    def convert(item: Any) -> Any:
+        if isinstance(item, Mapping):
+            return {str(key).lower(): convert(child) for key, child in item.items()}
+        if isinstance(item, list):
+            return [convert(child) for child in item]
+        if isinstance(item, tuple):
+            return tuple(convert(child) for child in item)
+        return item
+
+    return convert(value)
+
+
+def _official_config(config: Mapping[str, Any]) -> dict[str, Any]:
+    value = config.get("OFFICIAL_CONFIG")
+    if isinstance(value, Mapping):
+        return _lower_mapping_keys(value)
+    path_value = config.get("OFFICIAL_CONFIG_FILE")
+    if not path_value:
+        raise ModelConfigError(
+            "AutoVLA requires MODEL.OFFICIAL_CONFIG or MODEL.OFFICIAL_CONFIG_FILE"
+        )
+    path = _resolve_official_config_path(str(path_value))
+    if not path.is_file():
+        raise ModelConfigError(f"AutoVLA official config does not exist: {path}")
+    if path.suffix.lower() == ".json":
+        return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        import yaml
+    except ImportError as exc:
+        raise ModelConfigError("PyYAML is required to read AutoVLA YAML config") from exc
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ModelConfigError(f"AutoVLA official config must be a mapping: {path}")
+    return value
+
+
+def _strip_checkpoint_prefixes(
+    state_dict: Mapping[str, Any], prefixes: tuple[str, ...]
+) -> dict[str, Any]:
+    stripped: dict[str, Any] = {}
+    for raw_name, value in state_dict.items():
+        name = str(raw_name)
+        changed = True
+        while changed:
+            changed = False
+            for prefix in prefixes:
+                if name.startswith(prefix):
+                    name = name[len(prefix) :]
+                    changed = True
+                    break
+        stripped[name] = value
+    return stripped
+
+
+def _matching_state_keys(module: torch.nn.Module, state_dict: Mapping[str, Any]) -> int:
+    expected = module.state_dict()
+    return sum(
+        1
+        for name, value in state_dict.items()
+        if (target := expected.get(str(name))) is not None
+        and (not hasattr(value, "shape") or tuple(value.shape) == tuple(target.shape))
+    )
+
+
+class AutoVLAModel(BaseModel):
+    """Framework contract around the preserved native AutoVLA modules."""
+
+    def __init__(
+        self,
+        config: Mapping[str, Any],
+        *,
+        native_module: torch.nn.Module,
+        inference_core: torch.nn.Module | None = None,
+        official_config: Mapping[str, Any],
+        distributed: DistributedContext | None = None,
+        runtime_root: str | Path | None = None,
+    ) -> None:
+        super().__init__(config)
+        self.stage = str(self.model_config.get("STAGE", "sft")).lower()
+        if self.stage not in {"sft", "rft", "grpo"}:
+            raise ModelConfigError("AutoVLA MODEL.STAGE must be sft or rft/grpo")
+        if not isinstance(native_module, torch.nn.Module):
+            raise TypeError("AutoVLAModel native_module must be torch.nn.Module")
+        self.official_config = dict(official_config)
+        self.runtime_root = Path(runtime_root or Path.cwd()).resolve()
+        parameter = next(native_module.parameters(), None)
+        default_device = parameter.device if parameter is not None else torch.device("cpu")
+        self.distributed = distributed or DistributedContext(
+            False, 0, 1, 0, default_device, None
+        )
+        self._native_module = native_module
+        core = inference_core or getattr(native_module, "autovla", native_module)
+        object.__setattr__(self, "_inference_core_reference", core)
+        self.interval_seconds = float(self.model_config.get("INTERVAL_SECONDS", 0.5))
+        self.coordinate_system = str(
+            self.model_config.get(
+                "COORDINATE_SYSTEM", "x_forward_y_left_z_up"
+            )
+        )
+        self.checkpoint_report: dict[str, Any] | None = None
+        self._logged_metrics: dict[str, torch.Tensor] = {}
+        self._sync_inference_device()
+
+    @classmethod
+    def from_config(
+        cls,
+        config: Mapping[str, Any],
+        *,
+        device: torch.device,
+        distributed: DistributedContext,
+    ) -> "AutoVLAModel":
+        del device
+        normalized = normalized_config(config)
+        native_config = model_config(normalized)
+        stage = str(native_config.get("STAGE", "sft")).lower()
+        if stage not in {"sft", "rft", "grpo"}:
+            raise ModelConfigError("AutoVLA MODEL.STAGE must be sft or rft/grpo")
+        runtime_root = Path.cwd().resolve()
+        with _official_environment(runtime_root, native_config):
+            official = _official_config(native_config)
+            constructor = SFTAutoVLA if stage == "sft" else GRPOAutoVLA
+            native = constructor(official)
+        model = cls(
+            normalized,
+            native_module=native,
+            inference_core=getattr(native, "autovla", native),
+            official_config=official,
+            distributed=distributed,
+            runtime_root=runtime_root,
+        )
+        checkpoint = native_config.get("CHECKPOINT")
+        if checkpoint:
+            model.checkpoint_report = model.load_official_checkpoint(
+                checkpoint,
+                strict=bool(native_config.get("CHECKPOINT_STRICT", False)),
+            )
+        return model
+
+    @property
+    def native_module(self) -> torch.nn.Module:
+        return self._native_module
+
+    @property
+    def inference_core(self) -> torch.nn.Module:
+        return object.__getattribute__(self, "_inference_core_reference")
+
+    def official_environment(self):
+        return _official_environment(self.runtime_root, self.model_config)
+
+    def get_trainer_defaults(self) -> Mapping[str, Any]:
+        training = self.official_config.get("training", {})
+        return {
+            "AMP": True,
+            "AMP_DTYPE": "bfloat16",
+            "MODEL_DTYPE": "bfloat16",
+            "GRADIENT_ACCUMULATION_STEPS": int(
+                training.get("accumulate_grad_batches", 1)
+            ),
+            "MAX_GRAD_NORM": 1.0,
+            "GRADIENT_CLIP_ALGORITHM": "value",
+        }
+
+    def _sync_inference_device(self) -> None:
+        core = self.inference_core
+        value = next(core.parameters(), None)
+        if value is None:
+            value = next(core.buffers(), None)
+        if value is not None and hasattr(core, "device"):
+            core.device = value.device
+
+    def _apply(self, fn, recurse: bool = True):
+        result = super()._apply(fn, recurse=recurse)
+        if hasattr(self, "_inference_core_reference"):
+            self._sync_inference_device()
+        return result
+
+    def state_dict(self, destination=None, prefix="", keep_vars=False):
+        return self.native_module.state_dict(
+            destination=destination,
+            prefix=prefix,
+            keep_vars=keep_vars,
+        )
+
+    def load_state_dict(self, state_dict, strict=True, assign=False):
+        loader = self.native_module.load_state_dict
+        try:
+            supports_assign = "assign" in inspect.signature(loader).parameters
+        except (TypeError, ValueError):
+            supports_assign = False
+        if supports_assign:
+            return loader(state_dict, strict=strict, assign=assign)
+        if assign:
+            raise TypeError(
+                "This installed PyTorch/native module does not support load_state_dict(assign=True)"
+            )
+        return loader(state_dict, strict=strict)
+
+    def _validate_process_group(self, group=None) -> None:
+        context = self.distributed
+        if context.world_size <= 0 or not 0 <= context.rank < context.world_size:
+            raise RuntimeError(
+                "AutoVLA distributed context has an invalid rank/world size"
+            )
+        initialized = dist.is_available() and dist.is_initialized()
+        if not context.enabled:
+            if context.world_size != 1:
+                raise RuntimeError(
+                    "AutoVLA distributed context rank/world size requires an enabled process group"
+                )
+            if initialized:
+                actual_rank = dist.get_rank(group)
+                actual_world_size = dist.get_world_size(group)
+                if (actual_rank, actual_world_size) != (context.rank, context.world_size):
+                    raise RuntimeError(
+                        "AutoVLA process-group rank/world size disagrees with DistributedContext: "
+                        f"group=({actual_rank},{actual_world_size}), "
+                        f"context=({context.rank},{context.world_size})"
+                    )
+            return
+        if not initialized:
+            raise RuntimeError(
+                "AutoVLA distributed context requires an initialized process group"
+            )
+        actual_rank = dist.get_rank(group)
+        actual_world_size = dist.get_world_size(group)
+        if (actual_rank, actual_world_size) != (context.rank, context.world_size):
+            raise RuntimeError(
+                "AutoVLA process-group rank/world size disagrees with DistributedContext: "
+                f"group=({actual_rank},{actual_world_size}), "
+                f"context=({context.rank},{context.world_size})"
+            )
+        if context.backend is not None:
+            actual_backend = str(dist.get_backend(group)).lower()
+            if actual_backend != str(context.backend).lower():
+                raise RuntimeError(
+                    "AutoVLA process-group backend disagrees with DistributedContext: "
+                    f"group={actual_backend}, context={context.backend}"
+                )
+
+    def lightning_all_gather(self, value, group=None, sync_grads=False):
+        del sync_grads
+        if not isinstance(value, torch.Tensor):
+            raise TypeError("AutoVLA Lightning all_gather bridge requires a tensor")
+        self._validate_process_group(group)
+        if self.distributed.world_size == 1:
+            return value
+        gathered = [torch.empty_like(value) for _ in range(self.distributed.world_size)]
+        dist.all_gather(gathered, value, group=group)
+        return torch.stack(gathered, dim=0)
+
+    def lightning_log(
+        self,
+        name,
+        value,
+        *args,
+        sync_dist=False,
+        sync_dist_group=None,
+        **kwargs,
+    ) -> None:
+        del args, kwargs
+        if isinstance(value, torch.Tensor):
+            metric = value.detach().clone()
+        else:
+            device = next(self.native_module.parameters(), torch.empty(0)).device
+            metric = torch.as_tensor(value, device=device)
+        if metric.numel() != 1:
+            raise ValueError("AutoVLA Lightning log bridge accepts scalar values only")
+        metric = metric.reshape(())
+        if sync_dist:
+            self._validate_process_group(sync_dist_group)
+            if self.distributed.world_size > 1:
+                if not metric.is_floating_point() and not metric.is_complex():
+                    metric = metric.float()
+                dist.all_reduce(metric, op=dist.ReduceOp.SUM, group=sync_dist_group)
+                metric.div_(self.distributed.world_size)
+        self._logged_metrics[str(name)] = metric.detach()
+
+    @contextmanager
+    def _lightning_services(self):
+        native = self.native_module
+        replacements = {
+            "all_gather": self.lightning_all_gather,
+            "log": self.lightning_log,
+        }
+        previous: dict[str, tuple[bool, Any]] = {}
+        for name, replacement in replacements.items():
+            previous[name] = (name in native.__dict__, native.__dict__.get(name))
+            setattr(native, name, replacement)
+        try:
+            yield
+        finally:
+            for name, (was_present, value) in previous.items():
+                if was_present:
+                    setattr(native, name, value)
+                else:
+                    delattr(native, name)
+
+    def forward(self, batch):
+        if self.training:
+            if self.stage in {"rft", "grpo"} and self.distributed.world_size < 2:
+                raise ValueError(
+                    "AutoVLA GRPO training requires at least two ranks because the "
+                    "preserved native unbiased reward std is non-finite for one reward"
+                )
+            training_step = getattr(self.native_module, "training_step", None)
+            if not callable(training_step):
+                raise RuntimeError("AutoVLA native module has no training_step")
+            self._validate_process_group()
+            self._logged_metrics = {}
+            with self._lightning_services():
+                return training_step(batch)
+        return [self.inference_core.predict(value) for value in batch["input_features"]]
+
+    def get_loss(self, output: Any, batch: Any) -> LossResult:
+        del batch
+        metrics = dict(self._logged_metrics)
+        if isinstance(output, Mapping):
+            loss = output.get("loss")
+            if loss is None:
+                raise TypeError("AutoVLA native training output has no loss")
+            for key, value in output.items():
+                if key == "loss" or getattr(value, "ndim", 0) != 0:
+                    continue
+                metrics.setdefault(
+                    str(key), value.detach() if hasattr(value, "detach") else value
+                )
+        else:
+            loss = output
+        if not isinstance(loss, torch.Tensor) or loss.ndim != 0:
+            raise TypeError("AutoVLA native training_step must return a scalar tensor loss")
+        return LossResult(loss, metrics)
+
+    def get_predictions(self, output, batch, canonical_batch=None):
+        del batch, canonical_batch
+        predictions = []
+        for value in output:
+            if not isinstance(value, (tuple, list)) or len(value) != 2:
+                raise TypeError("AutoVLA predict must return (trajectory, generated_text)")
+            trajectory, text = value
+            if hasattr(trajectory, "detach"):
+                trajectory = trajectory.detach().cpu().numpy()
+            trajectory = np.asarray(trajectory, dtype=np.float32)
+            if trajectory.ndim != 2 or trajectory.shape[1] < 2:
+                raise ValueError(
+                    f"AutoVLA trajectory must have shape (T, >=2), got {trajectory.shape}"
+                )
+            predictions.append(
+                {
+                    "planning": {
+                        "trajectory": trajectory,
+                        "representation": "absolute",
+                        "coordinate_system": self.coordinate_system,
+                        "interval_seconds": self.interval_seconds,
+                    },
+                    "language": {"answer": str(text)},
+                }
+            )
+        return predictions
+
+    def load_official_checkpoint(
+        self, value: str | Path, *, strict: bool
+    ) -> dict[str, Any]:
+        path = Path(value).expanduser()
+        if not path.is_file():
+            raise ModelConfigError(f"AutoVLA checkpoint does not exist: {path}")
+        checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+        state_dict = (
+            checkpoint.get("state_dict", checkpoint)
+            if isinstance(checkpoint, Mapping)
+            else checkpoint
+        )
+        if not isinstance(state_dict, Mapping):
+            raise ModelConfigError(
+                f"AutoVLA checkpoint must contain a state_dict mapping: {path}"
+            )
+        candidates = [
+            ("native_model", self.native_module, dict(state_dict)),
+            (
+                "native_model",
+                self.native_module,
+                _strip_checkpoint_prefixes(state_dict, ("module.", "model.")),
+            ),
+            ("prediction_model", self.inference_core, dict(state_dict)),
+            (
+                "prediction_model",
+                self.inference_core,
+                _strip_checkpoint_prefixes(
+                    state_dict, ("module.", "model.", "autovla.", "drivevla.")
+                ),
+            ),
+        ]
+        target_name, target, selected = max(
+            candidates,
+            key=lambda candidate: _matching_state_keys(candidate[1], candidate[2]),
+        )
+        matched = _matching_state_keys(target, selected)
+        if matched == 0:
+            raise ModelConfigError(
+                f"AutoVLA checkpoint {path} has no parameters matching the official model"
+            )
+        result = target.load_state_dict(selected, strict=strict)
+        report = {
+            "path": str(path),
+            "target": target_name,
+            "matched": matched,
+            "missing": len(result.missing_keys),
+            "unexpected": len(result.unexpected_keys),
+        }
+        self.checkpoint_report = report
+        return report
+
+
+Model = AutoVLAModel
+
+
+__all__ = [
+    "AutoVLA",
+    "AutoVLAModel",
+    "GRPOAutoVLA",
+    "Model",
+    "SFTAutoVLA",
+]

@@ -478,16 +478,19 @@ git add -A cwmdrivevla/models/opendrivevla cwmdrivevla/datasets/nuscenes/readers
 git commit -m "refactor: run OpenDriveVLA through BaseTrainer"
 ```
 
-### Task 6: Migrate DriveMoE and retain only two-optimizer policy
+### Task 6: Migrate DriveMoE and retain only conditional optimizer policy
 
 **Files:**
 - Create: `cwmdrivevla/models/drivemoe/drivemoe.py`
+- Create: `cwmdrivevla/models/drivemoe/normalization.py`
 - Modify: `cwmdrivevla/models/drivemoe/processor.py`
 - Rewrite: `cwmdrivevla/models/drivemoe/trainer.py`
 - Modify: `cwmdrivevla/models/__init__.py`
+- Modify: `cwmdrivevla/engine/trainer.py`
 - Modify: `tests/test_drivemoe_processor_parity.py`
 - Create: `tests/test_drivemoe_model_entry.py`
 - Create: `tests/test_drivemoe_optimizer_semantics.py`
+- Modify: `tests/test_optimizer_scheduler_hooks.py`
 - Create before migration: `tests/fixtures/checkpoints/drivemoe_action_legacy.pt`
 - Create before migration: `tests/fixtures/checkpoints/drivemoe_action_legacy.sha256`
 - Create before migration: `tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.pt`
@@ -497,11 +500,21 @@ git commit -m "refactor: run OpenDriveVLA through BaseTrainer"
 - Produces: `Model = DriveMoEModel`, reusing nested `model/DriveMoE`, `model/DrivePi0`, and `model/paligemma` packages.
 - Produces: `Processor = DriveMoEProcessor` with `from_model`.
 - Produces: `Trainer = DriveMoETrainer`, implementing only `build_optimizer` and `build_scheduler`.
+- Produces: shared lightweight action statistics/recovery in `normalization.py`; Model prediction does not depend on Processor side effects.
+- Preserves: conditional ordered one-or-two optimizer/scheduler policy and clips only their identity-deduplicated parameter union.
 - Removes: only the `drivemoe` legacy registry entry after parity tests pass.
 
-- [ ] **Step 1: Write failing DriveMoE model characterization tests**
+- [ ] **Step 0: Generate both deterministic legacy checkpoint oracles before migration**
 
-Before changing the old trainer, generate and hash small committed legacy fixtures for action-only and action+VLM optimizer/checkpoint state using named parameters with distinguishable momentum values. Then lock the official config target rewrite, safe arithmetic resolver, scoped cwd restoration, checkpoint priority, strict `_orig_mod.` stripping, tie/freeze order, train `forward` versus eval `infer_action`, four-part `LossResult`, action de-normalization, float32 canonical trajectory, router class ID, and the exact legacy state-dict key set.
+Using the unchanged legacy trainer, generate and hash committed action-only and action+VLM fixtures with named native parameters, exact native key sets, distinguishable optimizer moments, matching one/two scheduler states, scaler state, and global step. The migrated code must load both fixtures before the legacy mapping is removed and prove optimizer/scheduler cardinality/order plus name-to-state association.
+
+- [ ] **Step 1: Write failing DriveMoE model/config/checkpoint characterization tests**
+
+Lock dependency-light discovery first: resolving the entry imports none of Hydra, OmegaConf, Transformers, Einops, bitsandbytes, or the native model stack; those dependencies are lazy and eval-only construction never imports bitsandbytes. For official config handling, rewrite only nested strings starting with `src.model.`; preserve `src.agent.*`, unrelated strings, and unresolved interpolations. Test permitted numeric `+ - * / // %` and unary arithmetic plus rejection of names, calls, attributes, powers, and booleans. If a foreign global OmegaConf `eval` resolver already exists, fail clearly before construction and leave it unchanged rather than trusting/replacing it. Restore cwd on success and every error, and resolve config, checkpoint, tokenizer/pretrained assets, and statistics against the package/`WORKING_DIRECTORY` to absolute paths before leaving the scope.
+
+Characterize checkpoint roles separately from framework `--resume`: stage-2 training requires a stage-1 initializer; open-loop evaluation requires a stage-2 checkpoint from explicit `MODEL.CHECKPOINT` or the official eval `checkpoint_path`, validates matching `horizon_steps` and `cond_steps`, and never constructs random eval weights. A PaliGemma initializer must find and load meaningful safetensor shards or fail. Lock mode-sensitive sequences: training constructs -> loads the selected initializer -> ties action/proprio -> freezes unused -> optionally freezes non-LoRA; eval constructs -> loads the stage-2 checkpoint -> freezes all weights. Assert exactly one selected loader and failure when none is valid.
+
+Finally lock train native `forward` versus eval `infer_action`; four-part losses with total as `LossResult.loss`, unconditional `action_loss`, and router metrics only when non-`None`; independently float32 normalized actions and recovered trajectories; both camera and final scenario router IDs; exact planning metadata/interval; exact `_orig_mod.` stripping and native keys with no `native_model.` prefix; full `state_dict(destination, prefix, keep_vars)` and installed-PyTorch-compatible `load_state_dict(strict, assign)` proxy; and exact `strict=False` diagnostics/native parameter identity.
 
 - [ ] **Step 2: Run characterization tests and verify RED**
 
@@ -511,30 +524,32 @@ Expected: no same-name `Model` export exists.
 
 - [ ] **Step 3: Implement DriveMoEModel by composing the preserved native package**
 
-Move construction/official-weight/forward/loss/prediction code from the old trainer into the same-name entry. Preserve this exact order: construct native model; prefer `MODEL.CHECKPOINT`; otherwise apply stage-2 `ckpt_path`; otherwise load PaliGemma pretrained weights; tie action/proprio weights; then freeze unused/non-LoRA weights. Only after that order may `Processor.from_model` run. Proxy the full native state-dict method signatures and expose official `n_updates` as `TRAINER.MAX_STEPS` plus official `max_grad_norm` as `TRAINER.MAX_GRAD_NORM` through `get_trainer_defaults`, below explicit config/CLI values.
+Move construction/config/checkpoint/forward/loss/prediction ownership from the old trainer into the same-name entry and implement the exact mode-sensitive behavior from Step 1. Normalize explicit `MODEL.TRAIN_VLM`, `MODEL.LORA`, learning rates, and weight-decay values over official defaults before model construction/freezing and optimizer selection so both layers consume one effective setting; an override must not change only the optimizer. Preserve native parameter identity and proxy the full state/load signatures. Expose official `n_updates` as `TRAINER.MAX_STEPS` plus official `max_grad_norm` as `TRAINER.MAX_GRAD_NORM` below explicit config/CLI values. Only after all construction/load/tie/freeze work may `Processor.from_model` run.
 
 - [ ] **Step 4: Add Processor.from_model and update the existing processor parity test**
 
-Build the processor from wrapper-exposed native model and model processor. Change the old decode test to call `DriveMoEModel.get_predictions` and keep its independently asserted float32 values.
+Move statistics loading, standardization, and recovery without duplication into lightweight `normalization.py`. Build the Processor from wrapper-exposed native model/model processor plus the same resolved statistics. The Model owns the recovery data it needs at construction and `get_predictions` never reads Processor state. Change the old decode test to call `DriveMoEModel.get_predictions` and keep normalized action and recovered trajectory dtype/value assertions independent.
 
-- [ ] **Step 5: Write failing two-optimizer/two-scheduler tests**
+- [ ] **Step 5: Write failing conditional optimizer/scheduler and clipping tests**
 
-Prove action/VLM parameter groups are disjoint, `TRAIN_VLM=false` behavior, LoRA behavior, explicit Torch AdamW when `USE_8BIT_OPTIMIZER=false`, stable optimizer order, `scheduler.optimizer is expected_optimizer`, one step per real optimizer step, and checkpoint scheduler-state round trip. Do not invent an automatic bitsandbytes-missing fallback that the current integration does not have.
+Prove action/VLM groups are disjoint and preserve the native parameter-list order without filtering `requires_grad`. `TRAIN_VLM=false` returns only the action optimizer and action scheduler; true returns ordered action then VLM optimizers and identically ordered/cardinal schedulers. Missing scheduler configuration, identity mismatch, or wrong cardinality fails. Lock effective override precedence and LoRA/non-LoRA parameter selection. Bitsandbytes imports only inside official training optimizer construction; `USE_8BIT_OPTIMIZER=false` explicitly selects Torch AdamW, while missing bitsandbytes never triggers an automatic fallback. Verify each scheduler steps once per real optimizer step (not accumulation micro-step), including the final partial accumulation step, and both committed checkpoint fixtures restore scheduler and name-mapped optimizer states.
+
+Add a common BaseTrainer regression proving gradient clipping uses the ordered identity-deduplicated union of all optimizer parameters, so unoptimized VLM gradients cannot change the action clip norm in either action-only or LoRA modes.
 
 - [ ] **Step 6: Rewrite the Trainer to only build optimizer/scheduler policy**
 
-Remove config/model/checkpoint/forward/loss/decode code. Export the thin class as `Trainer`; use `build_optimizer`/`build_scheduler` and return ordered sequences consumed by BaseTrainer.
+First make the minimal common clipping correction in BaseTrainer and keep all other lifecycle behavior unchanged. Then remove config/model/checkpoint/forward/loss/decode code from DriveMoETrainer. Export the thin class as `Trainer`; its class body contains only `build_optimizer` and `build_scheduler`, returning the exact ordered conditional sequences consumed by BaseTrainer.
 
 - [ ] **Step 7: Remove the legacy entry and run DriveMoE plus full tests**
 
-Run: `python -m pytest -q tests/test_drivemoe_model_entry.py tests/test_drivemoe_optimizer_semantics.py tests/test_drivemoe_processor_parity.py tests`
+Run: `python -m pytest -q tests/test_drivemoe_model_entry.py tests/test_drivemoe_optimizer_semantics.py tests/test_drivemoe_processor_parity.py tests/test_optimizer_scheduler_hooks.py tests`
 
-Expected: convention discovery selects the new model and thin trainer; all tests pass.
+Expected: `drivemoe` is absent from both live legacy mapping aliases; `trainer_class()`/`build_trainer()` conventionally select exported `Model`, `Processor`, and thin `Trainer`; all other legacy entries remain unchanged and all tests pass.
 
 - [ ] **Step 8: Commit Task 6**
 
 ```bash
-git add cwmdrivevla/models/drivemoe cwmdrivevla/models/__init__.py tests/test_drivemoe_model_entry.py tests/test_drivemoe_optimizer_semantics.py tests/test_drivemoe_processor_parity.py tests/fixtures/checkpoints/drivemoe_action_legacy.pt tests/fixtures/checkpoints/drivemoe_action_legacy.sha256 tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.pt tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.sha256
+git add cwmdrivevla/models/drivemoe/drivemoe.py cwmdrivevla/models/drivemoe/normalization.py cwmdrivevla/models/drivemoe/processor.py cwmdrivevla/models/drivemoe/trainer.py cwmdrivevla/models/__init__.py cwmdrivevla/engine/trainer.py tests/test_drivemoe_model_entry.py tests/test_drivemoe_optimizer_semantics.py tests/test_drivemoe_processor_parity.py tests/test_optimizer_scheduler_hooks.py tests/fixtures/checkpoints/drivemoe_action_legacy.pt tests/fixtures/checkpoints/drivemoe_action_legacy.sha256 tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.pt tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.sha256
 git commit -m "refactor: isolate DriveMoE optimizer policy"
 ```
 

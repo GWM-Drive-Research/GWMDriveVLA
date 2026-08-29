@@ -313,10 +313,10 @@ def _legacy_computation_trainer_class():
         ]
 
     return type(
-        "AutoVLATrainer",
+        "SyntheticLegacyTrainer",
         (BaseTrainer,),
         {
-            "__module__": "cwmdrivevla.models.autovla.trainer",
+            "__module__": "tests.synthetic_legacy",
             "forward_native": forward_native,
             "compute_loss": compute_loss,
             "decode_predictions": decode_predictions,
@@ -325,7 +325,12 @@ def _legacy_computation_trainer_class():
 
 
 def test_live_legacy_spec_controls_computation_compatibility(monkeypatch):
-    assert "autovla" in models_package.LEGACY_TRAINER_SPECS
+    legacy_name = "synthetic_legacy"
+    monkeypatch.setitem(
+        models_package.LEGACY_TRAINER_SPECS,
+        legacy_name,
+        "tests.synthetic_legacy:SyntheticLegacyTrainer",
+    )
     trainer_class = _legacy_computation_trainer_class()
     batch = _canonical_batch("sample-a")
     active = trainer_class(
@@ -347,7 +352,7 @@ def test_live_legacy_spec_controls_computation_compatibility(monkeypatch):
         "legacy.decode_predictions",
     ]
 
-    monkeypatch.delitem(models_package.LEGACY_TRAINER_SPECS, "autovla")
+    monkeypatch.delitem(models_package.LEGACY_TRAINER_SPECS, legacy_name)
     inactive = trainer_class(
         {"MODEL": {"NAME": "Compatibility"}},
         model_class=_CompatibilityModel,

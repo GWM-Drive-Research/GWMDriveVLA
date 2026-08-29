@@ -291,7 +291,10 @@ compatibility alias during migration.
 - device movement, initial parameter/buffer broadcast, and the existing manual
   distributed gradient synchronization;
 - AMP/autocast and gradient scaling;
-- gradient accumulation, clipping, and optimizer stepping;
+- gradient accumulation, clipping, and optimizer stepping; clipping operates on
+  the ordered, identity-deduplicated union of parameters actually owned by the
+  configured optimizer(s), so excluded/unoptimized model gradients cannot alter
+  the norm;
 - scheduler stepping;
 - train/eval mode transitions;
 - the existing loss/progress summaries;
@@ -520,11 +523,22 @@ the loaded parameter set.
   `model/DriveMoE`, `model/DrivePi0`, and `model/paligemma` packages.
 - Keep model-specific tokenizer/input conversion in the Processor.
 - A small trainer may override `build_optimizer` and `build_scheduler` for the
-  official ordered two-optimizer/two-scheduler behavior.
+  official conditional ordered policy: action-only uses one optimizer and its
+  scheduler, while action+VLM uses ordered action/VLM optimizers with matching
+  ordered schedulers.
 - Expose official `n_updates` and `max_grad_norm` through model trainer defaults
   instead of retaining a model-specific Trainer constructor.
-- Preserve official checkpoint priority, strict `_orig_mod` handling, weight
-  tying, and freezing order.
+- Preserve native parameter-list identity/order, official effective-setting
+  precedence, strict `_orig_mod` handling, and mode-specific checkpoint/tie/
+  freeze behavior. Stage-2 training consumes a stage-1 initializer; evaluation
+  requires a compatible stage-2 checkpoint and never falls through to random
+  weights. Framework resume remains a separate checkpoint domain.
+- Keep action statistics and recovery in one lightweight shared normalization
+  helper used by Model and Processor; prediction decoding must not depend on a
+  Processor construction side effect.
+- Keep discovery dependency-light. Native/Hydra/Transformers imports occur only
+  in model construction, and bitsandbytes is imported only when the official
+  training optimizer is requested; eval-only construction does not require it.
 
 ### UniDriveVLA
 

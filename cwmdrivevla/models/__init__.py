@@ -20,7 +20,6 @@ from .discovery import (
 
 
 LEGACY_TRAINER_SPECS = {
-    "autovla": "cwmdrivevla.models.autovla.trainer:AutoVLATrainer",
     "drivemoe": "cwmdrivevla.models.drivemoe.trainer:DriveMoETrainer",
     "opendrivevla": "cwmdrivevla.models.opendrivevla.trainer:OpenDriveVLATrainer",
     "unidrivevla": "cwmdrivevla.models.unidrivevla.trainer:UniDriveVLATrainer",

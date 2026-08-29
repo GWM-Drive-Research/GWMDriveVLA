@@ -253,7 +253,12 @@ def test_explicit_epochs_is_used_only_when_no_max_step_limit_exists():
 
 
 def test_live_legacy_spec_controls_configure_hook_compatibility(monkeypatch):
-    assert "autovla" in models_package.LEGACY_TRAINER_SPECS
+    legacy_name = "synthetic_legacy"
+    monkeypatch.setitem(
+        models_package.LEGACY_TRAINER_SPECS,
+        legacy_name,
+        "tests.synthetic_legacy:SyntheticLegacyTrainer",
+    )
 
     def configure_optimizers(self):
         self.legacy_events = ["optimizer"]
@@ -264,10 +269,10 @@ def test_live_legacy_spec_controls_configure_hook_compatibility(monkeypatch):
         return torch.optim.lr_scheduler.StepLR(self.optimizers[0], 1)
 
     legacy_class = type(
-        "AutoVLATrainer",
+        "SyntheticLegacyTrainer",
         (BaseTrainer,),
         {
-            "__module__": "cwmdrivevla.models.autovla.trainer",
+            "__module__": "tests.synthetic_legacy",
             "configure_optimizers": configure_optimizers,
             "configure_schedulers": configure_schedulers,
         },
@@ -282,7 +287,7 @@ def test_live_legacy_spec_controls_configure_hook_compatibility(monkeypatch):
     assert trainer.legacy_events == ["optimizer", "scheduler"]
     assert len(trainer.schedulers) == 1
 
-    monkeypatch.delitem(models_package.LEGACY_TRAINER_SPECS, "autovla")
+    monkeypatch.delitem(models_package.LEGACY_TRAINER_SPECS, legacy_name)
     inactive = legacy_class(
         {
             "MODEL": {"NAME": "Train"},

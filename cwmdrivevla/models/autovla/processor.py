@@ -83,14 +83,50 @@ class AutoVLAProcessor(BaseProcessor):
         *,
         training_batch_builder: Callable[[list[dict[str, Any]]], Mapping[str, Any]] | None = None,
         action_encoder: Callable[[Any], Any] | None = None,
+        stage: str | None = None,
     ) -> None:
         super().__init__(config)
         self.training_batch_builder = training_batch_builder
         self.action_encoder = action_encoder
+        self.stage = str(stage or self.config.get("STAGE", "sft")).lower()
+
+    @classmethod
+    def from_model(
+        cls,
+        config: Mapping[str, Any],
+        model: Any,
+    ) -> "AutoVLAProcessor":
+        """Build tokenizer-only helpers after the native model exists."""
+
+        official_config = model.official_config
+        action_encoder = None
+        batch_builder = None
+        with model.official_environment():
+            codebook = official_config.get("model", {}).get("codebook_cache_path")
+            if codebook:
+                action_encoder = AutoVLAActionEncoder(codebook)
+            if model.stage == "sft":
+                batch_builder = AutoVLASFTBatchBuilder(
+                    model.inference_core,
+                    official_config,
+                )
+        return cls(
+            model.model_config,
+            training_batch_builder=batch_builder,
+            action_encoder=action_encoder,
+            stage=model.stage,
+        )
 
     def prepare(self, canonical_batch: Mapping[str, Any], *, training: bool) -> dict[str, Any]:
         samples = unbatch_canonical(canonical_batch)
         prepared = [self._prepare_sample(sample, training=training) for sample in samples]
+        if training and self.stage in {"rft", "grpo"}:
+            if len(prepared) != 1:
+                raise ValueError("Official AutoVLA GRPO supports batch size 1")
+            return {
+                "input_features": prepared[0]["input_features"],
+                "token": prepared[0]["sample_id"],
+            }
         if training and self.training_batch_builder is not None:
             return dict(self.training_batch_builder(prepared))
         native: dict[str, Any] = {
@@ -394,4 +430,12 @@ class AutoVLASFTBatchBuilder:
         )
 
 
-__all__ = ["AutoVLAActionEncoder", "AutoVLAProcessor", "AutoVLASFTBatchBuilder"]
+Processor = AutoVLAProcessor
+
+
+__all__ = [
+    "AutoVLAActionEncoder",
+    "AutoVLAProcessor",
+    "AutoVLASFTBatchBuilder",
+    "Processor",
+]
