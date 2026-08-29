@@ -207,6 +207,65 @@ print(json.dumps({
     }
 
 
+def test_convention_resolution_does_not_attempt_discoverable_broken_lightning():
+    code = r"""
+import importlib.abc
+import importlib.util
+import json
+import sys
+
+attempted = []
+
+class BrokenLightningLoader(importlib.abc.Loader):
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module):
+        attempted.append(module.__name__)
+        raise ImportError("simulated installed-Lightning dependency failure")
+
+class BrokenLightningFinder(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "pytorch_lightning":
+            return importlib.util.spec_from_loader(fullname, BrokenLightningLoader())
+        return None
+
+sys.meta_path.insert(0, BrokenLightningFinder())
+
+from cwmdrivevla.models import resolve_model_components
+
+components = resolve_model_components("AutoVLA")
+heavy_names = (
+    "cwmdrivevla.models.autovla.lightning_modules",
+    "pytorch_lightning",
+    "transformers",
+    "qwen_vl_utils",
+)
+print(json.dumps({
+    "attempted": attempted,
+    "model": components.model_class.__name__,
+    "processor": components.processor_class.__name__,
+    "trainer": components.trainer_class.__name__,
+    "heavy": sorted(name for name in heavy_names if name in sys.modules),
+}))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "attempted": [],
+        "model": "AutoVLAModel",
+        "processor": "AutoVLAProcessor",
+        "trainer": "AutoVLATrainer",
+        "heavy": [],
+    }
+
+
 def test_from_config_normalizes_official_config_and_restores_cwd(tmp_path, monkeypatch):
     entry = _entry()
     working = tmp_path / "official"

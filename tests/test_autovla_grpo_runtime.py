@@ -112,6 +112,64 @@ def _free_tcp_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _disabled_one_rank_backend_worker(port: int, result_queue) -> None:
+    try:
+        dist.init_process_group(
+            backend="gloo",
+            init_method=f"tcp://127.0.0.1:{port}",
+            rank=0,
+            world_size=1,
+        )
+        context = DistributedContext(
+            False, 0, 1, 0, torch.device("cpu"), "nccl"
+        )
+        model = _model("sft", _BridgeNative(), context)
+        mismatch = None
+        try:
+            model.lightning_all_gather(torch.tensor([1.0]))
+        except Exception as exc:  # exercised in a child process
+            mismatch = f"{type(exc).__name__}: {exc}"
+        result_queue.put({"mismatch": mismatch})
+    except Exception as exc:
+        result_queue.put({"error": f"{type(exc).__name__}: {exc}"})
+    finally:
+        if dist.is_initialized():
+            dist.destroy_process_group()
+
+
+@pytest.mark.skipif(
+    not dist.is_available() or not dist.is_gloo_available(),
+    reason="PyTorch Gloo distributed backend is unavailable",
+)
+def test_disabled_one_rank_context_rejects_live_backend_mismatch():
+    context = mp.get_context("spawn")
+    result_queue = context.Queue()
+    process = context.Process(
+        target=_disabled_one_rank_backend_worker,
+        args=(_free_tcp_port(), result_queue),
+    )
+    process.start()
+    process.join(timeout=30)
+    if process.is_alive():
+        process.terminate()
+        process.join(timeout=5)
+    assert process.exitcode == 0
+    try:
+        result = result_queue.get(timeout=5)
+    except queue.Empty as exc:
+        raise AssertionError(
+            "one-rank AutoVLA backend worker produced no result"
+        ) from exc
+    assert "error" not in result, result.get("error")
+    assert result["mismatch"] is not None, (
+        "disabled one-rank context accepted live Gloo with declared NCCL"
+    )
+    assert result["mismatch"].startswith("RuntimeError:")
+    assert "backend" in result["mismatch"]
+    assert "gloo" in result["mismatch"]
+    assert "nccl" in result["mismatch"]
+
+
 def _two_rank_worker(rank: int, port: int, result_queue) -> None:
     try:
         dist.init_process_group(
