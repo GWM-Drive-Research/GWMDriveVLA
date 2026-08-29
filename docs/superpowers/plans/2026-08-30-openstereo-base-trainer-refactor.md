@@ -262,7 +262,7 @@ class ToyModel(BaseModel):
         self.scale = torch.nn.Parameter(torch.tensor(1.0))
 
     def forward(self, batch):
-        values = batch["value"].float() * self.scale
+        values = batch["features"]["value"].float() * self.scale
         if self.training:
             return {"values": values}
         return [{
@@ -281,14 +281,16 @@ class ToyModel(BaseModel):
         } for value in values.detach().cpu()]
 
     def get_loss(self, output, batch):
-        loss = torch.square(output["values"] - batch["target"].float()).mean()
+        loss = torch.square(
+            output["values"] - batch["targets"]["target"].float()
+        ).mean()
         return LossResult(loss, {"loss": loss.detach()})
 
 
 Model = ToyModel
 ```
 
-The test temporarily extends the model package search path to the fixture and proves, with no registry/Processor/Trainer edit: discovery, one training step, framework checkpoint save/load, and deterministic canonical prediction records containing all required planning metadata. `toy_train.yaml` contains no `EVALUATION` section. The separate `toy_eval.yaml` selects the maintained Bench2Drive action protocol and uses `toy_ground_truth.json`, allowing the real offline evaluation CLI to consume the exported records.
+The test temporarily extends the model package search path to the fixture and proves, with no registry/Processor/Trainer edit: discovery, one training step, framework checkpoint save/load, and deterministic canonical prediction records containing all required planning metadata. Its controlled loaders emit exactly the framework's six canonical batch sections (`meta`, `sensors`, `ego`, `navigation`, `features`, and `targets`); the fixture does not add a Processor or weaken/change that common contract. `toy_train.yaml` contains no `EVALUATION` section. The separate `toy_eval.yaml` selects the maintained Bench2Drive action protocol and uses `toy_ground_truth.json`, allowing the real offline evaluation CLI to consume the exported records.
 
 - [ ] **Step 2: Run the acceptance test and verify RED**
 
