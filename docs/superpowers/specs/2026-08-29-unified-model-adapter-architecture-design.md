@@ -1,394 +1,615 @@
-# Unified Model Adapter Architecture Design
+# Unified BaseTrainer and Model Contract Architecture Design
 
 ## Status
 
-Approved in chat on 2026-08-29. This document defines the architecture for
-replacing model-specific lifecycle implementations with one shared training
-runner, one shared inference runner, and thin model adapters.
+Accepted on 2026-08-29.
+
+This document supersedes the earlier mandatory model-adapter design. The
+untracked implementation plan named
+`2026-08-29-unified-model-adapter-refactor.md` was written for that rejected
+design and must not be executed unchanged.
+
+## Objective
+
+Build an OpenStereo-style framework that integrates existing driving VLA
+methods while also making new-model development simple:
+
+> A normal custom model should only need to implement its model definition.
+> The framework owns routine training, checkpointing, inference, distributed
+> execution, and experiment plumbing. Model-specific processors or trainers
+> exist only when the method genuinely requires them, and remain small.
 
 ## Context
 
-The repository already has useful shared boundaries for configuration,
-datasets, distributed execution, canonical prediction records, and protocol
-evaluation. The remaining lifecycle boundary is inverted: the model registry
-selects a model-specific `Trainer`, and `tools/inference.py` also constructs
-that trainer. Consequently each model trainer owns model construction,
-upstream runtime activation, official checkpoint import, batch conversion,
-forward execution, loss extraction, prediction decoding, optimizer policy,
-and scheduler policy.
+The current framework has a useful set of boundaries for datasets, readers,
+tasks, canonical predictions, and protocol evaluators. Those boundaries must
+be preserved. The main architectural problem is the model integration layer:
+each of the four methods currently carries a large trainer that repeats model
+construction, device movement, precision handling, optimizer setup, checkpoint
+loading, inference flow, and prediction conversion.
 
-At the approved baseline, the shared trainer contains 529 lines while the four
-model trainers contain 338 to 446 lines each. OpenStereo demonstrates the
-desired default path: the common trainer owns the lifecycle, while ordinary
-model trainers only construct a model that satisfies a stable computation
-contract. GWMDriveVLA cannot use OpenStereo's exact `disp_pred` contract because
-the four VLA integrations have heterogeneous inputs, outputs, tasks, and
-upstream runtimes. It can use the same architectural principle through a
-canonical adapter contract.
+That duplication makes the framework hard to reason about and makes a new
+model author learn framework internals before they can run an experiment. It
+also increases the risk that framework inference silently diverges from the
+official implementation.
+
+The desired design follows OpenStereo's division of responsibility: a capable
+base trainer owns common lifecycle behavior; a model owns model computation;
+small optional extensions cover genuine algorithm-specific behavior.
 
 ## Goals
 
-1. Make training and inference lifecycle code independent of model identity.
-2. Replace the four complex trainer subclasses with thin model adapters and
-   isolated runtime/checkpoint helpers.
-3. Preserve existing `tools/train.py`, `tools/inference.py`, and `tools/eval.py`
-   command-line interfaces.
-4. Preserve existing experiment YAML meaning and composition. A compatibility
-   alias may accept existing `TRAINER` fields while the implementation moves to
-   shared runners.
-5. Preserve official checkpoint loading semantics and canonical prediction
-   output for all four models.
-6. Keep evaluation model-independent: evaluation consumes canonical prediction
-   records and selects behavior by dataset, task, protocol, and version.
-7. Migrate one model at a time behind regression tests so every intermediate
-   commit remains usable.
+1. A conventional model can be added without editing a central registry.
+2. A conventional model needs only `forward()` and, for training, `get_loss()`.
+3. `BaseTrainer` owns the common train, inference, distributed, precision,
+   optimizer, scheduler, logging, checkpoint, and prediction-output lifecycle.
+4. Model-specific trainers override only narrow, documented hooks.
+5. Existing official/internal model modules are reused rather than copied into
+   large framework wrappers.
+6. Full, model-grouped experiment configurations remain the reproducible unit.
+7. Evaluation remains independent from model implementation and consumes only
+   canonical predictions.
+8. Official checkpoint compatibility and official inference behavior are
+   preserved and explicitly tested.
 
 ## Non-goals
 
-- Reimplementing upstream model architectures.
-- Replacing the existing dataset Reader hierarchy.
-- Changing metric formulas or adding a new GPU evaluation backend.
-- Changing checkpoint file formats produced by the shared training runner.
-- Removing model-specific dependency environments.
-- Making mutually incompatible upstream packages coexist in one Python
-  process.
-- Renaming public commands or rewriting experiment configurations merely for
-  style.
+- Rewriting the official model architectures.
+- Forcing all four methods into an identical native input or output schema.
+- Hiding protocol-specific ground-truth or metric semantics inside a trainer.
+- Claiming full-dataset metric parity before it has been measured.
+- Removing an exceptional trainer when the official optimization algorithm
+  genuinely needs one.
+- Making `third_party` repositories runtime dependencies. They remain parity
+  references and test or migration aids; maintained runtime code lives under
+  `cwmdrivevla`.
 
 ## Design Principles
 
-### One lifecycle owner
+### Framework defaults first
 
-Shared runners exclusively own iteration, device placement policy, autocast,
-distributed synchronization, gradient accumulation, optimizer stepping,
-checkpoint save/resume, record gathering, coverage validation, and output
-writing. Model code must not reimplement those operations.
+The default path must be complete enough for a normal model. Optional extension
+points are escape hatches, not required ceremony.
 
-### Thin model boundary
+### Thin model entries
 
-A model adapter translates between canonical framework values and one native
-model. It does not own epochs, dataloaders, distributed initialization, output
-directories, logging, or metric orchestration.
+Each model entry composes the existing maintained modules. It must not become a
+second copy of the official architecture. In particular, OpenDriveVLA code must
+continue to reuse its `llava` and `projects` modules; DriveMoE must reuse its
+nested native model packages; UniDriveVLA must reuse its existing flavor and
+Qwen modules; AutoVLA must reuse its current SFT/GRPO/inference modules.
 
-### Preserve semantics, not upstream lifecycle
+### Canonical boundaries
 
-Official model construction, checkpoint mapping, native preprocessing, native
-forward calls, and output decoding must retain their official semantics. The
-upstream training or evaluation driver is not copied into the adapter.
+Readers produce canonical samples. A Processor may convert canonical samples
+to a model's native batch. A Model performs computation and converts its native
+output back to canonical task predictions. BaseTrainer pairs them with canonical
+sample IDs to form prediction records. Protocol evaluators own metric semantics;
+ground-truth providers or official devkits own ground-truth access.
 
-### Explicit exceptional behavior
+### Exactness before cleanup
 
-Model-specific optimizer groups and schedulers are represented as an optional
-policy returned to the shared trainer. Process-level compatibility activation
-and official checkpoint conversion live in named helper modules rather than
-being hidden inside trainer constructors.
+Behavior that affects official parity is migrated before it is simplified.
+Checkpoint key domains, prompt formatting, temporal sampling, precision flags,
+generation parameters, and output parsing must be covered by characterization
+tests.
 
-## Public Contracts
+## Package Naming and Lazy Discovery
 
-The shared adapter contract will be declared in
-`cwmdrivevla/models/contracts.py`.
+Every maintained model uses a deterministic package convention:
 
-```python
-from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
-
-import torch
-
-from cwmdrivevla.engine.contracts import LossResult, TaskPrediction
-
-
-class ModelAdapter(Protocol):
-    @property
-    def module(self) -> torch.nn.Module: ...
-
-    @property
-    def native_device(self) -> torch.device: ...
-
-    def training_step(
-        self, canonical_batch: Mapping[str, Any]
-    ) -> LossResult: ...
-
-    def prediction_step(
-        self, canonical_batch: Mapping[str, Any]
-    ) -> list[TaskPrediction]: ...
-
-    def optimizer_policy(self) -> "OptimizerPolicy | None": ...
+```text
+cwmdrivevla/models/<model_name>/
+  __init__.py
+  <model_name>.py
+  processor.py       # optional
+  trainer.py         # optional
 ```
 
-`ModelAdapter` is the only model-specific object consumed by shared runners.
-The adapter may internally compose a processor, native-forward callable, loss
-adapter, and output adapter. Those internal pieces are not runner extension
-points.
+Examples:
 
-`OptimizerPolicy` is a small value object or callable that creates optimizers
-and schedulers from the already constructed module. It cannot step gradients,
-advance schedulers, or own training state.
+```text
+cwmdrivevla/models/opendrivevla/opendrivevla.py
+cwmdrivevla/models/autovla/autovla.py
+cwmdrivevla/models/drivemoe/drivemoe.py
+cwmdrivevla/models/unidrivevla/unidrivevla.py
+```
 
-The model registry will expose:
+Generic names such as `model.py` and personal names such as `my_model.py` are
+not used for integration entries.
+
+Discovery is convention-based and lazy. `MODEL.NAME` accepts
+`^[A-Za-z][A-Za-z0-9_]*$`; discovery lowercases it without deleting or
+rewriting other characters. This preserves all four existing names while
+rejecting dots, hyphens, path separators, and ambiguous punctuation instead of
+silently mapping several inputs to one package.
+
+The discovery sequence is:
+
+1. Normalize `MODEL.NAME` to a safe canonical package name.
+2. Import `cwmdrivevla.models.<name>.<name>` and resolve the exported
+   `Model`, which must be a `BaseModel` subclass.
+3. If `processor.py` exists, resolve its exported `Processor`.
+4. If `trainer.py` exists, resolve its exported `Trainer`; otherwise use
+   `BaseTrainer`.
+
+There is no central `TRAINER_SPECS` table to edit. Package `__init__.py` files
+must remain lightweight so importing one model does not import all model stacks.
+Only a genuinely absent optional module is treated as absent. An import failure
+inside an existing optional module is a real error and must propagate with its
+cause; it must never be silently converted into “no processor” or “no trainer.”
+
+External or intentionally non-standard packages may be registered at process
+startup with string import specifications:
 
 ```python
-def build_model_adapter(
-    config: Mapping[str, Any],
+register_model(
+    "external_model",
+    model="external_package.entry:Model",
+    processor="external_package.processor:Processor",  # optional
+    trainer="external_package.trainer:Trainer",        # optional
+)
+```
+
+This is an escape hatch, not a registry edit required by built-in or
+conventionally laid-out models. Duplicate normalized names fail explicitly.
+`available_models()`, `trainer_class()`, and `build_trainer()` remain public;
+`build_trainer()` keeps the signature consumed by the current train and
+inference tools. `TRAINER_SPECS` is a temporary legacy implementation detail and
+is removed after all four maintained integrations pass the convention path.
+
+## BaseModel Contract
+
+`cwmdrivevla.models.base.BaseModel` defines the minimal model-facing contract.
+It stores the normalized framework config and model config, and is a normal
+`torch.nn.Module`.
+
+Construction uses the complete experiment config and the already-created
+runtime context:
+
+```python
+@classmethod
+def from_config(
+    cls,
+    config,
     *,
+    device: torch.device,
     distributed: DistributedContext,
-) -> ModelAdapter: ...
+) -> "BaseModel":
+    return cls(config)
 ```
 
-The registry maps canonical model names to adapter factories, not trainer
-classes.
+This concrete default keeps ordinary models simple. OpenDriveVLA may use the
+local rank/device for its Hugging Face device map, and UniDriveVLA may validate
+the runtime world size, by overriding only `from_config`. BaseTrainer calls this
+method before Processor construction, model device movement, and the initial
+broadcast. Direct `Model(model_config)` guessing is not part of discovery.
 
-## Components
+Required for all models:
 
-### Shared execution
+```python
+def forward(self, batch):
+    """Run native model computation and return a native output."""
+```
 
-- `cwmdrivevla/engine/trainer.py`: shared training lifecycle only.
-- `cwmdrivevla/engine/predictor.py`: shared inference lifecycle, canonical
-  record gathering, ordering, validation, and writing.
-- `cwmdrivevla/engine/checkpoint.py`: framework checkpoint save/resume for
-  module, optimizers, schedulers, scaler, and global step.
-- `cwmdrivevla/engine/optim.py`: generic optimizer construction plus the
-  `OptimizerPolicy` contract.
+Required only for training:
 
-The current prediction methods in `Trainer` move to `Predictor`. Training and
-inference may share focused record/device helpers, but neither runner inherits
-from the other.
+```python
+def get_loss(self, output, batch):
+    """Return the framework's scalar LossResult (with optional log terms)."""
+```
 
-### Model integration
+`get_loss` is a concrete method that raises an actionable `NotImplementedError`
+when the shared training path calls it. Therefore an inference-only model does
+not implement a fake loss, while every trainable model still has a checked
+contract.
 
-Each model package uses the same responsibility layout:
+Default, non-abstract inference helper:
+
+```python
+def get_predictions(self, output, batch, canonical_batch=None):
+    """Return one canonical TaskPrediction payload per input sample."""
+```
+
+In evaluation mode, a conventional model makes `forward()` return either
+`list[TaskPrediction]` or `{"predictions": list[TaskPrediction]}`. The default
+accepts those two forms. A method whose evaluation forward returns native text,
+tokens, trajectories, or other outputs overrides only this method.
+
+The model never creates JSONL records or owns sample IDs:
 
 ```text
-cwmdrivevla/models/<model>/
-  adapter.py          canonical ModelAdapter implementation
-  runtime.py          idempotent upstream package/environment activation
-  checkpoint.py       official checkpoint discovery and state mapping
-  processor.py        canonical batch to native input conversion
-  output_adapter.py   native output to canonical task predictions, when needed
+Model.get_predictions -> list[TaskPrediction]
+BaseTrainer + canonical samples -> list[PredictionRecord]
+ProtocolEvaluator -> consumes PredictionRecord
 ```
 
-Existing copied model implementation files remain in place. A package may omit
-`output_adapter.py` when decoding is small enough to remain focused inside the
-adapter. Runtime modules must expose explicit functions and must not mutate
-process state at import time.
+Official pretrained weights are constructed or loaded by the model entry using
+its maintained native loader before BaseTrainer moves or broadcasts the model.
+This refactor does not introduce an underspecified generic pretrained loader.
+Framework resume checkpoints remain the trainer's responsibility.
 
-### Compatibility facade
+The wrapper must not unintentionally change official state-dict keys. A model
+entry should subclass or directly own the native module where practical. When
+composition is required, it must deliberately proxy `state_dict()` and
+`load_state_dict()` or explicitly translate keys, with tests proving the result.
 
-Existing imports such as `AutoVLATrainer` may remain temporarily as deprecated
-facades no larger than a small constructor that builds the corresponding
-adapter and delegates to the shared `Trainer`. Public tools will not use these
-facades. No model-specific trainer may contain native forward, loss, prediction,
-optimizer, scheduler, checkpoint conversion, or compatibility-patch logic.
+## Optional Processor Contract
 
-### Evaluation
+A Processor exists only when canonical samples cannot be passed to the model
+directly. It owns deterministic canonical-to-native conversion such as image
+preprocessing, prompt construction, tokenization, and model-specific collation.
 
-`tools/eval.py` and `cwmdrivevla/evaluation` remain independent of model
-adapters. They consume canonical records. A future online evaluation command
-may connect `Predictor` output directly to the same evaluation suite, but that
-is outside this refactor.
+A Processor may be built from configuration alone or, when its tokenizer or
+image processor belongs to the constructed model, through this explicit
+classmethod convention:
 
-## Data Flow
+```python
+Processor.from_model(config, model)
+```
 
-### Training
+Construction order is fixed: build the Model; discover the optional Processor;
+call `Processor.from_model(full_config, model)` when the class overrides that
+classmethod, otherwise call `Processor(model_config)`; if no Processor module
+exists, use the identity `BaseProcessor`. This is class-based dispatch, not
+signature introspection. Processor output is a native batch; it does not choose
+metrics, load evaluation ground truth, or own distributed lifecycle behavior.
+
+## BaseTrainer
+
+`cwmdrivevla.engine.trainer.BaseTrainer` is the normal trainer and the common
+lifecycle owner. `Trainer = BaseTrainer` remains temporarily available as a
+compatibility alias during migration.
+
+### Responsibilities
+
+- consume the distributed context and train/eval loaders constructed by the
+  public tools;
+- model and optional processor construction in the fixed order above;
+- device movement, initial parameter/buffer broadcast, and the existing manual
+  distributed gradient synchronization;
+- AMP/autocast and gradient scaling;
+- gradient accumulation, clipping, and optimizer stepping;
+- scheduler stepping;
+- train/eval mode transitions;
+- the existing loss/progress summaries;
+- framework checkpoint save/resume;
+- distributed prediction gathering and canonical JSONL output;
+
+Distributed process initialization/finalization, device-context construction,
+dataset/reader/task/DataLoader construction, and sampler selection remain owned
+by the public tools and data layer in this refactor. The current broadcast plus
+manual gradient-sync implementation is preserved; changing it to DDP is a
+separate behavioral project. New seed management, richer logging, epoch resume,
+and RNG-state resume are also out of scope here.
+
+### Default training path
 
 ```text
-tools/train.py
-  -> load merged config
-  -> initialize distributed context
-  -> build canonical dataloader
-  -> build_model_adapter(config, distributed)
-  -> Trainer(adapter, loader, distributed)
-  -> adapter.training_step(canonical_batch)
-  -> shared backward/step/scheduler/checkpoint lifecycle
+canonical batch
+  -> optional Processor
+  -> device transfer
+  -> Model.forward
+  -> Model.get_loss
+  -> shared backward/step lifecycle
 ```
 
-### Inference
+### Default prediction path
 
 ```text
-tools/inference.py
-  -> load merged config
-  -> initialize distributed context
-  -> build canonical dataloader
-  -> build_model_adapter(config, distributed)
-  -> Predictor(adapter, loader, distributed)
-  -> adapter.prediction_step(canonical_batch)
-  -> gather, validate, order, and write predictions.jsonl
+canonical batch
+  -> optional Processor
+  -> device transfer
+  -> Model.forward
+  -> Model.get_predictions
+  -> task prediction payloads paired with canonical sample IDs
+  -> PredictionRecord values
+  -> distributed gather/write
 ```
 
-### Evaluation
+### Narrow override hooks
+
+The only stable model-specific trainer hooks are:
+
+- `build_optimizer`
+- `build_scheduler`
+
+Their exact contracts are:
+
+```python
+def build_optimizer(self) -> Optimizer | Iterable[Optimizer]: ...
+def build_scheduler(self) -> Scheduler | Iterable[Scheduler] | None: ...
+```
+
+`build_optimizer()` reads `self.model` and the normalized config. BaseTrainer
+normalizes its result into ordered `self.optimizers`, then calls
+`build_scheduler()`; the latter may read `self.optimizers` and is normalized into
+ordered `self.schedulers`. All schedulers step once after each real optimizer
+step, not on gradient-accumulation micro-steps.
+
+The public naming follows OpenStereo: `build_optimizer` and `build_scheduler`,
+not `configure_*`. Compatibility shims may call old `configure_*` methods only
+during migration and must be removed once all maintained integrations are moved.
+
+Model computation differences belong in `forward`, `get_loss`, and
+`get_predictions`; input conversion belongs in Processor. No public
+`train_one_epoch` escape hatch is added. If characterization proves that an
+AutoVLA GRPO lifecycle cannot use the shared loop, that one model may keep a
+small explicitly documented private exception until a separate algorithm-loop
+design is approved; it does not become a general framework extension point.
+
+A model-specific trainer must not duplicate checkpoint I/O, generic AMP or
+manual distributed synchronization, prediction writing, common data loading,
+logging, or evaluator selection.
+
+## Configuration
+
+The reproducible unit remains one complete, model-grouped experiment YAML:
 
 ```text
-tools/eval.py
-  -> read predictions.jsonl
-  -> select evaluator by dataset/task/protocol/version
-  -> compute and write metrics.json
+cfgs/autovla/
+cfgs/drivemoe/
+cfgs/opendrivevla/
+cfgs/unidrivevla/
+cfgs/evaluation/
 ```
 
-Evaluation never imports a model adapter or trainer.
+Each model experiment locks the model, dataset, reader, task, Trainer settings,
+and method-specific behavior needed to reproduce the run. Its metric protocol
+does not live in the model experiment. A separate complete
+`cfgs/evaluation/<dataset>/...yaml` locks one exact evaluation protocol and
+version. Framework defaults may
+remove repeated optimizer, scheduler, AMP, and logging fields, but the user must
+not assemble a routine experiment from a fragile set of tiny config fragments.
 
-## Model-specific Boundaries
+Machine-specific data roots, checkpoint roots, output paths, and cluster values
+belong in local override files. Model discovery derives from `MODEL.NAME`; no
+trainer registry entry is needed.
 
-### AutoVLA
+## Evaluation and One-Command Orchestration
 
-- `runtime.py` resolves and scopes the official working directory and config.
-- `checkpoint.py` selects the native or prediction submodule by maximum valid
-  key/shape matches and reports matched, missing, and unexpected keys.
-- `adapter.py` preserves SFT versus GRPO batch behavior, official prediction,
-  loss extraction, generated language, and trajectory decoding.
-- The official optimizer return shapes are normalized into `OptimizerPolicy`.
+Evaluation remains keyed by dataset, task, protocol, and version—not by model.
+It consumes `PredictionRecord` values. `ProtocolEvaluator` owns metric semantics;
+an official devkit or `GroundTruthProvider` owns ground-truth loading/access;
+the runner/CLI wires the provider into the evaluator. Models and trainers never
+see metric ground truth. This keeps two models on the same protocol directly
+comparable.
 
-### DriveMoE
+The following independent commands remain first-class:
 
-- `runtime.py` owns Hydra target rewriting, arithmetic resolver registration,
-  and scoped working-directory behavior.
-- `checkpoint.py` owns `_orig_mod` prefix handling and strict official state
-  loading.
-- `adapter.py` preserves native forward, action/language decoding, and loss.
-- Parameter groups and cosine warmup behavior become an optimizer policy.
+- `tools/inference.py`: pure inference and canonical prediction export;
+- `tools/eval.py --predictions ...`: repeatable offline scoring.
+
+For cluster convenience, a public CLI or shell orchestrator may later pair one
+model experiment with one or more independently loaded evaluation configs after
+all ranks complete prediction. Only rank zero prints and writes final metrics;
+all ranks synchronize around the transition. This orchestration is not owned by
+BaseTrainer and is not required for the BaseModel/BaseTrainer migration. The
+existing compatibility `Trainer.evaluate()` facade may remain while callers are
+moved, but no metric choice or ground-truth semantics may enter the model or
+trainer contracts.
+
+An evaluator may expose an accelerated NumPy or GPU tensor backend when it is
+mathematically equivalent and useful at scale. Official scorer backends remain
+available as the parity reference. Device choice is an evaluator capability,
+not a model-trainer responsibility.
+
+## Distributed and Prediction Behavior
+
+The default inference route supports `torchrun` and produces the same canonical
+record ordering and de-duplication as a single-process run. The initial migration
+may retain object gathering for behavioral safety. A later streaming or sharded
+writer is allowed only behind ordering, completeness, duplicate, and parity
+tests.
+
+Temporal models require semantically valid sampling. OpenDriveVLA nuScenes
+inference must use scene-contiguous partitioning; ordinary strided distributed
+sampling is not equivalent because recurrent temporal state crosses samples.
+
+## Checkpoint Domains
+
+Two checkpoint domains stay explicit:
+
+1. **Official pretrained weights** are loaded during model construction by the
+   model entry (or its native modules), before BaseTrainer device movement and
+   initial broadcast, with model-specific key matching and validation.
+2. **Framework resume checkpoints** are saved and restored by BaseTrainer and
+   preserve the current schema: model, optimizer(s), scheduler(s), scaler, and
+   global step. Adding epoch or RNG state requires a separately versioned schema
+   change and is out of scope.
+
+Each existing official loader preserves its current diagnostics and strictness.
+Where a loader performs prefix or shape matching, its matched, missing,
+unexpected, and shape-mismatched behavior is characterized before migration. A
+load that matches no meaningful model weights fails loudly. Each integration has
+tests for its official prefix/key behavior so the refactor cannot silently alter
+the loaded parameter set.
+
+## Existing Official Integrations
 
 ### OpenDriveVLA
 
-- `runtime.py` owns the vendored MMDetection3D activation, Hugging Face local
-  environment, matplotlib/lightning compatibility aliases, and official test
-  mode activation.
-- `checkpoint.py` owns official model loading without depending on Trainer.
-- `adapter.py` preserves native autocast requirements, model inputs, official
-  prompt/text path, and trajectory decoding.
-- Inference must continue to match the already validated official temporal
-  sample mapping and ordering.
+- Add a thin `opendrivevla/opendrivevla.py` entry that composes the maintained
+  `llava` and `projects` modules.
+- Move model construction, runtime activation, native forward/generation,
+  official-weight loading, and output decoding out of the large trainer and
+  into the model/processor boundary.
+- Repoint the online reader's reverse import of trainer runtime helpers to the
+  model entry or a stable model-local runtime module.
+- Use BaseTrainer unless a small, evidenced inference hook remains necessary.
+- Preserve the already measured 100-sample generation parity conditions:
+  scene-contiguous sampler, cuDNN benchmark, matmul/cuDNN TF32, BF16,
+  deterministic generation, vision tower test mode, SDPA, official prompt,
+  max-token/beam settings, and local-rank device mapping.
+- The existing 100/100 byte-identical generated-answer and parsed-trajectory
+  result is a migration gate, not proof of full-validation metric parity.
+
+### AutoVLA
+
+- Keep and reuse the existing `autovla.py`, action tokenizer, processor, and
+  official config modules.
+- Compose existing SFT, GRPO, and inference behavior rather than reproducing it
+  inside the framework entry.
+- BaseTrainer handles ordinary inference and SFT where the default contract is
+  sufficient.
+- A small trainer may remain for official optimizer/scheduler normalization or
+  GRPO control-flow hooks when required.
+- Preserve official checkpoint prefix matching and prove that the wrapper does
+  not introduce a new framework state-dict prefix.
+
+### DriveMoE
+
+- Add a thin `drivemoe/drivemoe.py` entry and reuse the existing nested
+  `model/DriveMoE`, `model/DrivePi0`, and `model/paligemma` packages.
+- Keep model-specific tokenizer/input conversion in the Processor.
+- A small trainer may override `build_optimizer` and `build_scheduler` for the
+  official ordered two-optimizer/two-scheduler behavior.
+- Preserve official checkpoint priority, strict `_orig_mod` handling, weight
+  tying, and freezing order.
 
 ### UniDriveVLA
 
-- `runtime.py` owns project-flavor activation, MMCV/DeepSpeed compatibility,
-  Qwen overlay activation, official config loading, and process isolation.
-- `checkpoint.py` owns MMCV official checkpoint import.
-- `adapter.py` preserves flavor-specific processing, native forward/loss, and
-  `UniDriveVLAOutputAdapter` decoding.
-- Parameter-wise learning-rate/decay groups and cosine scheduling become an
-  optimizer policy.
-
-## Distributed and Device Behavior
-
-The refactor preserves the existing distributed algorithm. The shared runner
-is the only owner of model placement, initialization broadcast, buffer
-broadcast, gradient synchronization, record gathering, rank-zero validation,
-and output writing. Adapters may inspect `native_device` but may not initialize
-or finalize distributed process groups.
-
-Every rank builds the same adapter from the same normalized config. Official
-checkpoint import completes before the shared initialization synchronization.
-Inference returns rank-local canonical predictions; only the shared predictor
-gathers and orders records.
-
-## Checkpoint Compatibility
-
-Two checkpoint domains remain explicit:
-
-1. **Official checkpoint**: imported by the model package's `checkpoint.py`
-   while constructing the adapter.
-2. **Framework checkpoint**: saved and resumed by shared engine code with the
-   existing module/optimizer/scheduler/scaler/global-step payload.
-
-The CLI meanings remain unchanged: a model config's `MODEL.CHECKPOINT` denotes
-an official checkpoint, while `tools/train.py --resume` and
-`tools/inference.py --checkpoint` denote framework checkpoints.
+- Add a thin `unidrivevla/unidrivevla.py` entry and reuse the existing nuScenes,
+  Bench2Drive, Qwen-VL, and output-adapter modules.
+- Keep native input conversion in the Processor and canonical output conversion
+  in the model/output adapter.
+- A small trainer may override `build_optimizer` and `build_scheduler` when the
+  official MMCV custom-key and `bypass_duplicate` semantics cannot be reproduced
+  by the generic builder.
+- Preserve official `runner.max_iters` behavior as the default when the CLI does
+  not explicitly override it, and preserve official checkpoint key domains.
 
 ## Error Handling
 
-- Missing or incompatible official assets raise `ModelConfigError` from the
-  model factory before a runner starts iteration.
-- An adapter returning a non-scalar loss or a non-list prediction fails at the
-  adapter boundary with the model name in the error.
-- Incompatible process-global runtimes fail explicitly and instruct the caller
-  to run models in separate processes.
-- Distributed rank errors continue to be broadcast so other ranks do not hang.
-- Prediction coverage and duplicate IDs remain shared predictor errors.
-- Official checkpoint reports remain available for manifests and diagnostics.
+- Unknown model names report the expected package and entry file.
+- Unsafe or ambiguous model names are rejected before import.
+- Missing required `Model` exports fail with an actionable message.
+- Existing optional modules with failed imports preserve the original exception
+  as the cause.
+- Non-canonical predictions fail at the model boundary with sample context.
+- Unsupported training modes fail before the first optimizer step.
+- Official checkpoint incompatibility fails before inference begins.
 
 ## Migration Strategy
 
-Migration is incremental and keeps one behavior-preserving commit per stage:
+1. Add characterization tests for current model discovery, checkpoint loading,
+   processors, loss, prediction conversion, and OpenDriveVLA parity-critical
+   runtime settings.
+2. Make all four model-package `__init__.py` files lightweight before the first
+   convention import, then introduce BaseModel, deterministic lazy discovery,
+   and the BaseTrainer default path without changing maintained behavior.
+   During migration, the four names still present in `LEGACY_TRAINER_SPECS`
+   deliberately use their legacy trainer path first. A model migration adds its
+   valid `Model` export and removes only that name from the temporary table in
+   the same reviewed change; it then uses convention discovery. This avoids
+   misclassifying the already-existing `autovla/autovla.py`, which does not yet
+   export the new entry contract. New/external models never receive this
+   fallback: a missing or invalid `Model` export is an immediate error.
+3. Add a toy conventional model proving no registry, processor, or trainer is
+   required.
+4. Migrate AutoVLA and OpenDriveVLA, preserving their official inference and
+   checkpoint behavior.
+5. Migrate DriveMoE and UniDriveVLA, retaining only their evidenced optimizer or
+   algorithm hooks.
+6. For each model, prove old/new checkpoint key sets, native outputs, and
+   canonical task predictions match before deleting that model's duplicated
+   trainer path. After all four pass, remove the central trainer registry.
+7. Update user-facing architecture, integration, training, inference, and
+   evaluation documentation.
+8. Run local structural/unit tests, then the available server smoke/parity gates.
 
-1. Introduce adapter contracts, a fake adapter test fixture, shared Predictor,
-   and registry support without migrating a production model.
-2. Migrate OpenDriveVLA first because its current official temporal inference
-   has a validated 100-sample parity reference.
-3. Migrate AutoVLA and validate NAVSIM canonical predictions and PDMS scorer
-   input compatibility.
-4. Migrate DriveMoE and validate official checkpoint/action decoding behavior.
-5. Migrate UniDriveVLA last because its two project flavors and process-global
-   overlays carry the highest environment risk.
-6. Change public tools to construct adapters directly, reduce legacy trainer
-   files to compatibility facades, and update documentation.
-
-No migration stage deletes the old implementation before the replacement has
-passed its focused tests and parity check.
+Each model migration is independently reviewable and reversible. Compatibility
+aliases remain only while callers are moved; they are not the final public API.
 
 ## Verification Gates
 
-### Architecture tests
+### Minimal custom-model acceptance test
 
-- The model registry returns an object satisfying `ModelAdapter`.
-- `tools/inference.py` does not import or construct `Trainer`.
-- `Predictor` performs distributed record gathering, coverage validation,
-  deterministic ordering, and rank-zero writing with a fake adapter.
-- Model-specific compatibility facades contain no lifecycle overrides.
+A toy model package whose only author-written Python integration logic is:
 
-### Existing regression tests
+```text
+cwmdrivevla/models/toy/toy.py
+```
 
-All existing dataset, processor, distributed, checkpoint, output-adapter,
-evaluation, and manifest tests must remain green after every migration.
+The package also contains a lightweight/empty `__init__.py`, and the experiment
+has one complete YAML. It must, without a processor, a dedicated trainer, or a
+central registry edit:
 
-### Model parity tests
+1. be discovered and instantiated;
+2. execute a training step through BaseTrainer;
+3. save and resume a framework checkpoint;
+4. emit canonical predictions;
+5. run a model-independent evaluator.
 
-- Official checkpoint key-match reports remain identical before and after each
-  migration.
-- Fixed canonical batches produce the same decoded task records before and
-  after migration.
-- OpenDriveVLA retains the existing 100/100 temporal prediction parity result.
-- AutoVLA retains official token-to-sample mapping and PDMS-compatible
-  trajectories.
-- DriveMoE retains action and language output values for fixed inputs.
-- UniDriveVLA retains task keys, coordinates, intervals, and flavor-specific
-  output filtering.
+This is the primary proof that the framework helps users develop new models.
 
-### Server smoke tests
+### Framework gates
 
-For every environment that currently has its dependencies and official assets,
-run a two-GPU `torchrun` smoke test through the unchanged public command. Verify
-both ranks process disjoint samples, rank zero writes a complete deterministic
-prediction file, and no model-specific Trainer is instantiated.
+- lazy discovery imports only the selected model stack;
+- two-rank prediction has complete, unique, deterministically ordered samples;
+- AMP and gradient accumulation semantics match the previous common path;
+- generic optimizer/scheduler defaults and override hooks are covered;
+- official and framework checkpoint domains round-trip correctly;
+- existing `tools/train.py`, `tools/inference.py`, and offline `tools/eval.py`
+  public wiring remains compatible;
+
+### Integration gates
+
+The unconditional release gates are dependency-light and run locally:
+
+- the toy model acceptance route;
+- public train/inference/eval wiring;
+- BaseTrainer train, predict, distributed-record, and framework-checkpoint tests;
+- all four models' construction-boundary, official-checkpoint-key,
+  native-output, and canonical-task-prediction characterization tests using
+  controlled dependency fakes or small fixtures;
+- the existing dataset/reader/processor/evaluator regression suite.
+
+The server-backed gate is mandatory when the already documented server data,
+environment, and official checkpoint remain accessible:
+
+- OpenDriveVLA + nuScenes validation,
+  `cfgs/opendrivevla/nuscenes_inference.yaml`: repeat the corrected two-GPU
+  100-sample official/framework byte-level generated-answer and
+  parsed-trajectory comparison before removing the old trainer.
+
+The following official-paper/code-supported routes are conditional smoke gates.
+Each is run when its named experiment config, official checkpoint, dataset, and
+model-specific runtime assets are all available:
+
+- AutoVLA + NAVSIM using `cfgs/autovla/navsim_inference.yaml`;
+- AutoVLA + nuScenes using `cfgs/autovla/nuscenes_sft_eval.yaml`;
+- DriveMoE + Bench2Drive using
+  `cfgs/drivemoe/bench2drive_open_loop_eval.yaml`;
+- UniDriveVLA + nuScenes using an applicable maintained
+  `cfgs/unidrivevla/nuscenes_stage*_*.yaml` experiment and matching official
+  stage/checkpoint assets;
+- UniDriveVLA + Bench2Drive using an applicable maintained
+  `cfgs/unidrivevla/bench2drive_stage*_*.yaml` experiment and matching official
+  stage/checkpoint assets.
+
+OpenDriveVLA + NAVSIM is not an official-upstream metric-parity gate; the
+framework's feature-cache route may remain a compatibility experiment but cannot
+be cited as reproduction of an official OpenDriveVLA result.
+
+For every skipped conditional gate, the experiment record states the exact
+missing checkpoint, dataset artifact, environment dependency, or unavailable
+official reference; records “not run” rather than “pass”; and includes the
+command/config that becomes runnable once the asset is supplied.
+
+Full-dataset metric parity remains a separate empirical result and is never
+inferred from unit or smoke tests.
 
 ## Rollback
 
-The pre-refactor committed baseline is fixed by branch
-`codex/backup-pre-unified-adapter-refactor-20260829` at commit
-`0ffc0359b3691d1551952985d02cafdbb98c59c8`. A complete working-tree archive,
-including uncommitted cluster scripts and configuration, is stored outside the
-repository at
-`C:\Users\liyier\Desktop\GWMDriveVLA\backups\GWMDriveVLA-pre-unified-adapter-refactor-20260829.tar.gz`
-with SHA-256
-`0BBCB8B02785EF00749862D38583331944632C1AC0AC24F83AE8B37FB3F98989`.
+The pre-refactor state is preserved in:
 
-Each migration commit is independently revertible. Rollback never requires
-resetting or deleting the preserved worktree.
+- branch `codex/backup-pre-unified-adapter-refactor-20260829`;
+- commit `0ffc0359b3691d1551952985d02cafdbb98c59c8`;
+- archive
+  `C:\Users\liyier\Desktop\GWMDriveVLA\backups\GWMDriveVLA-pre-unified-adapter-refactor-20260829.tar.gz`;
+- archive SHA256
+  `0BBCB8B02785EF00749862D38583331944632C1AC0AC24F83AE8B37FB3F98989`.
 
-## Alternatives Considered
-
-### Extract helper functions but retain complex trainers
-
-This reduces duplication but leaves inference coupled to Trainer and permits
-new lifecycle logic to accumulate in each model subclass. It does not solve the
-root cause.
-
-### Copy OpenStereo's model API exactly
-
-Requiring every upstream VLA module to implement the same native `forward` and
-`get_loss` signatures would modify or wrap large quantities of official model
-code and would conflate heterogeneous tasks. The adapter boundary achieves the
-same lifecycle uniformity without changing upstream implementations.
-
-### Build a fully dynamic plugin platform
-
-Entry-point discovery, third-party package installation, and cross-process
-runtime negotiation are unnecessary for four repository-owned integrations.
-An explicit lazy registry is easier to audit and sufficient for this release.
+Untracked cluster configs, scripts, tests, and other user work that predated the
+refactor must be preserved and excluded from cleanup or rollback operations.
