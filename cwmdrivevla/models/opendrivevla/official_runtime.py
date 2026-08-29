@@ -17,6 +17,14 @@ from cwmdrivevla.utils.config import ModelConfigError
 from cwmdrivevla.vendor.mmdetection3d_1_0_0rc6.activate import activate_mmdetection3d
 
 
+_ENV_TRUE_VALUES = frozenset({"1", "ON", "YES", "TRUE"})
+_MISSING = object()
+
+
+def _env_flag(value: str | None) -> bool:
+    return value is not None and value.upper() in _ENV_TRUE_VALUES
+
+
 @contextmanager
 def working_directory(path: Path):
     previous = Path.cwd()
@@ -37,21 +45,28 @@ def local_huggingface_environment(model_path: str | Path):
         return
     names = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
     previous = {name: os.environ.get(name) for name in names}
-    cached_flags = []
+    cache_specs = (
+        ("huggingface_hub.constants", "HF_HUB_OFFLINE", "HF_HUB_OFFLINE"),
+        ("transformers.utils.hub", "_is_offline_mode", "TRANSFORMERS_OFFLINE"),
+    )
+    cached_flags = {}
     try:
         for name in names:
             os.environ[name] = "1"
-        for module_name, attribute in (
-            ("huggingface_hub.constants", "HF_HUB_OFFLINE"),
-            ("transformers.utils.hub", "_is_offline_mode"),
-        ):
+        for module_name, attribute, _environment_name in cache_specs:
             module = sys.modules.get(module_name)
             if module is not None and hasattr(module, attribute):
-                cached_flags.append((module, attribute, getattr(module, attribute)))
+                cached_flags[(module_name, attribute)] = getattr(module, attribute)
                 setattr(module, attribute, True)
         yield
     finally:
-        for module, attribute, value in reversed(cached_flags):
+        for module_name, attribute, environment_name in cache_specs:
+            module = sys.modules.get(module_name)
+            if module is None or not hasattr(module, attribute):
+                continue
+            value = cached_flags.get((module_name, attribute), _MISSING)
+            if value is _MISSING:
+                value = _env_flag(previous[environment_name])
             setattr(module, attribute, value)
         for name, value in previous.items():
             if value is None:

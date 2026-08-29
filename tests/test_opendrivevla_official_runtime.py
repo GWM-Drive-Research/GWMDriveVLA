@@ -245,6 +245,117 @@ def test_official_loader_restores_temporary_state_when_builder_raises(
     assert os.environ["TRANSFORMERS_OFFLINE"] == "prior-transformers"
 
 
+def _cold_import_offline_caches(monkeypatch):
+    assert "huggingface_hub.constants" not in sys.modules
+    assert "transformers.utils.hub" not in sys.modules
+    hub_constants = ModuleType("huggingface_hub.constants")
+    hub_constants.HF_HUB_OFFLINE = True
+    transformers_hub = ModuleType("transformers.utils.hub")
+    transformers_hub._is_offline_mode = True
+    monkeypatch.setitem(sys.modules, "huggingface_hub.constants", hub_constants)
+    monkeypatch.setitem(sys.modules, "transformers.utils.hub", transformers_hub)
+    return hub_constants, transformers_hub
+
+
+@pytest.mark.parametrize(
+    ("prior_hf", "prior_transformers", "expected_hf", "expected_transformers"),
+    [
+        ("TRUE", "0", True, False),
+        ("0", "yes", False, True),
+    ],
+)
+def test_cold_imported_offline_caches_restore_prior_env_semantics_after_success(
+    tmp_path,
+    monkeypatch,
+    prior_hf,
+    prior_transformers,
+    expected_hf,
+    expected_transformers,
+):
+    runtime = _runtime()
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    monkeypatch.delitem(sys.modules, "huggingface_hub.constants", raising=False)
+    monkeypatch.delitem(sys.modules, "transformers.utils.hub", raising=False)
+    monkeypatch.setenv("HF_HUB_OFFLINE", prior_hf)
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", prior_transformers)
+    created = {}
+
+    class Builder:
+        @staticmethod
+        def load_pretrained_model(*args, **kwargs):
+            del args, kwargs
+            assert os.environ["HF_HUB_OFFLINE"] == "1"
+            assert os.environ["TRANSFORMERS_OFFLINE"] == "1"
+            created["modules"] = _cold_import_offline_caches(monkeypatch)
+            return object(), _Native(), object(), 2048
+
+    modules = {
+        "llava.model.builder": Builder,
+        "llava.mm_utils": SimpleNamespace(),
+        "llava.conversation": SimpleNamespace(
+            conv_templates={"qwen_planning_oriented_vlm": _Conversation()}
+        ),
+    }
+    monkeypatch.setattr(runtime, "activate_official_packages", lambda **kwargs: None)
+    monkeypatch.setattr(runtime, "import_module", modules.__getitem__)
+
+    runtime.load_official_model(
+        checkpoint,
+        {"MODEL_NAME": "llava_qwen", "DEVICE_MAP": "auto"},
+        {"multimodal": True},
+    )
+
+    hub_constants, transformers_hub = created["modules"]
+    assert os.environ["HF_HUB_OFFLINE"] == prior_hf
+    assert os.environ["TRANSFORMERS_OFFLINE"] == prior_transformers
+    assert hub_constants.HF_HUB_OFFLINE is expected_hf
+    assert transformers_hub._is_offline_mode is expected_transformers
+
+
+def test_cold_imported_offline_caches_restore_absent_env_semantics_after_error(
+    tmp_path, monkeypatch
+):
+    runtime = _runtime()
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    monkeypatch.delitem(sys.modules, "huggingface_hub.constants", raising=False)
+    monkeypatch.delitem(sys.modules, "transformers.utils.hub", raising=False)
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
+    created = {}
+
+    class Builder:
+        @staticmethod
+        def load_pretrained_model(*args, **kwargs):
+            del args, kwargs
+            created["modules"] = _cold_import_offline_caches(monkeypatch)
+            raise RuntimeError("cold builder failed")
+
+    modules = {
+        "llava.model.builder": Builder,
+        "llava.mm_utils": SimpleNamespace(),
+        "llava.conversation": SimpleNamespace(
+            conv_templates={"qwen_planning_oriented_vlm": _Conversation()}
+        ),
+    }
+    monkeypatch.setattr(runtime, "activate_official_packages", lambda **kwargs: None)
+    monkeypatch.setattr(runtime, "import_module", modules.__getitem__)
+
+    with pytest.raises(RuntimeError, match="cold builder failed"):
+        runtime.load_official_model(
+            checkpoint,
+            {"MODEL_NAME": "llava_qwen", "DEVICE_MAP": "auto"},
+            {"multimodal": True},
+        )
+
+    hub_constants, transformers_hub = created["modules"]
+    assert "HF_HUB_OFFLINE" not in os.environ
+    assert "TRANSFORMERS_OFFLINE" not in os.environ
+    assert hub_constants.HF_HUB_OFFLINE is False
+    assert transformers_hub._is_offline_mode is False
+
+
 @pytest.mark.parametrize("conflict_name", ["llava", "projects"])
 def test_activation_preflights_both_aliases_before_any_persistent_mutation(
     conflict_name, monkeypatch
