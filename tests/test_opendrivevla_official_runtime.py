@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import os
 from pathlib import Path
 import subprocess
@@ -245,49 +246,85 @@ def test_official_loader_restores_temporary_state_when_builder_raises(
     assert os.environ["TRANSFORMERS_OFFLINE"] == "prior-transformers"
 
 
-def _cold_import_offline_caches(monkeypatch):
-    assert "huggingface_hub.constants" not in sys.modules
-    assert "transformers.utils.hub" not in sys.modules
-    hub_constants = ModuleType("huggingface_hub.constants")
-    hub_constants.HF_HUB_OFFLINE = True
-    transformers_hub = ModuleType("transformers.utils.hub")
-    transformers_hub._is_offline_mode = True
-    monkeypatch.setitem(sys.modules, "huggingface_hub.constants", hub_constants)
-    monkeypatch.setitem(sys.modules, "transformers.utils.hub", transformers_hub)
-    return hub_constants, transformers_hub
-
-
-@pytest.mark.parametrize(
-    ("prior_hf", "prior_transformers", "expected_hf", "expected_transformers"),
-    [
-        ("TRUE", "0", True, False),
-        ("0", "yes", False, True),
-    ],
+_OFFLINE_MODULES = (
+    "transformers.utils.hub",
+    "transformers.utils",
+    "transformers",
+    "huggingface_hub.constants",
+    "huggingface_hub",
 )
-def test_cold_imported_offline_caches_restore_prior_env_semantics_after_success(
-    tmp_path,
-    monkeypatch,
-    prior_hf,
-    prior_transformers,
-    expected_hf,
-    expected_transformers,
-):
-    runtime = _runtime()
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    monkeypatch.delitem(sys.modules, "huggingface_hub.constants", raising=False)
-    monkeypatch.delitem(sys.modules, "transformers.utils.hub", raising=False)
-    monkeypatch.setenv("HF_HUB_OFFLINE", prior_hf)
-    monkeypatch.setenv("TRANSFORMERS_OFFLINE", prior_transformers)
-    created = {}
+_PRIOR_OFFLINE_CASES = (
+    (None, "yes", True),
+    ("0", "yes", False),
+    ("TRUE", "0", True),
+)
 
+
+def _write_import_boundary_packages(tmp_path, monkeypatch):
+    hub_package = tmp_path / "huggingface_hub"
+    transformers_utils = tmp_path / "transformers" / "utils"
+    hub_package.mkdir()
+    transformers_utils.mkdir(parents=True)
+    (hub_package / "__init__.py").write_text(
+        "from . import constants\n",
+        encoding="utf-8",
+    )
+    (hub_package / "constants.py").write_text(
+        "import os\n"
+        "_TRUE = {'1', 'ON', 'YES', 'TRUE'}\n"
+        "_raw = os.environ.get('HF_HUB_OFFLINE') or "
+        "os.environ.get('TRANSFORMERS_OFFLINE')\n"
+        "HF_HUB_OFFLINE = _raw is not None and _raw.upper() in _TRUE\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "transformers" / "__init__.py").write_text(
+        "from . import utils\n",
+        encoding="utf-8",
+    )
+    (transformers_utils / "__init__.py").write_text(
+        "from . import hub\n",
+        encoding="utf-8",
+    )
+    (transformers_utils / "hub.py").write_text(
+        "from huggingface_hub.constants import HF_HUB_OFFLINE\n"
+        "_is_offline_mode = HF_HUB_OFFLINE\n",
+        encoding="utf-8",
+    )
+    for module_name in _OFFLINE_MODULES:
+        monkeypatch.delitem(sys.modules, module_name, raising=False)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    importlib.invalidate_caches()
+
+
+def _set_prior_offline_environment(monkeypatch, prior_hf, prior_transformers):
+    for name, value in (
+        ("HF_HUB_OFFLINE", prior_hf),
+        ("TRANSFORMERS_OFFLINE", prior_transformers),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+
+def _patch_builder_with_real_offline_imports(
+    runtime,
+    monkeypatch,
+    *,
+    error: str | None = None,
+    import_hub: bool = True,
+):
     class Builder:
         @staticmethod
         def load_pretrained_model(*args, **kwargs):
             del args, kwargs
             assert os.environ["HF_HUB_OFFLINE"] == "1"
             assert os.environ["TRANSFORMERS_OFFLINE"] == "1"
-            created["modules"] = _cold_import_offline_caches(monkeypatch)
+            if import_hub:
+                importlib.import_module("huggingface_hub.constants")
+            importlib.import_module("transformers.utils.hub")
+            if error is not None:
+                raise RuntimeError(error)
             return object(), _Native(), object(), 2048
 
     modules = {
@@ -300,60 +337,101 @@ def test_cold_imported_offline_caches_restore_prior_env_semantics_after_success(
     monkeypatch.setattr(runtime, "activate_official_packages", lambda **kwargs: None)
     monkeypatch.setattr(runtime, "import_module", modules.__getitem__)
 
+
+def _assert_real_offline_import_state(expected):
+    hub_package = sys.modules["huggingface_hub"]
+    hub_constants = sys.modules["huggingface_hub.constants"]
+    transformers_package = sys.modules["transformers"]
+    transformers_utils = sys.modules["transformers.utils"]
+    transformers_hub = sys.modules["transformers.utils.hub"]
+    assert hub_package.constants is hub_constants
+    assert transformers_package.utils is transformers_utils
+    assert transformers_utils.hub is transformers_hub
+    assert hub_constants.HF_HUB_OFFLINE is expected
+    assert transformers_hub._is_offline_mode is expected
+
+
+@pytest.mark.parametrize(
+    ("prior_hf", "prior_transformers", "expected"),
+    _PRIOR_OFFLINE_CASES,
+)
+def test_real_cold_imports_restore_pinned_offline_semantics_after_success(
+    tmp_path, monkeypatch, prior_hf, prior_transformers, expected
+):
+    runtime = _runtime()
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    _write_import_boundary_packages(tmp_path, monkeypatch)
+    _set_prior_offline_environment(monkeypatch, prior_hf, prior_transformers)
+    _patch_builder_with_real_offline_imports(runtime, monkeypatch)
+
     runtime.load_official_model(
         checkpoint,
         {"MODEL_NAME": "llava_qwen", "DEVICE_MAP": "auto"},
         {"multimodal": True},
     )
 
-    hub_constants, transformers_hub = created["modules"]
-    assert os.environ["HF_HUB_OFFLINE"] == prior_hf
-    assert os.environ["TRANSFORMERS_OFFLINE"] == prior_transformers
-    assert hub_constants.HF_HUB_OFFLINE is expected_hf
-    assert transformers_hub._is_offline_mode is expected_transformers
+    assert os.environ.get("HF_HUB_OFFLINE") == prior_hf
+    assert os.environ.get("TRANSFORMERS_OFFLINE") == prior_transformers
+    _assert_real_offline_import_state(expected)
 
 
-def test_cold_imported_offline_caches_restore_absent_env_semantics_after_error(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    ("prior_hf", "prior_transformers", "expected"),
+    _PRIOR_OFFLINE_CASES,
+)
+def test_real_cold_imports_restore_pinned_offline_semantics_after_builder_error(
+    tmp_path, monkeypatch, prior_hf, prior_transformers, expected
 ):
     runtime = _runtime()
     checkpoint = tmp_path / "checkpoint"
     checkpoint.mkdir()
-    monkeypatch.delitem(sys.modules, "huggingface_hub.constants", raising=False)
-    monkeypatch.delitem(sys.modules, "transformers.utils.hub", raising=False)
-    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
-    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
-    created = {}
+    _write_import_boundary_packages(tmp_path, monkeypatch)
+    _set_prior_offline_environment(monkeypatch, prior_hf, prior_transformers)
+    _patch_builder_with_real_offline_imports(
+        runtime,
+        monkeypatch,
+        error="real cold builder failed",
+    )
 
-    class Builder:
-        @staticmethod
-        def load_pretrained_model(*args, **kwargs):
-            del args, kwargs
-            created["modules"] = _cold_import_offline_caches(monkeypatch)
-            raise RuntimeError("cold builder failed")
-
-    modules = {
-        "llava.model.builder": Builder,
-        "llava.mm_utils": SimpleNamespace(),
-        "llava.conversation": SimpleNamespace(
-            conv_templates={"qwen_planning_oriented_vlm": _Conversation()}
-        ),
-    }
-    monkeypatch.setattr(runtime, "activate_official_packages", lambda **kwargs: None)
-    monkeypatch.setattr(runtime, "import_module", modules.__getitem__)
-
-    with pytest.raises(RuntimeError, match="cold builder failed"):
+    with pytest.raises(RuntimeError, match="real cold builder failed"):
         runtime.load_official_model(
             checkpoint,
             {"MODEL_NAME": "llava_qwen", "DEVICE_MAP": "auto"},
             {"multimodal": True},
         )
 
-    hub_constants, transformers_hub = created["modules"]
-    assert "HF_HUB_OFFLINE" not in os.environ
-    assert "TRANSFORMERS_OFFLINE" not in os.environ
+    assert os.environ.get("HF_HUB_OFFLINE") == prior_hf
+    assert os.environ.get("TRANSFORMERS_OFFLINE") == prior_transformers
+    _assert_real_offline_import_state(expected)
+
+
+def test_hot_hub_and_cold_transformers_restore_the_hot_hub_baseline(
+    tmp_path, monkeypatch
+):
+    runtime = _runtime()
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    _write_import_boundary_packages(tmp_path, monkeypatch)
+    _set_prior_offline_environment(monkeypatch, "0", "yes")
+    hub_constants = importlib.import_module("huggingface_hub.constants")
     assert hub_constants.HF_HUB_OFFLINE is False
-    assert transformers_hub._is_offline_mode is False
+    for module_name in ("transformers.utils.hub", "transformers.utils", "transformers"):
+        monkeypatch.delitem(sys.modules, module_name, raising=False)
+    _patch_builder_with_real_offline_imports(
+        runtime,
+        monkeypatch,
+        import_hub=False,
+    )
+
+    runtime.load_official_model(
+        checkpoint,
+        {"MODEL_NAME": "llava_qwen", "DEVICE_MAP": "auto"},
+        {"multimodal": True},
+    )
+
+    assert hub_constants.HF_HUB_OFFLINE is False
+    _assert_real_offline_import_state(False)
 
 
 @pytest.mark.parametrize("conflict_name", ["llava", "projects"])
