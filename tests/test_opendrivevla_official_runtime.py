@@ -254,9 +254,9 @@ _OFFLINE_MODULES = (
     "huggingface_hub",
 )
 _PRIOR_OFFLINE_CASES = (
-    (None, "yes", True),
-    ("0", "yes", False),
-    ("TRUE", "0", True),
+    (None, "yes", True, True),
+    ("0", "yes", False, True),
+    ("TRUE", "0", True, False),
 )
 
 
@@ -286,8 +286,10 @@ def _write_import_boundary_packages(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     (transformers_utils / "hub.py").write_text(
-        "from huggingface_hub.constants import HF_HUB_OFFLINE\n"
-        "_is_offline_mode = HF_HUB_OFFLINE\n",
+        "import os\n"
+        "_TRUE = {'1', 'ON', 'YES', 'TRUE'}\n"
+        "_raw = os.environ.get('TRANSFORMERS_OFFLINE')\n"
+        "_is_offline_mode = _raw is not None and _raw.upper() in _TRUE\n",
         encoding="utf-8",
     )
     for module_name in _OFFLINE_MODULES:
@@ -338,7 +340,7 @@ def _patch_builder_with_real_offline_imports(
     monkeypatch.setattr(runtime, "import_module", modules.__getitem__)
 
 
-def _assert_real_offline_import_state(expected):
+def _assert_real_offline_import_state(expected_hub, expected_transformers):
     hub_package = sys.modules["huggingface_hub"]
     hub_constants = sys.modules["huggingface_hub.constants"]
     transformers_package = sys.modules["transformers"]
@@ -347,16 +349,21 @@ def _assert_real_offline_import_state(expected):
     assert hub_package.constants is hub_constants
     assert transformers_package.utils is transformers_utils
     assert transformers_utils.hub is transformers_hub
-    assert hub_constants.HF_HUB_OFFLINE is expected
-    assert transformers_hub._is_offline_mode is expected
+    assert hub_constants.HF_HUB_OFFLINE is expected_hub
+    assert transformers_hub._is_offline_mode is expected_transformers
 
 
 @pytest.mark.parametrize(
-    ("prior_hf", "prior_transformers", "expected"),
+    ("prior_hf", "prior_transformers", "expected_hub", "expected_transformers"),
     _PRIOR_OFFLINE_CASES,
 )
 def test_real_cold_imports_restore_pinned_offline_semantics_after_success(
-    tmp_path, monkeypatch, prior_hf, prior_transformers, expected
+    tmp_path,
+    monkeypatch,
+    prior_hf,
+    prior_transformers,
+    expected_hub,
+    expected_transformers,
 ):
     runtime = _runtime()
     checkpoint = tmp_path / "checkpoint"
@@ -373,15 +380,20 @@ def test_real_cold_imports_restore_pinned_offline_semantics_after_success(
 
     assert os.environ.get("HF_HUB_OFFLINE") == prior_hf
     assert os.environ.get("TRANSFORMERS_OFFLINE") == prior_transformers
-    _assert_real_offline_import_state(expected)
+    _assert_real_offline_import_state(expected_hub, expected_transformers)
 
 
 @pytest.mark.parametrize(
-    ("prior_hf", "prior_transformers", "expected"),
+    ("prior_hf", "prior_transformers", "expected_hub", "expected_transformers"),
     _PRIOR_OFFLINE_CASES,
 )
 def test_real_cold_imports_restore_pinned_offline_semantics_after_builder_error(
-    tmp_path, monkeypatch, prior_hf, prior_transformers, expected
+    tmp_path,
+    monkeypatch,
+    prior_hf,
+    prior_transformers,
+    expected_hub,
+    expected_transformers,
 ):
     runtime = _runtime()
     checkpoint = tmp_path / "checkpoint"
@@ -403,10 +415,10 @@ def test_real_cold_imports_restore_pinned_offline_semantics_after_builder_error(
 
     assert os.environ.get("HF_HUB_OFFLINE") == prior_hf
     assert os.environ.get("TRANSFORMERS_OFFLINE") == prior_transformers
-    _assert_real_offline_import_state(expected)
+    _assert_real_offline_import_state(expected_hub, expected_transformers)
 
 
-def test_hot_hub_and_cold_transformers_restore_the_hot_hub_baseline(
+def test_hot_hub_and_cold_transformers_restore_transformers_env_semantics(
     tmp_path, monkeypatch
 ):
     runtime = _runtime()
@@ -430,8 +442,64 @@ def test_hot_hub_and_cold_transformers_restore_the_hot_hub_baseline(
         {"multimodal": True},
     )
 
+    assert os.environ["HF_HUB_OFFLINE"] == "0"
+    assert os.environ["TRANSFORMERS_OFFLINE"] == "yes"
     assert hub_constants.HF_HUB_OFFLINE is False
-    _assert_real_offline_import_state(False)
+    _assert_real_offline_import_state(False, True)
+
+
+def test_cold_hub_and_hot_transformers_restore_each_pinned_semantics(
+    tmp_path, monkeypatch
+):
+    runtime = _runtime()
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    _write_import_boundary_packages(tmp_path, monkeypatch)
+    _set_prior_offline_environment(monkeypatch, "TRUE", "0")
+    transformers_hub = importlib.import_module("transformers.utils.hub")
+    assert transformers_hub._is_offline_mode is False
+    assert "huggingface_hub.constants" not in sys.modules
+    _patch_builder_with_real_offline_imports(runtime, monkeypatch)
+
+    runtime.load_official_model(
+        checkpoint,
+        {"MODEL_NAME": "llava_qwen", "DEVICE_MAP": "auto"},
+        {"multimodal": True},
+    )
+
+    assert os.environ["HF_HUB_OFFLINE"] == "TRUE"
+    assert os.environ["TRANSFORMERS_OFFLINE"] == "0"
+    _assert_real_offline_import_state(True, False)
+
+
+def test_both_hot_caches_restore_exact_values_when_builder_raises(
+    tmp_path, monkeypatch
+):
+    runtime = _runtime()
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    _write_import_boundary_packages(tmp_path, monkeypatch)
+    _set_prior_offline_environment(monkeypatch, "TRUE", "0")
+    hub_constants = importlib.import_module("huggingface_hub.constants")
+    transformers_hub = importlib.import_module("transformers.utils.hub")
+    hub_constants.HF_HUB_OFFLINE = False
+    transformers_hub._is_offline_mode = True
+    _patch_builder_with_real_offline_imports(
+        runtime,
+        monkeypatch,
+        error="hot builder failed",
+    )
+
+    with pytest.raises(RuntimeError, match="hot builder failed"):
+        runtime.load_official_model(
+            checkpoint,
+            {"MODEL_NAME": "llava_qwen", "DEVICE_MAP": "auto"},
+            {"multimodal": True},
+        )
+
+    assert os.environ["HF_HUB_OFFLINE"] == "TRUE"
+    assert os.environ["TRANSFORMERS_OFFLINE"] == "0"
+    _assert_real_offline_import_state(False, True)
 
 
 @pytest.mark.parametrize("conflict_name", ["llava", "projects"])

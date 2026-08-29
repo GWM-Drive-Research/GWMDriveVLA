@@ -45,34 +45,35 @@ def local_huggingface_environment(model_path: str | Path):
     names = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
     previous = {name: os.environ.get(name) for name in names}
     cache_specs = (
-        ("huggingface_hub.constants", "HF_HUB_OFFLINE"),
-        ("transformers.utils.hub", "_is_offline_mode"),
+        (
+            "huggingface_hub.constants",
+            "HF_HUB_OFFLINE",
+            _env_flag(previous["HF_HUB_OFFLINE"] or previous["TRANSFORMERS_OFFLINE"]),
+        ),
+        (
+            "transformers.utils.hub",
+            "_is_offline_mode",
+            _env_flag(previous["TRANSFORMERS_OFFLINE"]),
+        ),
     )
     cached_flags = {}
-    hub_constants = sys.modules.get("huggingface_hub.constants")
-    if hub_constants is not None and hasattr(hub_constants, "HF_HUB_OFFLINE"):
-        prior_offline_semantics = bool(hub_constants.HF_HUB_OFFLINE)
-    else:
-        prior_offline_semantics = _env_flag(
-            previous["HF_HUB_OFFLINE"] or previous["TRANSFORMERS_OFFLINE"]
-        )
     try:
         for name in names:
             os.environ[name] = "1"
-        for module_name, attribute in cache_specs:
+        for module_name, attribute, _fallback in cache_specs:
             module = sys.modules.get(module_name)
             if module is not None and hasattr(module, attribute):
                 cached_flags[(module_name, attribute)] = getattr(module, attribute)
                 setattr(module, attribute, True)
         yield
     finally:
-        for module_name, attribute in cache_specs:
+        for module_name, attribute, fallback in cache_specs:
             module = sys.modules.get(module_name)
             if module is None or not hasattr(module, attribute):
                 continue
             value = cached_flags.get(
                 (module_name, attribute),
-                prior_offline_semantics,
+                fallback,
             )
             setattr(module, attribute, value)
         for name, value in previous.items():
