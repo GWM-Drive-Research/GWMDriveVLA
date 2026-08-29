@@ -5,6 +5,7 @@ from collections.abc import Mapping
 import pytest
 import torch
 
+import cwmdrivevla.models as models_package
 from cwmdrivevla.engine.contracts import LossResult
 from cwmdrivevla.engine.trainer import BaseTrainer
 from cwmdrivevla.models.base import BaseModel
@@ -89,6 +90,15 @@ def test_ordered_optimizer_and_scheduler_pairs_are_preserved():
     assert [scheduler.optimizer for scheduler in trainer.schedulers] == list(
         trainer.optimizers
     )
+    initial_left = trainer.model.left.detach().clone()
+    initial_right = trainer.model.right.detach().clone()
+
+    trainer.train(epochs=1)
+
+    assert trainer.model.left.detach() < initial_left
+    assert trainer.model.right.detach() < initial_right
+    assert trainer.optimizers[0].param_groups[0]["lr"] == pytest.approx(0.05)
+    assert trainer.optimizers[1].param_groups[0]["lr"] == pytest.approx(0.0025)
 
 
 class _AccumulationTrainer(_SingleOptimizerTrainer):
@@ -242,7 +252,9 @@ def test_explicit_epochs_is_used_only_when_no_max_step_limit_exists():
     ) == 5
 
 
-def test_legacy_configure_hooks_remain_available_only_for_listed_trainers():
+def test_live_legacy_spec_controls_configure_hook_compatibility(monkeypatch):
+    assert "autovla" in models_package.LEGACY_TRAINER_SPECS
+
     def configure_optimizers(self):
         self.legacy_events = ["optimizer"]
         return torch.optim.SGD(self.model.parameters(), lr=0.1)
@@ -269,6 +281,21 @@ def test_legacy_configure_hooks_remain_available_only_for_listed_trainers():
 
     assert trainer.legacy_events == ["optimizer", "scheduler"]
     assert len(trainer.schedulers) == 1
+
+    monkeypatch.delitem(models_package.LEGACY_TRAINER_SPECS, "autovla")
+    inactive = legacy_class(
+        {
+            "MODEL": {"NAME": "Train"},
+            "OPTIMIZATION": {"NAME": "SGD", "LR": 0.3},
+        },
+        model_class=_TrainModel,
+        train_loader=[_batch()],
+        device="cpu",
+    )
+
+    assert not hasattr(inactive, "legacy_events")
+    assert inactive.optimizers[0].param_groups[0]["lr"] == pytest.approx(0.3)
+    assert inactive.schedulers == ()
 
 
 def test_nonlegacy_configure_override_does_not_replace_stable_build_hook():

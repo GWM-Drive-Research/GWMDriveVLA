@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import sys
 from typing import Any
 
 import torch
@@ -36,16 +37,6 @@ _FLOAT_DTYPES = {
     "bfloat16": torch.bfloat16,
     "bf16": torch.bfloat16,
 }
-
-_LEGACY_TRAINER_TYPES = frozenset(
-    {
-        ("cwmdrivevla.models.autovla.trainer", "AutoVLATrainer"),
-        ("cwmdrivevla.models.drivemoe.trainer", "DriveMoETrainer"),
-        ("cwmdrivevla.models.opendrivevla.trainer", "OpenDriveVLATrainer"),
-        ("cwmdrivevla.models.unidrivevla.trainer", "UniDriveVLATrainer"),
-    }
-)
-
 
 @dataclass(frozen=True)
 class TrainSummary:
@@ -275,8 +266,8 @@ class BaseTrainer:
         broadcast_buffers(self.model, self.distributed)
         native_batch = self.prepare_batch(canonical_batch, training=True)
         native_batch = move_to_device(native_batch, self.native_device)
-        native_output = self.forward_native(native_batch, training=True)
-        result = self.compute_loss(native_output, native_batch, canonical_batch)
+        native_output = self._forward_native(native_batch, training=True)
+        result = self._compute_loss(native_output, native_batch, canonical_batch)
         if not isinstance(result, LossResult):
             raise TypeError(
                 f"{type(self).__name__}.compute_loss must return LossResult, "
@@ -290,8 +281,10 @@ class BaseTrainer:
     ) -> list[TaskPrediction]:
         native_batch = self.prepare_batch(canonical_batch, training=False)
         native_batch = move_to_device(native_batch, self.native_device)
-        native_output = self.forward_native(native_batch, training=False)
-        predictions = self.decode_predictions(native_output, native_batch, canonical_batch)
+        native_output = self._forward_native(native_batch, training=False)
+        predictions = self._decode_predictions(
+            native_output, native_batch, canonical_batch
+        )
         if not isinstance(predictions, list):
             raise TypeError(
                 f"{type(self).__name__}.decode_predictions must return a list, "
@@ -325,10 +318,63 @@ class BaseTrainer:
     def _method_is_overridden(instance: "BaseTrainer", name: str) -> bool:
         return getattr(type(instance), name) is not getattr(BaseTrainer, name)
 
+    @staticmethod
+    def _live_legacy_trainer_types() -> frozenset[tuple[str, str]]:
+        models_package = sys.modules.get("cwmdrivevla.models")
+        specs = getattr(models_package, "LEGACY_TRAINER_SPECS", None)
+        if not isinstance(specs, Mapping):
+            return frozenset()
+        identities = set()
+        for spec in specs.values():
+            if not isinstance(spec, str):
+                continue
+            module_name, separator, class_name = spec.partition(":")
+            if separator and module_name and class_name and ":" not in class_name:
+                identities.add((module_name, class_name))
+        return frozenset(identities)
+
     def _is_legacy_trainer(self) -> bool:
+        eligible = self._live_legacy_trainer_types()
         return any(
-            (value.__module__, value.__name__) in _LEGACY_TRAINER_TYPES
+            (value.__module__, value.__name__) in eligible
             for value in type(self).__mro__
+        )
+
+    def _forward_native(self, native_batch: NativeBatch, *, training: bool) -> Any:
+        if self._is_legacy_trainer() and self._method_is_overridden(
+            self, "forward_native"
+        ):
+            return self.forward_native(native_batch, training=training)
+        return BaseTrainer.forward_native(self, native_batch, training=training)
+
+    def _compute_loss(
+        self,
+        native_output: Any,
+        native_batch: NativeBatch,
+        canonical_batch: Mapping[str, Any],
+    ) -> LossResult:
+        if self._is_legacy_trainer() and self._method_is_overridden(
+            self, "compute_loss"
+        ):
+            return self.compute_loss(native_output, native_batch, canonical_batch)
+        return BaseTrainer.compute_loss(
+            self, native_output, native_batch, canonical_batch
+        )
+
+    def _decode_predictions(
+        self,
+        native_output: Any,
+        native_batch: NativeBatch,
+        canonical_batch: Mapping[str, Any],
+    ) -> list[TaskPrediction]:
+        if self._is_legacy_trainer() and self._method_is_overridden(
+            self, "decode_predictions"
+        ):
+            return self.decode_predictions(
+                native_output, native_batch, canonical_batch
+            )
+        return BaseTrainer.decode_predictions(
+            self, native_output, native_batch, canonical_batch
         )
 
     def _build_optimizers(
