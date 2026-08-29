@@ -23,12 +23,13 @@ from .manifest import (
     write_run_manifest,
 )
 from .processor import BaseProcessor
-from .trainer import EvaluationSummary, Trainer, TrainSummary
+from .trainer import BaseTrainer, EvaluationSummary, Trainer, TrainSummary
 
 
 __all__ = [
     "ContinuousSceneDistributedEvalSampler",
     "BaseProcessor",
+    "BaseTrainer",
     "DistributedContext",
     "DistributedEvalSampler",
     "broadcast_error",

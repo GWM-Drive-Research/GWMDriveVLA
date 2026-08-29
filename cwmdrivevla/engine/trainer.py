@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -12,7 +12,7 @@ import torch
 
 from cwmdrivevla.evaluation.records import build_prediction_records
 from cwmdrivevla.evaluation.runner import evaluate_records
-from cwmdrivevla.utils.config import model_config, normalized_config
+from cwmdrivevla.utils.config import deep_merge, model_config, normalized_config
 
 from .batch import detach_to_cpu, move_to_device, unbatch_canonical
 from .contracts import LossResult, NativeBatch, TaskPrediction
@@ -37,6 +37,15 @@ _FLOAT_DTYPES = {
     "bf16": torch.bfloat16,
 }
 
+_LEGACY_TRAINER_TYPES = frozenset(
+    {
+        ("cwmdrivevla.models.autovla.trainer", "AutoVLATrainer"),
+        ("cwmdrivevla.models.drivemoe.trainer", "DriveMoETrainer"),
+        ("cwmdrivevla.models.opendrivevla.trainer", "OpenDriveVLATrainer"),
+        ("cwmdrivevla.models.unidrivevla.trainer", "UniDriveVLATrainer"),
+    }
+)
+
 
 @dataclass(frozen=True)
 class TrainSummary:
@@ -51,7 +60,7 @@ class EvaluationSummary:
     metrics: Mapping[str, Any] | None = None
 
 
-class Trainer:
+class BaseTrainer:
     """Own the canonical lifecycle around an unmodified native model."""
 
     def __init__(
@@ -60,6 +69,8 @@ class Trainer:
         *,
         model: torch.nn.Module | None = None,
         processor: BaseProcessor | None = None,
+        model_class: type[torch.nn.Module] | None = None,
+        processor_class: type[BaseProcessor] | None = None,
         train_loader: Iterable[Mapping[str, Any]] | None = None,
         eval_loader: Iterable[Mapping[str, Any]] | None = None,
         optimizer: torch.optim.Optimizer | Iterable[torch.optim.Optimizer] | None = None,
@@ -68,7 +79,12 @@ class Trainer:
     ) -> None:
         self.config = normalized_config(config)
         self.model_config = model_config(self.config)
-        trainer_cfg = self.config.get("TRAINER", {})
+        explicit_trainer_cfg = self.config.get("TRAINER", {})
+        if not isinstance(explicit_trainer_cfg, Mapping):
+            raise TypeError("TRAINER configuration must be a mapping")
+        self._explicit_trainer_config = dict(explicit_trainer_cfg)
+        self.model_class = model_class
+        self.processor_class = processor_class
         requested_device = torch.device(
             device if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
         )
@@ -85,13 +101,27 @@ class Trainer:
             self.distributed = DistributedContext(
                 False, 0, 1, 0, self.device, None
             )
-        self.processor = processor if processor is not None else self.build_processor()
         native_model = model if model is not None else self.build_model()
         if not isinstance(native_model, torch.nn.Module):
             raise TypeError(
                 f"{type(self).__name__}.build_model must return torch.nn.Module, "
                 f"got {type(native_model).__name__}"
             )
+        self.model = native_model
+        model_defaults = self._trainer_defaults(native_model)
+        trainer_cfg = deep_merge(model_defaults, self._explicit_trainer_config)
+        if trainer_cfg or "TRAINER" in self.config:
+            self.config["TRAINER"] = trainer_cfg
+        self._model_trainer_defaults = model_defaults
+        if processor is not None:
+            self.processor = processor
+        else:
+            self.processor = self.build_processor()
+            if not isinstance(self.processor, BaseProcessor):
+                raise TypeError(
+                    f"{type(self).__name__}.build_processor must return BaseProcessor, "
+                    f"got {type(self.processor).__name__}"
+                )
         model_dtype_name = trainer_cfg.get("MODEL_DTYPE")
         self.model_dtype = None
         if model_dtype_name is not None:
@@ -101,9 +131,9 @@ class Trainer:
                     "TRAINER.MODEL_DTYPE must be float32/fp32, float16/fp16, or bfloat16/bf16"
                 )
         self.model = (
-            native_model.to(self.device)
+            self.model.to(self.device)
             if bool(trainer_cfg.get("MOVE_MODEL_TO_DEVICE", True))
-            else native_model
+            else self.model
         )
         if self.model_dtype is not None:
             self.model.to(dtype=self.model_dtype)
@@ -134,23 +164,10 @@ class Trainer:
             self.optimizer: torch.optim.Optimizer | None = None
             self.schedulers: tuple[Any, ...] = ()
         else:
-            configured = optimizer if optimizer is not None else self.configure_optimizers()
-            if isinstance(configured, torch.optim.Optimizer):
-                self.optimizers = (configured,)
-            else:
-                self.optimizers = tuple(configured)
-            if not self.optimizers or not all(
-                isinstance(value, torch.optim.Optimizer) for value in self.optimizers
-            ):
-                raise TypeError("Trainer requires one or more torch optimizers")
+            configured = optimizer if optimizer is not None else self._build_optimizers()
+            self.optimizers = self._normalize_optimizers(configured)
             self.optimizer = self.optimizers[0]
-            configured_schedulers = self.configure_schedulers()
-            if configured_schedulers is None:
-                self.schedulers = ()
-            elif hasattr(configured_schedulers, "step"):
-                self.schedulers = (configured_schedulers,)
-            else:
-                self.schedulers = tuple(configured_schedulers)
+            self.schedulers = self._normalize_schedulers(self._build_schedulers())
         self.gradient_accumulation_steps = int(
             trainer_cfg.get("GRADIENT_ACCUMULATION_STEPS", 1)
         )
@@ -177,11 +194,48 @@ class Trainer:
             enabled=self._amp_enabled and self.amp_dtype == torch.float16,
         )
 
+    @staticmethod
+    def _trainer_defaults(model: torch.nn.Module) -> dict[str, Any]:
+        getter = getattr(model, "get_trainer_defaults", None)
+        if not callable(getter):
+            return {}
+        defaults = getter()
+        if not isinstance(defaults, Mapping):
+            raise TypeError(
+                f"{type(model).__name__} trainer defaults must be a mapping, "
+                f"got {type(defaults).__name__}"
+            )
+        return normalized_config(defaults)
+
     def build_model(self) -> torch.nn.Module:
-        raise NotImplementedError(f"{type(self).__name__} must implement build_model")
+        if self.model_class is None:
+            raise NotImplementedError(
+                f"{type(self).__name__} requires model, model_class, or a build_model override"
+            )
+        factory = getattr(self.model_class, "from_config", None)
+        if not callable(factory):
+            raise TypeError(
+                f"{self.model_class.__name__}.from_config must be callable"
+            )
+        return factory(
+            self.config,
+            device=self.device,
+            distributed=self.distributed,
+        )
 
     def build_processor(self) -> BaseProcessor:
-        return BaseProcessor(self.model_config)
+        processor_class = self.processor_class or BaseProcessor
+        if not isinstance(processor_class, type) or not issubclass(
+            processor_class, BaseProcessor
+        ):
+            raise TypeError("processor_class must be a BaseProcessor subclass")
+        factory = getattr(processor_class, "from_model", None)
+        base_factory = getattr(BaseProcessor, "from_model")
+        factory_function = getattr(factory, "__func__", factory)
+        base_function = getattr(base_factory, "__func__", base_factory)
+        if callable(factory) and factory_function is not base_function:
+            return factory(self.config, self.model)
+        return processor_class(self.model_config)
 
     def prepare_batch(
         self, canonical_batch: Mapping[str, Any], *, training: bool
@@ -190,8 +244,6 @@ class Trainer:
 
     def forward_native(self, native_batch: NativeBatch, *, training: bool) -> Any:
         del training
-        if isinstance(native_batch, Mapping):
-            return self.model(**native_batch)
         return self.model(native_batch)
 
     def compute_loss(
@@ -200,8 +252,8 @@ class Trainer:
         native_batch: NativeBatch,
         canonical_batch: Mapping[str, Any],
     ) -> LossResult:
-        del native_output, native_batch, canonical_batch
-        raise NotImplementedError(f"{type(self).__name__} must implement compute_loss")
+        del canonical_batch
+        return self.model.get_loss(native_output, native_batch)
 
     def decode_predictions(
         self,
@@ -209,8 +261,11 @@ class Trainer:
         native_batch: NativeBatch,
         canonical_batch: Mapping[str, Any],
     ) -> list[TaskPrediction]:
-        del native_output, native_batch, canonical_batch
-        raise NotImplementedError(f"{type(self).__name__} must implement decode_predictions")
+        return self.model.get_predictions(
+            native_output,
+            native_batch,
+            canonical_batch,
+        )
 
     @property
     def native_device(self) -> torch.device:
@@ -244,7 +299,9 @@ class Trainer:
             )
         return predictions
 
-    def configure_optimizer(self) -> torch.optim.Optimizer:
+    def build_optimizer(
+        self,
+    ) -> torch.optim.Optimizer | Iterable[torch.optim.Optimizer]:
         cfg = self.config.get("OPTIMIZATION", {})
         name = str(cfg.get("NAME", "AdamW"))
         optimizer_cls = getattr(torch.optim, name, None)
@@ -260,6 +317,89 @@ class Trainer:
         if name == "SGD" and "MOMENTUM" in cfg:
             kwargs["momentum"] = float(cfg["MOMENTUM"])
         return optimizer_cls(parameters, **kwargs)
+
+    def build_scheduler(self) -> Any:
+        return None
+
+    @staticmethod
+    def _method_is_overridden(instance: "BaseTrainer", name: str) -> bool:
+        return getattr(type(instance), name) is not getattr(BaseTrainer, name)
+
+    def _is_legacy_trainer(self) -> bool:
+        return any(
+            (value.__module__, value.__name__) in _LEGACY_TRAINER_TYPES
+            for value in type(self).__mro__
+        )
+
+    def _build_optimizers(
+        self,
+    ) -> torch.optim.Optimizer | Iterable[torch.optim.Optimizer]:
+        if self._method_is_overridden(self, "build_optimizer"):
+            return self.build_optimizer()
+        if self._is_legacy_trainer():
+            if self._method_is_overridden(self, "configure_optimizers"):
+                return self.configure_optimizers()
+            if self._method_is_overridden(self, "configure_optimizer"):
+                return self.configure_optimizer()
+        return self.build_optimizer()
+
+    def _build_schedulers(self) -> Any:
+        if self._method_is_overridden(self, "build_scheduler"):
+            return self.build_scheduler()
+        if self._is_legacy_trainer() and self._method_is_overridden(
+            self, "configure_schedulers"
+        ):
+            return self.configure_schedulers()
+        return self.build_scheduler()
+
+    @staticmethod
+    def _normalize_optimizers(
+        configured: torch.optim.Optimizer | Iterable[torch.optim.Optimizer],
+    ) -> tuple[torch.optim.Optimizer, ...]:
+        if isinstance(configured, torch.optim.Optimizer):
+            values = (configured,)
+        elif isinstance(configured, (Mapping, set, frozenset, str, bytes)):
+            raise TypeError("optimizer hook must return an optimizer or ordered iterable")
+        else:
+            try:
+                values = tuple(configured)
+            except TypeError as exc:
+                raise TypeError(
+                    "optimizer hook must return an optimizer or ordered iterable"
+                ) from exc
+        if not values or not all(
+            isinstance(value, torch.optim.Optimizer) for value in values
+        ):
+            raise TypeError("optimizer hook must return one or more torch optimizers")
+        return values
+
+    @staticmethod
+    def _normalize_schedulers(configured: Any) -> tuple[Any, ...]:
+        if configured is None:
+            return ()
+        if isinstance(configured, (Mapping, set, frozenset, str, bytes)):
+            raise TypeError("scheduler hook must return schedulers, an iterable, or None")
+        if callable(getattr(configured, "step", None)) and not isinstance(
+            configured, torch.optim.Optimizer
+        ):
+            values = (configured,)
+        else:
+            try:
+                values = tuple(configured)
+            except TypeError as exc:
+                raise TypeError(
+                    "scheduler hook must return schedulers, an iterable, or None"
+                ) from exc
+        if not all(
+            callable(getattr(value, "step", None))
+            and not isinstance(value, torch.optim.Optimizer)
+            for value in values
+        ):
+            raise TypeError("scheduler hook returned a non-scheduler value")
+        return values
+
+    def configure_optimizer(self) -> torch.optim.Optimizer:
+        return BaseTrainer.build_optimizer(self)
 
     def configure_optimizers(self) -> torch.optim.Optimizer | Iterable[torch.optim.Optimizer]:
         return self.configure_optimizer()
@@ -301,15 +441,7 @@ class Trainer:
             raise ValueError("Trainer.train requires a train_loader")
         if not self.optimizers:
             raise ValueError("Trainer.train requires initialized optimizers")
-        trainer_cfg = self.config.get("TRAINER", {})
-        if max_steps is None:
-            value = trainer_cfg.get("MAX_STEPS")
-            max_steps = int(value) if value is not None else None
-        if epochs is None:
-            value = trainer_cfg.get("EPOCHS")
-            epochs = int(value) if value is not None else None
-        if max_steps is None and epochs is None:
-            epochs = 1
+        max_steps, epochs = self._resolve_training_limits(max_steps, epochs)
         if max_steps is not None and max_steps <= 0:
             raise ValueError("max_steps must be positive")
         if max_steps is not None and max_steps <= self.global_step:
@@ -356,6 +488,29 @@ class Trainer:
             sum(losses), len(losses), self.distributed
         )
         return TrainSummary(self.global_step, total_loss / loss_count)
+
+    def _resolve_training_limits(
+        self,
+        call_max_steps: int | None,
+        call_epochs: int | None,
+    ) -> tuple[int | None, int | None]:
+        if call_max_steps is not None:
+            return int(call_max_steps), None
+        if call_epochs is not None:
+            return None, int(call_epochs)
+
+        explicit_max = self._explicit_trainer_config.get("MAX_STEPS")
+        model_max = self._model_trainer_defaults.get("MAX_STEPS")
+        configured_max = explicit_max if explicit_max is not None else model_max
+        if configured_max is not None:
+            return int(configured_max), None
+
+        explicit_epochs = self._explicit_trainer_config.get("EPOCHS")
+        model_epochs = self._model_trainer_defaults.get("EPOCHS")
+        configured_epochs = (
+            explicit_epochs if explicit_epochs is not None else model_epochs
+        )
+        return None, int(configured_epochs) if configured_epochs is not None else 1
 
     @torch.no_grad()
     def _prediction_records(self) -> list[dict[str, Any]]:
@@ -526,4 +681,7 @@ class Trainer:
         return result
 
 
-__all__ = ["EvaluationSummary", "TrainSummary", "Trainer"]
+Trainer = BaseTrainer
+
+
+__all__ = ["BaseTrainer", "EvaluationSummary", "TrainSummary", "Trainer"]

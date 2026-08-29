@@ -5,7 +5,11 @@ from unittest.mock import patch
 
 from cwmdrivevla.engine.distributed import DistributedContext
 from cwmdrivevla.engine.processor import BaseProcessor
-from cwmdrivevla.engine.trainer import Trainer
+from cwmdrivevla.engine.trainer import BaseTrainer, Trainer
+
+
+def test_trainer_remains_a_base_trainer_alias():
+    assert Trainer is BaseTrainer
 
 
 def _distributed_cpu_context() -> DistributedContext:

@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+import pytest
+import torch
+
+from cwmdrivevla.engine.contracts import LossResult
+from cwmdrivevla.engine.trainer import BaseTrainer
+from cwmdrivevla.models.base import BaseModel
+
+
+def _batch(value: float = 1.0) -> dict[str, object]:
+    return {
+        "meta": {"sample_id": [f"sample-{value}"]},
+        "sensors": {},
+        "ego": {},
+        "navigation": {},
+        "features": {"value": torch.tensor(value)},
+        "targets": {},
+    }
+
+
+class _TrainModel(BaseModel):
+    def __init__(self, config: Mapping[str, object]) -> None:
+        super().__init__(config)
+        self.left = torch.nn.Parameter(torch.tensor(1.0))
+        self.right = torch.nn.Parameter(torch.tensor(1.0))
+
+    def forward(self, batch):
+        return (self.left + self.right) * batch["features"]["value"]
+
+    def get_loss(self, output, batch):
+        del batch
+        return LossResult(output)
+
+
+class _SingleOptimizerTrainer(BaseTrainer):
+    def build_optimizer(self):
+        self.hook_events = ["optimizer"]
+        return torch.optim.SGD(self.model.parameters(), lr=0.1)
+
+    def build_scheduler(self):
+        self.hook_events.append("scheduler")
+        return None
+
+
+def test_build_hooks_create_one_optimizer_before_no_scheduler():
+    trainer = _SingleOptimizerTrainer(
+        {"MODEL": {"NAME": "Train"}},
+        model_class=_TrainModel,
+        train_loader=[_batch()],
+        device="cpu",
+    )
+
+    assert trainer.hook_events == ["optimizer", "scheduler"]
+    assert len(trainer.optimizers) == 1
+    assert trainer.optimizer is trainer.optimizers[0]
+    assert trainer.schedulers == ()
+
+
+class _TwoOptimizerTrainer(BaseTrainer):
+    def build_optimizer(self):
+        return (
+            torch.optim.SGD([self.model.left], lr=0.1),
+            torch.optim.Adam([self.model.right], lr=0.01),
+        )
+
+    def build_scheduler(self):
+        assert len(self.optimizers) == 2
+        return (
+            torch.optim.lr_scheduler.StepLR(self.optimizers[0], 1, gamma=0.5),
+            torch.optim.lr_scheduler.StepLR(self.optimizers[1], 1, gamma=0.25),
+        )
+
+
+def test_ordered_optimizer_and_scheduler_pairs_are_preserved():
+    trainer = _TwoOptimizerTrainer(
+        {"MODEL": {"NAME": "Train"}},
+        model_class=_TrainModel,
+        train_loader=[_batch()],
+        device="cpu",
+    )
+
+    assert [type(value) for value in trainer.optimizers] == [
+        torch.optim.SGD,
+        torch.optim.Adam,
+    ]
+    assert [scheduler.optimizer for scheduler in trainer.schedulers] == list(
+        trainer.optimizers
+    )
+
+
+class _AccumulationTrainer(_SingleOptimizerTrainer):
+    def build_scheduler(self):
+        self.hook_events = getattr(self, "hook_events", []) + ["scheduler"]
+        return torch.optim.lr_scheduler.StepLR(
+            self.optimizers[0], step_size=1, gamma=0.5
+        )
+
+
+def test_scheduler_steps_only_after_real_steps_including_final_partial_accumulation():
+    trainer = _AccumulationTrainer(
+        {
+            "MODEL": {"NAME": "Train"},
+            "TRAINER": {"GRADIENT_ACCUMULATION_STEPS": 2},
+        },
+        model_class=_TrainModel,
+        train_loader=[_batch(), _batch(), _batch()],
+        device="cpu",
+    )
+    initial_left = trainer.model.left.detach().clone()
+
+    summary = trainer.train(epochs=1)
+
+    assert summary.steps == 2
+    assert trainer.optimizers[0].param_groups[0]["lr"] == pytest.approx(0.025)
+    assert trainer.model.left.detach() < initial_left
+
+
+def test_injected_optimizer_still_allows_scheduler_hook_construction():
+    model = _TrainModel({"MODEL": {"NAME": "Train"}})
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.2)
+    trainer = _AccumulationTrainer(
+        {"MODEL": {"NAME": "Train"}},
+        model=model,
+        optimizer=optimizer,
+        train_loader=[_batch()],
+        device="cpu",
+    )
+
+    assert trainer.optimizers == (optimizer,)
+    assert trainer.schedulers[0].optimizer is optimizer
+
+
+def _invalid_optimizer_trainer(value_name: str):
+    class InvalidOptimizerTrainer(BaseTrainer):
+        def build_optimizer(self):
+            optimizer = torch.optim.SGD(self.model.parameters(), lr=0.1)
+            return {
+                "empty": [],
+                "mapping": {"optimizer": optimizer},
+                "string": "optimizer",
+                "unordered": {optimizer},
+                "wrong_item": [object()],
+            }[value_name]
+
+    return InvalidOptimizerTrainer
+
+
+@pytest.mark.parametrize(
+    "value_name", ["empty", "mapping", "string", "unordered", "wrong_item"]
+)
+def test_invalid_optimizer_hook_returns_are_rejected(value_name):
+    trainer_class = _invalid_optimizer_trainer(value_name)
+    with pytest.raises(TypeError, match="optimizer"):
+        trainer_class(
+            {"MODEL": {"NAME": "Train"}},
+            model_class=_TrainModel,
+            train_loader=[_batch()],
+            device="cpu",
+        )
+
+
+def _invalid_scheduler_trainer(value_name: str):
+    class InvalidSchedulerTrainer(_SingleOptimizerTrainer):
+        def build_scheduler(self):
+            scheduler = torch.optim.lr_scheduler.StepLR(self.optimizers[0], 1)
+            return {
+                "mapping": {"scheduler": object()},
+                "string": "scheduler",
+                "unordered": {scheduler},
+                "wrong_item": [object()],
+            }[value_name]
+
+    return InvalidSchedulerTrainer
+
+
+@pytest.mark.parametrize("value_name", ["mapping", "string", "unordered", "wrong_item"])
+def test_invalid_scheduler_hook_returns_are_rejected(value_name):
+    trainer_class = _invalid_scheduler_trainer(value_name)
+    with pytest.raises(TypeError, match="scheduler"):
+        trainer_class(
+            {"MODEL": {"NAME": "Train"}},
+            model_class=_TrainModel,
+            train_loader=[_batch()],
+            device="cpu",
+        )
+
+
+class _DefaultLimitModel(_TrainModel):
+    default_trainer_values: Mapping[str, object] = {}
+
+    def get_trainer_defaults(self):
+        return self.default_trainer_values
+
+
+def _steps_for_limits(
+    *,
+    defaults=None,
+    explicit=None,
+    call_max_steps=None,
+    call_epochs=None,
+):
+    class LimitModel(_DefaultLimitModel):
+        default_trainer_values = defaults or {}
+
+    trainer = _SingleOptimizerTrainer(
+        {
+            "MODEL": {"NAME": "Limit"},
+            **({"TRAINER": explicit} if explicit is not None else {}),
+        },
+        model_class=LimitModel,
+        train_loader=[_batch(), _batch(), _batch()],
+        device="cpu",
+    )
+    return trainer.train(max_steps=call_max_steps, epochs=call_epochs).steps
+
+
+def test_call_max_steps_fully_wins_over_call_epochs():
+    assert _steps_for_limits(call_max_steps=4, call_epochs=1) == 4
+
+
+def test_call_epochs_disables_inherited_model_max_steps():
+    assert _steps_for_limits(defaults={"MAX_STEPS": 5}, call_epochs=2) == 6
+
+
+def test_explicit_max_steps_wins_over_model_default():
+    assert _steps_for_limits(
+        defaults={"MAX_STEPS": 5}, explicit={"MAX_STEPS": 4}
+    ) == 4
+
+
+def test_model_default_max_steps_is_used_without_higher_precedence_limit():
+    assert _steps_for_limits(defaults={"MAX_STEPS": 5}) == 5
+
+
+def test_explicit_epochs_is_used_only_when_no_max_step_limit_exists():
+    assert _steps_for_limits(explicit={"EPOCHS": 2}) == 6
+    assert _steps_for_limits(
+        defaults={"MAX_STEPS": 5}, explicit={"EPOCHS": 2}
+    ) == 5
+
+
+def test_legacy_configure_hooks_remain_available_only_for_listed_trainers():
+    def configure_optimizers(self):
+        self.legacy_events = ["optimizer"]
+        return torch.optim.SGD(self.model.parameters(), lr=0.1)
+
+    def configure_schedulers(self):
+        self.legacy_events.append("scheduler")
+        return torch.optim.lr_scheduler.StepLR(self.optimizers[0], 1)
+
+    legacy_class = type(
+        "AutoVLATrainer",
+        (BaseTrainer,),
+        {
+            "__module__": "cwmdrivevla.models.autovla.trainer",
+            "configure_optimizers": configure_optimizers,
+            "configure_schedulers": configure_schedulers,
+        },
+    )
+    trainer = legacy_class(
+        {"MODEL": {"NAME": "Train"}},
+        model_class=_TrainModel,
+        train_loader=[_batch()],
+        device="cpu",
+    )
+
+    assert trainer.legacy_events == ["optimizer", "scheduler"]
+    assert len(trainer.schedulers) == 1
+
+
+def test_nonlegacy_configure_override_does_not_replace_stable_build_hook():
+    class NonLegacyTrainer(BaseTrainer):
+        def configure_optimizers(self):
+            raise AssertionError("non-legacy configure hook must not run")
+
+    trainer = NonLegacyTrainer(
+        {"MODEL": {"NAME": "Train"}},
+        model_class=_TrainModel,
+        train_loader=[_batch()],
+        device="cpu",
+    )
+
+    assert len(trainer.optimizers) == 1
