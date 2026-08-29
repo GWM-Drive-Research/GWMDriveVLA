@@ -256,6 +256,32 @@ The proxy preserves the installed PyTorch-compatible forms of
 wrapper prefix, and optimizer construction must operate on the native model so
 parameter-to-optimizer-state identity remains stable.
 
+Optional framework-checkpoint metadata uses two concrete, no-boilerplate model
+hooks:
+
+```python
+def get_checkpoint_metadata(self) -> Mapping[str, Any]:
+    return {}
+
+def validate_checkpoint_metadata(
+    self, metadata: Mapping[str, Any] | None, *, context: str
+) -> None:
+    return None
+```
+
+BaseTrainer stores a non-empty mapping under the reserved top-level
+`model_metadata` key and calls the validator before changing model, optimizer,
+scheduler, scaler, or step state. Before that hook, BaseTrainer verifies the
+framework envelope contains mapping `model`, list/tuple `optimizers` and
+`schedulers`, mapping `scaler`, and integer `global_step`; an official native
+checkpoint cannot be passed accidentally to `--resume`. Empty metadata is
+omitted, so existing models and checkpoints remain checkpoint-schema
+compatible. A directly injected `torch.nn.Module` that does not inherit
+BaseModel and has neither hook keeps no-op metadata behavior. Model-specific
+official loaders may also accept their native checkpoint metadata layout, but
+they must not confuse an official initializer/overlay with framework
+`--resume`.
+
 ## Optional Processor Contract
 
 A Processor exists only when canonical samples cannot be passed to the model
@@ -536,7 +562,24 @@ the loaded parameter set.
   precedence, strict `_orig_mod` handling, and mode-specific checkpoint/tie/
   freeze behavior. Stage-2 training consumes a stage-1 initializer; evaluation
   requires a compatible stage-2 checkpoint and never falls through to random
-  weights. Framework resume remains a separate checkpoint domain.
+  weights. Official checkpoints carry top-level `stage`, `horizon_steps`, and
+  `cond_steps`; framework checkpoints carry exactly
+  `{schema_version: 1, model: "drivemoe", stage: int, horizon_steps: int,
+  cond_steps: int}` under `model_metadata`. If both schemas are present, their
+  stage/horizon/conditioning values must agree.
+  Stage-2 initialization accepts only Stage 1; evaluation accepts only Stage 2
+  and requires exact horizon/conditioning lengths. A metadata-free legacy
+  framework checkpoint may resume only through the framework compatibility
+  path, never serve as an official initializer or evaluation checkpoint.
+- Require a PaliGemma initializer to contain complete, shape-compatible
+  safetensor coverage of every expected target key for embeddings, vision
+  tower, projector, and the VLM language mixture (excluding LoRA-only keys),
+  rather than accepting an empty, partial, or irrelevant directory.
+- The pinned official source leaves `LoRALinear`, `Linear4bit`, and
+  `LoRALinear4bit` undefined while all released configs set both model LoRA and
+  quantization false. Reject effective model `LORA=true` or `QUANTIZE=true`
+  before native construction instead of claiming an unverified implementation.
+  This does not disable the separate `USE_8BIT_OPTIMIZER` option.
 - Keep action statistics and recovery in one lightweight shared normalization
   helper used by Model and Processor; prediction decoding must not depend on a
   Processor construction side effect.
@@ -551,12 +594,15 @@ the loaded parameter set.
 - Keep native input conversion in the Processor and canonical output conversion
   in the model/output adapter.
 - Treat the published stage name and native downstream config name as separate
-  fields. Published Stage 1 is the VLM directory, published Stage 2 uses the
-  native `stage1` config, and final published Stage 3 uses the native `stage2`
-  architecture config. The released Stage-3 checkpoint is an official partial
-  `planning_head.*` overlay applied after construction from the matching
-  released Stage-1 VLM directory; it is neither a self-contained model nor a
-  framework/optimizer resume checkpoint.
+  fields named `MODEL.PUBLISHED_STAGE`, `MODEL.NATIVE_CONFIG_STAGE`, and
+  `MODEL.CHECKPOINT_ROLE`. Published Stage 1 is the VLM directory, published
+  Stage 2 uses the native `stage1` config with checkpoint role `none`, and final
+  published Stage 3 uses the native `stage2` architecture config with a
+  `released_stage2_initializer` for training. Final inference instead uses
+  checkpoint role `released_stage3_overlay`. The released Stage-3 checkpoint is
+  an official partial `planning_head.*` overlay applied after construction from
+  the matching released-Stage-1 VLM directory; it is neither a self-contained
+  model nor a framework/optimizer resume checkpoint.
 - Restore scoped cwd/environment values after construction, while keeping a
   successful flavor-specific `projects` binding and Qwen overlay process-local,
   idempotent, and incompatible with switching flavor in the same process; clean
@@ -569,11 +615,12 @@ the loaded parameter set.
   imposed on Bench2Drive. Support MMCV state dicts
   and DeepSpeed `module` dictionaries, require a non-zero key match, and report
   prefix/shape incompatibility before inference.
-- A small trainer overrides `build_optimizer` and `build_scheduler`; the formal
-  path must call MMCV's official optimizer builder on the native model with a
-  deep copy of the official optimizer config, preserving longest custom-key and
-  `bypass_duplicate` semantics. Missing MMCV is an explicit dependency error,
-  not a handwritten approximation.
+- A small trainer overrides `build_optimizer` and `build_scheduler`; the
+  supported official non-DeepSpeed/MMCV compatibility path must call MMCV's
+  optimizer builder on the native model with a deep copy of the official
+  optimizer config, preserving longest custom-key and `bypass_duplicate`
+  semantics. Missing MMCV is an explicit dependency error, not a handwritten
+  approximation.
 - Match the pinned MMCV iteration-based cosine/warmup trace and hook timing for
   optimizer/scheduler compatibility. Preserve official `runner.max_iters` as a
   default when the CLI does not explicitly override it, and preserve official
@@ -584,7 +631,7 @@ the loaded parameter set.
   forward, reproduce official `LoadAnnotations3D_E2E(hist_steps=4,
   use_cumsum=True)`: keep at most the first four offsets, take their cumulative
   sum, and subtract the final cumulative position from every row. The resulting
-  four-step, current-ego-relative tensor is `hist_traj`; never pass the raw
+  at-most-four-step, current-ego-relative tensor is `hist_traj`; never pass the raw
   offsets directly or apply the transform twice. Reset native temporal
   banks/queues on scene or batch-slot discontinuity so state is preserved only
   within one continuous scene. The default official-result task set is planning,
@@ -595,10 +642,14 @@ the loaded parameter set.
   inference/evaluation. Bench2Drive's reported result is a CARLA 0.9.15
   closed-loop route/PID/leaderboard pipeline; a generic info-PKL pass is only an
   offline construction smoke and must never be labeled official metric parity.
-- Optimizer/scheduler compatibility is not full training reproduction. Do not
-  claim parity for the separate VLM pretrain, co-training mixtures, DeepSpeed/
-  ZeRO, gradient checkpointing, sequence-slot sampling, EMA, or the complete
-  MMCV hook lifecycle unless those systems receive their own measured runtime
+- Optimizer/scheduler compatibility is not full training reproduction. The
+  released configs enable DeepSpeed and then use the upstream handwritten
+  `build_optimizer_manual`, whose frozen-parameter filtering, first-insertion
+  substring matching, and unconditional deduplication differ from MMCV's
+  constructor. Do not claim parity for that manual parameter selection, the
+  separate VLM pretrain, co-training mixtures, DeepSpeed/ZeRO, gradient
+  checkpointing, sequence-slot sampling, EMA, or the complete MMCV hook
+  lifecycle unless those systems receive their own measured runtime
   integration.
 
 ## Error Handling
