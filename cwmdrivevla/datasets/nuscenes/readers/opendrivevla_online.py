@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from importlib import import_module
 from pathlib import Path
-import sys
 from typing import Any
 
 import numpy as np
@@ -133,12 +132,10 @@ def _remove_box_type_metadata(native: Mapping[str, Any], token: str) -> None:
 
 def _build_official_runtime(config: Mapping[str, Any]):
     try:
-        from cwmdrivevla.vendor.mmdetection3d_1_0_0rc6.activate import (
-            activate_mmdetection3d,
-        )
-
-        activate_mmdetection3d()
-        _bind_bundled_projects_package()
+        runtime = import_module("cwmdrivevla.models.opendrivevla.trainer")
+        runtime._install_matplotlib_style_alias()
+        runtime._install_lightning_metric_alias()
+        runtime._activate_official_packages()
 
         from mmcv.parallel import DataContainer, collate
         from mmdet.datasets.pipelines import to_tensor
@@ -210,19 +207,6 @@ def _build_official_runtime(config: Mapping[str, Any]):
         return result
 
     return dataset, to_tensor, collate_native
-
-
-def _bind_bundled_projects_package() -> None:
-    package_name = "cwmdrivevla.models.opendrivevla.projects"
-    bundled = import_module(package_name)
-    existing = sys.modules.get("projects")
-    if existing is not None and existing is not bundled:
-        origin = getattr(existing, "__file__", None) or "<unknown>"
-        raise MissingDependencyError(
-            "OpenDriveVLA online mode found a conflicting 'projects' package at "
-            f"{origin}"
-        )
-    sys.modules["projects"] = bundled
 
 
 def _remove_data_containers(value: Any, data_container_type: type) -> Any:
