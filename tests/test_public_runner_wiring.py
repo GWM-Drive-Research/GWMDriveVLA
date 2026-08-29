@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import sys
@@ -61,42 +62,84 @@ class _ToyLoader:
 @pytest.fixture
 def toy_public_runtime(monkeypatch):
     prefix = "cwmdrivevla.models.toy"
-    for module_name in tuple(sys.modules):
-        if module_name == prefix or module_name.startswith(f"{prefix}."):
-            sys.modules.pop(module_name)
-    monkeypatch.setattr(
-        models_package,
-        "__path__",
-        [*models_package.__path__, str(MODEL_PACKAGES)],
+    missing = object()
+    original_toy = getattr(models_package, "toy", missing)
+    original_path = models_package.__path__
+    try:
+        for module_name in tuple(sys.modules):
+            if module_name == prefix or module_name.startswith(f"{prefix}."):
+                sys.modules.pop(module_name)
+        if original_toy is not missing:
+            delattr(models_package, "toy")
+        monkeypatch.setattr(
+            models_package,
+            "__path__",
+            [*original_path, str(MODEL_PACKAGES)],
+        )
+        importlib.invalidate_caches()
+
+        context = DistributedContext(False, 0, 1, 0, torch.device("cpu"), None)
+        lifecycle: list[tuple[str, object]] = []
+        loader_calls: list[tuple[object, bool]] = []
+
+        def initialize_distributed():
+            lifecycle.append(("initialize", context))
+            return context
+
+        def finalize_distributed(value):
+            lifecycle.append(("finalize", value))
+
+        def build_dataloader(config, *, distributed, training):
+            loader_calls.append((distributed, training))
+            return _ToyLoader()
+
+        for runner in (train_tool, inference_tool):
+            monkeypatch.setattr(runner, "initialize_distributed", initialize_distributed)
+            monkeypatch.setattr(runner, "finalize_distributed", finalize_distributed)
+        monkeypatch.setattr(datasets_package, "build_dataloader", build_dataloader)
+
+        yield context, lifecycle, loader_calls
+    finally:
+        try:
+            for module_name in tuple(sys.modules):
+                if module_name == prefix or module_name.startswith(f"{prefix}."):
+                    sys.modules.pop(module_name)
+        finally:
+            try:
+                if original_toy is missing:
+                    models_package.__dict__.pop("toy", None)
+                else:
+                    setattr(models_package, "toy", original_toy)
+            finally:
+                try:
+                    models_package.__path__ = original_path
+                finally:
+                    importlib.invalidate_caches()
+
+
+def test_toy_public_runtime_teardown_removes_all_import_state(monkeypatch):
+    prefix = "cwmdrivevla.models.toy"
+    original_path = models_package.__path__
+    assert not hasattr(models_package, "toy")
+    assert prefix not in sys.modules
+
+    fixture_scope = toy_public_runtime.__wrapped__(monkeypatch)
+    next(fixture_scope)
+    importlib.import_module(f"{prefix}.toy")
+    assert hasattr(models_package, "toy")
+    assert prefix in sys.modules
+    assert f"{prefix}.toy" in sys.modules
+
+    fixture_scope.close()
+    monkeypatch.undo()
+
+    assert models_package.__path__ is original_path
+    assert not hasattr(models_package, "toy")
+    assert not any(
+        module_name == prefix or module_name.startswith(f"{prefix}.")
+        for module_name in sys.modules
     )
-    importlib.invalidate_caches()
-
-    context = DistributedContext(False, 0, 1, 0, torch.device("cpu"), None)
-    lifecycle: list[tuple[str, object]] = []
-    loader_calls: list[tuple[object, bool]] = []
-
-    def initialize_distributed():
-        lifecycle.append(("initialize", context))
-        return context
-
-    def finalize_distributed(value):
-        lifecycle.append(("finalize", value))
-
-    def build_dataloader(config, *, distributed, training):
-        loader_calls.append((distributed, training))
-        return _ToyLoader()
-
-    for runner in (train_tool, inference_tool):
-        monkeypatch.setattr(runner, "initialize_distributed", initialize_distributed)
-        monkeypatch.setattr(runner, "finalize_distributed", finalize_distributed)
-    monkeypatch.setattr(datasets_package, "build_dataloader", build_dataloader)
-
-    yield context, lifecycle, loader_calls
-
-    for module_name in tuple(sys.modules):
-        if module_name == prefix or module_name.startswith(f"{prefix}."):
-            sys.modules.pop(module_name)
-    importlib.invalidate_caches()
+    assert find_spec(prefix) is None
 
 
 def test_public_runners_keep_train_inference_and_evaluation_independent(

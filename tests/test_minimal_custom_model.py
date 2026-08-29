@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import sys
@@ -66,20 +67,63 @@ class _LegacySentinelTrainer:
 @pytest.fixture
 def toy_convention_package(monkeypatch):
     prefix = "cwmdrivevla.models.toy"
-    for module_name in tuple(sys.modules):
-        if module_name == prefix or module_name.startswith(f"{prefix}."):
-            sys.modules.pop(module_name)
-    monkeypatch.setattr(
-        models_package,
-        "__path__",
-        [*models_package.__path__, str(MODEL_PACKAGES)],
+    missing = object()
+    original_toy = getattr(models_package, "toy", missing)
+    original_path = models_package.__path__
+    try:
+        for module_name in tuple(sys.modules):
+            if module_name == prefix or module_name.startswith(f"{prefix}."):
+                sys.modules.pop(module_name)
+        if original_toy is not missing:
+            delattr(models_package, "toy")
+        monkeypatch.setattr(
+            models_package,
+            "__path__",
+            [*original_path, str(MODEL_PACKAGES)],
+        )
+        importlib.invalidate_caches()
+        yield
+    finally:
+        try:
+            for module_name in tuple(sys.modules):
+                if module_name == prefix or module_name.startswith(f"{prefix}."):
+                    sys.modules.pop(module_name)
+        finally:
+            try:
+                if original_toy is missing:
+                    models_package.__dict__.pop("toy", None)
+                else:
+                    setattr(models_package, "toy", original_toy)
+            finally:
+                try:
+                    models_package.__path__ = original_path
+                finally:
+                    importlib.invalidate_caches()
+
+
+def test_toy_convention_package_teardown_removes_all_import_state(monkeypatch):
+    prefix = "cwmdrivevla.models.toy"
+    original_path = models_package.__path__
+    assert not hasattr(models_package, "toy")
+    assert prefix not in sys.modules
+
+    fixture_scope = toy_convention_package.__wrapped__(monkeypatch)
+    next(fixture_scope)
+    importlib.import_module(f"{prefix}.toy")
+    assert hasattr(models_package, "toy")
+    assert prefix in sys.modules
+    assert f"{prefix}.toy" in sys.modules
+
+    fixture_scope.close()
+    monkeypatch.undo()
+
+    assert models_package.__path__ is original_path
+    assert not hasattr(models_package, "toy")
+    assert not any(
+        module_name == prefix or module_name.startswith(f"{prefix}.")
+        for module_name in sys.modules
     )
-    importlib.invalidate_caches()
-    yield
-    for module_name in tuple(sys.modules):
-        if module_name == prefix or module_name.startswith(f"{prefix}."):
-            sys.modules.pop(module_name)
-    importlib.invalidate_caches()
+    assert find_spec(prefix) is None
 
 
 def test_live_legacy_entry_remains_first(monkeypatch):
