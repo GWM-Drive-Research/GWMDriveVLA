@@ -557,7 +557,6 @@ def test_public_build_uses_convention_and_removes_only_autovla_legacy_entry():
     assert "autovla" not in models_package.LEGACY_TRAINER_SPECS
     assert "autovla" not in models_package.TRAINER_SPECS
     assert models_package.LEGACY_TRAINER_SPECS == {
-        "drivemoe": "cwmdrivevla.models.drivemoe.trainer:DriveMoETrainer",
         "unidrivevla": "cwmdrivevla.models.unidrivevla.trainer:UniDriveVLATrainer",
     }
     assert components.model_class is entry.AutoVLAModel

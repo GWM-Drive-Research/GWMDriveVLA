@@ -6,7 +6,6 @@ import torch
 import unittest
 
 from cwmdrivevla.models.drivemoe.processor import DriveMoEProcessor
-from cwmdrivevla.models.drivemoe.trainer import DriveMoETrainer
 from cwmdrivevla.utils.config import load_config
 
 
@@ -109,24 +108,47 @@ class DriveMoEProcessorParityTest(unittest.TestCase):
         torch.testing.assert_close(state[:, -1], expected_y)
 
     def test_bfloat16_predictions_export_as_float32(self) -> None:
-        processor = DriveMoEProcessor(
-            {"STATISTICS": _statistics()},
-            native_model=object(),
+        from cwmdrivevla.models.drivemoe.drivemoe import DriveMoEModel
+
+        model = DriveMoEModel(
+            {
+                "RUN": {"MODE": "inference"},
+                "MODEL": {"NAME": "DriveMoE", "INTERVAL_SECONDS": 0.1},
+            },
+            native_model=torch.nn.Linear(1, 1),
             model_processor=object(),
+            official_config={"stage": 2, "horizon_steps": 10, "cond_steps": 5},
+            statistics=_statistics(),
         )
-        trainer = object.__new__(DriveMoETrainer)
-        trainer.processor = processor
-        trainer.interval_seconds = 0.1
         actions = torch.zeros((1, 10, 2), dtype=torch.bfloat16)
         camera_logits = torch.tensor([[0.0, 1.0, 0.0]])
         scenario_logits = [torch.tensor([[0.0, 0.0, 1.0]])]
 
-        records = trainer.decode_predictions(
+        records = model.get_predictions(
             (actions, camera_logits, scenario_logits), {}, {}
         )
 
         self.assertEqual(records[0]["action_prediction"]["action"].dtype, np.float32)
         self.assertEqual(records[0]["planning"]["trajectory"].dtype, np.float32)
+
+    def test_from_model_reuses_wrapper_owned_native_processor_and_statistics(self) -> None:
+        from cwmdrivevla.models.drivemoe.drivemoe import DriveMoEModel
+
+        native = torch.nn.Linear(1, 1)
+        model_processor = object()
+        model = DriveMoEModel(
+            {"MODEL": {"NAME": "DriveMoE"}},
+            native_model=native,
+            model_processor=model_processor,
+            official_config={"stage": 1, "horizon_steps": 10, "cond_steps": 5},
+            statistics=_statistics(),
+        )
+
+        processor = DriveMoEProcessor.from_model(model.config, model)
+
+        self.assertIs(processor.native_model, native)
+        self.assertIs(processor.model_processor, model_processor)
+        self.assertEqual(processor.statistics, _statistics())
 
 
 if __name__ == "__main__":

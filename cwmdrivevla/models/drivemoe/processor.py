@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-import json
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +11,8 @@ import torch
 
 from cwmdrivevla.datasets.transforms.trajectory import convert_trajectory_xy
 from cwmdrivevla.engine import BaseProcessor, unbatch_canonical
+
+from .normalization import load_statistics, recover_actions, standardize
 
 
 CAMERA_ORDER = (
@@ -23,42 +24,6 @@ CAMERA_ORDER = (
     "CAM_BACK_LEFT",
     "CAM_BACK_RIGHT",
 )
-
-
-def _load_statistics(value: Mapping[str, Any] | str | Path) -> dict[str, tuple[float, float]]:
-    if isinstance(value, Mapping):
-        data = value
-    else:
-        path = Path(value).expanduser()
-        if not path.is_file():
-            raise ValueError(f"DriveMoE statistics file does not exist: {path}")
-        data = json.loads(path.read_text(encoding="utf-8"))
-    required = (
-        "speed", "acceleration", "angular_velocity", "theta", "fur_x", "fur_y",
-        "command_far_x", "command_far_y",
-    )
-    output = {}
-    for key in required:
-        bounds = data.get(key)
-        if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
-            raise ValueError(f"DriveMoE statistics requires two bounds for {key}")
-        lower, upper = float(bounds[0]), float(bounds[1])
-        if upper == lower:
-            raise ValueError(f"DriveMoE statistics bounds for {key} are equal")
-        output[key] = (lower, upper)
-    return output
-
-
-def _standardize(value: Any, bounds: tuple[float, float]) -> torch.Tensor:
-    tensor = torch.as_tensor(value, dtype=torch.float32)
-    lower, upper = bounds
-    return 2 * (tensor - lower) / (upper - lower) - 1
-
-
-def _recover(value: Any, bounds: tuple[float, float]) -> torch.Tensor:
-    tensor = torch.as_tensor(value, dtype=torch.float32)
-    lower, upper = bounds
-    return (tensor + 1) * (upper - lower) / 2 + lower
 
 
 def _required(mapping: Mapping[str, Any], path: str) -> Any:
@@ -222,13 +187,39 @@ class DriveMoEProcessor(BaseProcessor):
         statistics = self.config.get("STATISTICS") or self.config.get("STATISTICS_PATH")
         if statistics is None:
             raise ValueError("DriveMoE requires MODEL.STATISTICS or MODEL.STATISTICS_PATH")
-        self.statistics = _load_statistics(statistics)
+        self.statistics = load_statistics(statistics)
         self.native_model = native_model
         self.model_processor = model_processor
         self.image_loader = image_loader
         self.flow_sampling = str(self.config.get("FLOW_SAMPLING", "beta")).lower()
         if self.flow_sampling not in {"beta", "uniform"}:
             raise ValueError("DriveMoE FLOW_SAMPLING must be beta or uniform")
+
+    @classmethod
+    def from_model(
+        cls, config: Mapping[str, Any], model: Any
+    ) -> "DriveMoEProcessor":
+        processor_config = dict(model.model_config)
+        processor_config["STATISTICS"] = model.statistics
+        processor_config.pop("STATISTICS_PATH", None)
+        processor_config.setdefault(
+            "FLOW_SAMPLING", model._official_value("flow_sampling", "beta")
+        )
+        processor_config.setdefault(
+            "FLOW_ALPHA", model._official_value("flow_alpha", 1.5)
+        )
+        processor_config.setdefault(
+            "FLOW_BETA", model._official_value("flow_beta", 1.0)
+        )
+        processor_config.setdefault(
+            "FLOW_SIG_MIN", model._official_value("flow_sig_min", 0.001)
+        )
+        return cls(
+            processor_config,
+            native_model=model.native_model,
+            model_processor=model.model_processor,
+            image_loader=_official_image_loader,
+        )
 
     def prepare(self, canonical_batch: Mapping[str, Any], *, training: bool) -> dict[str, Any]:
         samples = unbatch_canonical(canonical_batch)
@@ -299,14 +290,14 @@ class DriveMoEProcessor(BaseProcessor):
         status = _required(sample, "ego.status")
         if not isinstance(status, Mapping):
             raise ValueError("DriveMoE ego.status must retain named history arrays")
-        speed = _standardize(_required(status, "speed"), self.statistics["speed"]).reshape(-1, 1)
-        acceleration = _standardize(
+        speed = standardize(_required(status, "speed"), self.statistics["speed"]).reshape(-1, 1)
+        acceleration = standardize(
             _required(status, "acceleration"), self.statistics["acceleration"]
         ).reshape(speed.shape[0], -1)
-        angular = _standardize(
+        angular = standardize(
             _required(status, "angular_velocity"), self.statistics["angular_velocity"]
         ).reshape(speed.shape[0], -1)
-        heading = _standardize(
+        heading = standardize(
             _required(status, "heading"), self.statistics["theta"]
         ).reshape(speed.shape[0], 1)
         navigation = _required(sample, "navigation")
@@ -326,8 +317,8 @@ class DriveMoEProcessor(BaseProcessor):
             )
         target = torch.stack(
             [
-                _standardize(route[:, 0], self.statistics["command_far_x"]),
-                _standardize(route[:, 1], self.statistics["command_far_y"]),
+                standardize(route[:, 0], self.statistics["command_far_x"]),
+                standardize(route[:, 1], self.statistics["command_far_y"]),
             ],
             dim=-1,
         )
@@ -337,8 +328,8 @@ class DriveMoEProcessor(BaseProcessor):
         target = np.asarray(_required(sample, "navigation.target_point"), dtype=np.float32)
         return torch.stack(
             [
-                _standardize(target[0], self.statistics["command_far_x"]),
-                _standardize(target[1], self.statistics["command_far_y"]),
+                standardize(target[0], self.statistics["command_far_x"]),
+                standardize(target[1], self.statistics["command_far_y"]),
             ]
         )
 
@@ -355,8 +346,8 @@ class DriveMoEProcessor(BaseProcessor):
         )
         return torch.stack(
             [
-                _standardize(trajectory[:, 0], self.statistics["fur_x"]),
-                _standardize(trajectory[:, 1], self.statistics["fur_y"]),
+                standardize(trajectory[:, 0], self.statistics["fur_x"]),
+                standardize(trajectory[:, 1], self.statistics["fur_y"]),
             ],
             dim=-1,
         )
@@ -371,14 +362,10 @@ class DriveMoEProcessor(BaseProcessor):
         return maximum * (1 - torch.distributions.Beta(alpha, beta).sample((batch_size,)))
 
     def recover_actions(self, value: Any) -> torch.Tensor:
-        tensor = torch.as_tensor(value, dtype=torch.float32)
-        return torch.stack(
-            [
-                _recover(tensor[..., 0], self.statistics["fur_x"]),
-                _recover(tensor[..., 1], self.statistics["fur_y"]),
-            ],
-            dim=-1,
-        )
+        return recover_actions(value, self.statistics)
 
 
-__all__ = ["CAMERA_ORDER", "DriveMoEProcessor"]
+Processor = DriveMoEProcessor
+
+
+__all__ = ["CAMERA_ORDER", "DriveMoEProcessor", "Processor"]
