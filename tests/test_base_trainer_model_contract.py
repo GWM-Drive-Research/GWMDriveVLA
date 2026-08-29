@@ -413,6 +413,25 @@ class _CheckpointTrainer(BaseTrainer):
         )
 
 
+class _ListStateScheduler:
+    def __init__(self):
+        self.state = ["initial", 0]
+
+    def state_dict(self):
+        return list(self.state)
+
+    def load_state_dict(self, state):
+        self.state = list(state)
+
+    def step(self):
+        self.state[1] += 1
+
+
+class _ListStateSchedulerTrainer(BaseTrainer):
+    def build_scheduler(self):
+        return _ListStateScheduler()
+
+
 class _RecordingScaler:
     def __init__(self, state=None):
         self.state = dict(state or {})
@@ -539,6 +558,27 @@ def test_checkpoint_save_rejects_nonmapping_metadata_before_writing(tmp_path):
     assert not path.exists()
 
 
+def test_custom_scheduler_sequence_state_round_trips_through_checkpoint(tmp_path):
+    source = _ListStateSchedulerTrainer(
+        {"MODEL": {"NAME": "ListStateScheduler"}},
+        model=_RecordingModel({"MODEL": {"NAME": "Recording"}}),
+        train_loader=[],
+        device="cpu",
+    )
+    source.schedulers[0].state = ["warmup", 7]
+    path = source.save_checkpoint(tmp_path / "list-scheduler-state.pt")
+    target = _ListStateSchedulerTrainer(
+        {"MODEL": {"NAME": "ListStateScheduler"}},
+        model=_RecordingModel({"MODEL": {"NAME": "Recording"}}),
+        train_loader=[],
+        device="cpu",
+    )
+
+    target.load_checkpoint(path)
+
+    assert target.schedulers[0].state == ["warmup", 7]
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -549,9 +589,7 @@ def test_checkpoint_save_rejects_nonmapping_metadata_before_writing(tmp_path):
         "missing_global_step",
         "model_type",
         "optimizers_type",
-        "optimizer_item",
         "schedulers_type",
-        "scheduler_item",
         "scaler_type",
         "global_bool",
         "optimizer_count",
@@ -572,12 +610,8 @@ def test_framework_checkpoint_preflight_rejects_before_any_state_mutation(
         checkpoint["model"] = []
     elif case == "optimizers_type":
         checkpoint["optimizers"] = {"bad": "state"}
-    elif case == "optimizer_item":
-        checkpoint["optimizers"] = [None]
     elif case == "schedulers_type":
         checkpoint["schedulers"] = {"bad": "state"}
-    elif case == "scheduler_item":
-        checkpoint["schedulers"] = [None]
     elif case == "scaler_type":
         checkpoint["scaler"] = []
     elif case == "global_bool":

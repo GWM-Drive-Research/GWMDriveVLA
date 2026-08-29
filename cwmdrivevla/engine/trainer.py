@@ -237,19 +237,11 @@ class BaseTrainer:
             raise TypeError(
                 "Framework checkpoint optimizers must be a list or tuple"
             )
-        if not all(isinstance(state, Mapping) for state in optimizer_states):
-            raise TypeError(
-                "Framework checkpoint optimizer states must all be mappings"
-            )
 
         scheduler_states = checkpoint["schedulers"]
         if not isinstance(scheduler_states, (list, tuple)):
             raise TypeError(
                 "Framework checkpoint schedulers must be a list or tuple"
-            )
-        if not all(isinstance(state, Mapping) for state in scheduler_states):
-            raise TypeError(
-                "Framework checkpoint scheduler states must all be mappings"
             )
 
         if not isinstance(checkpoint["scaler"], Mapping):
