@@ -64,7 +64,10 @@ def build_dataloader(
 ):
     try:
         from torch.utils.data import DataLoader, DistributedSampler, Subset
-        from cwmdrivevla.engine.distributed import DistributedEvalSampler
+        from cwmdrivevla.engine.distributed import (
+            ContinuousSceneDistributedEvalSampler,
+            DistributedEvalSampler,
+        )
     except ImportError as exc:
         raise MissingDependencyError(
             "PyTorch is required to build a DataLoader; Dataset objects can still be used directly"
@@ -88,6 +91,13 @@ def build_dataloader(
             if sample_ids is not None:
                 dataset.sample_ids = tuple(
                     str(sample_id) for sample_id in sample_ids[:max_samples]
+                )
+            scene_ids = getattr(original, "scene_ids", None)
+            if callable(scene_ids):
+                scene_ids = scene_ids()
+            if scene_ids is not None:
+                dataset.scene_ids = tuple(
+                    str(scene_id) for scene_id in scene_ids[:max_samples]
                 )
     transform = build_dataset_transforms(_dataset_config(value), training=training)
     if transform:
@@ -113,9 +123,20 @@ def build_dataloader(
                 dataset, num_replicas=world_size, rank=rank, shuffle=shuffle
             )
         else:
-            sampler = DistributedEvalSampler(
-                dataset, rank=rank, world_size=world_size
-            )
+            eval_sampler = str(loader_config.get("EVAL_SAMPLER", "strided")).lower()
+            if eval_sampler == "scene_contiguous":
+                sampler = ContinuousSceneDistributedEvalSampler(
+                    dataset, rank=rank, world_size=world_size
+                )
+            elif eval_sampler == "strided":
+                sampler = DistributedEvalSampler(
+                    dataset, rank=rank, world_size=world_size
+                )
+            else:
+                raise DatasetConfigError(
+                    "DATALOADER.EVAL_SAMPLER must be 'strided' or "
+                    f"'scene_contiguous', got {eval_sampler!r}"
+                )
         shuffle = False
     return DataLoader(
         dataset,

@@ -22,6 +22,8 @@ DATALOADER:
   BATCH_SIZE: 1
   NUM_WORKERS: 4
   SHUFFLE: false
+  # OpenDriveVLA carries prev-BEV/tracking state across frames in each scene.
+  EVAL_SAMPLER: scene_contiguous
 
 MODEL:
   NAME: OpenDriveVLA

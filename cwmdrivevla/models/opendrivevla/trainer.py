@@ -223,6 +223,11 @@ class OpenDriveVLATrainer(Trainer):
         **kwargs: Any,
     ) -> None:
         config = normalized_config(config)
+        if _vision_tower_test_mode(config):
+            # Match drivevla/inference_drivevla.py before the first batch.
+            torch.backends.cudnn.benchmark = True
+            torch.backends.cuda.matmul.allow_tf32 = True
+            torch.backends.cudnn.allow_tf32 = True
         native_config = model_config(config)
         runtime = kwargs.get("distributed")
         if bool(getattr(runtime, "enabled", False)):

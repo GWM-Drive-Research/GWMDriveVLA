@@ -47,6 +47,51 @@ class DistributedEvalSampler(Sampler[int]):
         return (size - 1 - self.rank) // self.world_size + 1
 
 
+class ContinuousSceneDistributedEvalSampler(Sampler[int]):
+    """Keep every temporal scene intact on one evaluation rank."""
+
+    def __init__(self, dataset: Any, *, rank: int, world_size: int) -> None:
+        if world_size <= 0:
+            raise ValueError("world_size must be positive")
+        if not 0 <= rank < world_size:
+            raise ValueError(f"rank must be in [0, {world_size}), got {rank}")
+        scene_ids = getattr(dataset, "scene_ids", None)
+        if callable(scene_ids):
+            scene_ids = scene_ids()
+        if scene_ids is None:
+            raise ValueError(
+                "scene-contiguous evaluation requires dataset.scene_ids"
+            )
+        scene_ids = tuple(str(value) for value in scene_ids)
+        if len(scene_ids) != len(dataset):
+            raise ValueError(
+                "dataset.scene_ids must have the same length as the dataset"
+            )
+
+        groups: dict[str, list[int]] = {}
+        for index, scene_id in enumerate(scene_ids):
+            groups.setdefault(scene_id, []).append(index)
+        ordered_scenes = tuple(groups)
+        scenes_per_rank = len(ordered_scenes) // world_size
+        start = rank * scenes_per_rank
+        end = (
+            len(ordered_scenes)
+            if rank == world_size - 1
+            else start + scenes_per_rank
+        )
+        self.indices = tuple(
+            index
+            for scene_id in ordered_scenes[start:end]
+            for index in groups[scene_id]
+        )
+
+    def __iter__(self) -> Iterator[int]:
+        return iter(self.indices)
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+
 def _integer_environment(name: str) -> int:
     raw = os.environ.get(name)
     if raw is None:
@@ -221,6 +266,7 @@ def broadcast_error(
 
 
 __all__ = [
+    "ContinuousSceneDistributedEvalSampler",
     "DistributedContext",
     "DistributedEvalSampler",
     "broadcast_error",

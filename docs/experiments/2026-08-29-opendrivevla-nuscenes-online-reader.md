@@ -28,7 +28,7 @@ prediction set.
 - The reader loaded the raw nuScenes cameras/maps and constructed the native
   UniAD input online; no per-sample UniAD feature cache was used.
 
-### Two-GPU 100-sample run
+### Superseded two-GPU 100-sample run
 
 - GPUs: physical GPU 0 and 7
 - Distributed backend: NCCL
@@ -43,13 +43,12 @@ prediction set.
   `ee298b7eacb5575e34927ef90dfb1a32e25b9df66e85b23320d45adcb6b055b72`
 - Output: `output/opendrivevla_nuscenes_online_2gpu_100_20260829a/predictions.jsonl`
 
-All 100 predictions parsed into six-point planning trajectories. The released
-checkpoint generated rounded all-zero trajectories for 96 of these samples.
-The official comparison below proves that the first such zero trajectory is
-not a framework-only artifact; the other 95 would require additional upstream
-sample-by-sample comparisons before assigning the same cause.
+All 100 predictions parsed into six-point planning trajectories. This run used
+the framework's former strided distributed sampler, so adjacent temporal frames
+were split between ranks. It remains useful as a launch/coverage smoke test but
+must not be used as official-parity evidence.
 
-## Official-code parity check
+## Initial one-sample official-code parity check
 
 The upstream entry point `drivevla/inference_drivevla.py` was run on the same
 first sample with the same checkpoint, BF16, deterministic generation,
@@ -64,9 +63,46 @@ The framework and upstream entry point produced the byte-identical answer:
 [(-0.00,-0.00),(-0.00,-0.00),(-0.00,-0.00),(-0.00,-0.00),(-0.00,-0.00),(-0.00,-0.00)]
 ```
 
-This one-sample result validates exact output parity for the tested sample. It
-does not, by itself, prove full-dataset metric parity; a full official val run
-and official evaluator are still required for that stronger claim.
+This one-sample result validated exact output parity for the tested sample, but
+did not validate temporal multi-frame or multi-GPU behavior.
+
+## Corrected 100-sample official parity check
+
+The first 100 ordered validation samples contain three scenes with 39, 40, and
+21 frames. The upstream `ContinuousSceneDistributedSampler` assigns the first
+scene to rank 0 and the remaining two scenes to rank 1, giving a 39/61 split
+with no scene overlap. The framework previously used a generic strided sampler,
+which split every scene across ranks even though OpenDriveVLA carries previous
+BEV and tracking state between frames.
+
+The upstream entry point also enables cuDNN benchmarking, CUDA matmul TF32, and
+cuDNN TF32 before inference. The framework previously inherited environment
+defaults (`cudnn.benchmark=False`, `matmul.allow_tf32=False`) instead.
+
+Before both corrections, an exact same-sample comparison against the completed
+upstream 100-sample run produced 92/100 byte-identical answers and eight answer
+differences. After adding the scene-contiguous evaluation sampler and matching
+the official CUDA backend settings, the repeated framework run produced:
+
+- Samples: 100 framework / 100 upstream, with identical token coverage
+- Byte-identical generated answers: 100/100
+- Numerically identical parsed trajectories: 100/100
+- Framework elapsed time: 945.70 seconds on physical GPUs 0 and 7
+- Upstream elapsed time: 963.40 seconds on the same physical GPUs
+- Framework prediction SHA-256:
+  `6dbd3ac284829e5c9edaa993e1c6decb9c38d7aee2a7cea25b1efc16d62c535a`
+- Framework output:
+  `output/opendrivevla_nuscenes_online_2gpu_100_official_backends_20260829/predictions.jsonl`
+- Upstream output: `/tmp/opendrivevla_official_100_output.json`
+
+The upstream subset harness only truncated `data_infos` and
+`list_data_dict` after normal official dataset construction. It did not change
+the upstream model, pipeline, collator, generation function, precision, or
+sampler. The corrected 100-sample result establishes sampled inference parity;
+full validation metric parity still requires a complete validation run and the
+official evaluator.
+
+The server test suite passed 26/26 tests after the corrections.
 
 ## Commands
 

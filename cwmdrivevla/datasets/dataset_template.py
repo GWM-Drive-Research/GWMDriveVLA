@@ -122,6 +122,10 @@ class DatasetTemplate(_TorchDataset, ABC):
     def sample_ids(self) -> tuple[str, ...]:
         return tuple(str(value) for value in self.reader.sample_ids)
 
+    @property
+    def scene_ids(self) -> tuple[str, ...]:
+        return tuple(str(value) for value in self.reader.scene_ids)
+
     def __len__(self) -> int:
         return len(self.reader)
 

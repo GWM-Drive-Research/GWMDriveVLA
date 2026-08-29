@@ -41,6 +41,10 @@ class NuScenesInfoReader:
         records, self.metadata = load_records(str(ann_file), return_metadata=True)
         self.records = sorted(records, key=lambda row: (int(row.get("timestamp", 0)), str(_record_id(row))))
         self.sample_ids = tuple(str(_record_id(row)) for row in self.records)
+        self.scene_ids = tuple(
+            str(first(row, "scene_token", "scene_name", default=""))
+            for row in self.records
+        )
         self.context_path = config.get("CONTEXT_CACHE")
         self._context_by_id = None
         self.feature_root = Path(str(config["FEATURE_ROOT"])).expanduser() if config.get("FEATURE_ROOT") else None
