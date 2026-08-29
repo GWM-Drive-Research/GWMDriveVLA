@@ -463,12 +463,23 @@ the loaded parameter set.
 - Scope and restore only temporary cwd/Hugging Face environment values; the
   successful `llava`/`projects` module bindings and CUDA backend parity flags are
   process-persistent and idempotent because the online reader imports through
-  them after activation returns.
+  them after activation returns. Resolve both bundled modules and validate both
+  public aliases before applying any persistent shim/vendor/backend mutation or
+  binding either alias, so a conflict cannot leave partially activated process
+  state.
+- Resolve an existing local relative checkpoint path before entering the
+  official package cwd; keep remote Hugging Face identifiers unchanged.
+- Preserve the official training collator details as well as inference: exact
+  prompt/conversation order, `model_max_length` truncation for input IDs and
+  labels, pad-token fallback, label dtype, attention-mask behavior, and inverse
+  target/prediction coordinate transforms.
 - Use BaseTrainer unless a small, evidenced inference hook remains necessary.
 - Preserve the already measured 100-sample generation parity conditions:
   scene-contiguous sampler, cuDNN benchmark, matmul/cuDNN TF32, BF16,
   deterministic generation, vision tower test mode, SDPA, official prompt,
   max-token/beam settings, and local-rank device mapping.
+- Treat the measured gate's 100-sample selection and eval-only disabled initial
+  model broadcast as required reproducibility settings, not optional tuning.
 - The existing 100/100 byte-identical generated-answer and parsed-trajectory
   result is a migration gate, not proof of full-validation metric parity.
 

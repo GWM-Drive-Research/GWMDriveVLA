@@ -409,13 +409,16 @@ git commit -m "refactor: move AutoVLA computation into its model"
 - Delete: `cwmdrivevla/models/opendrivevla/trainer.py`
 - Modify: `cwmdrivevla/datasets/nuscenes/readers/opendrivevla_online.py`
 - Modify: `cwmdrivevla/models/__init__.py`
+- Modify: `cfgs/opendrivevla/nuscenes_inference.yaml`
+- Modify: `docs/experiments/2026-08-29-opendrivevla-nuscenes-online-reader.md`
 - Replace: `tests/test_opendrivevla_trainer_mode.py` with `tests/test_opendrivevla_model_mode.py`
 - Create: `tests/test_opendrivevla_model_entry.py`
+- Create: `tests/test_opendrivevla_official_runtime.py`
+- Modify: `tests/test_opendrivevla_prompt_parity.py`
+- Modify: `tests/test_opendrivevla_reader_modes.py`
+- Modify: `tests/test_dataloader_max_samples.py`
 - Create before migration: `tests/fixtures/checkpoints/opendrivevla_legacy.pt`
 - Create before migration: `tests/fixtures/checkpoints/opendrivevla_legacy.sha256`
-- Preserve: `tests/test_opendrivevla_prompt_parity.py`
-- Preserve: `tests/test_opendrivevla_reader_modes.py`
-- Preserve: `tests/test_dataloader_max_samples.py`
 
 **Interfaces:**
 - Produces: `Model = OpenDriveVLAModel`.
@@ -424,44 +427,54 @@ git commit -m "refactor: move AutoVLA computation into its model"
 - Produces: stable official-package activation helpers in `official_runtime.py`, shared by the model and online reader.
 - Removes: only the `opendrivevla` legacy registry entry after characterization passes.
 
-- [ ] **Step 1: Write failing model-entry parity tests**
+- [ ] **Step 0: Generate the deterministic legacy checkpoint oracle before migration**
 
-With explicit `OpenDriveVLAModel(config, native_model=fake, tokenizer=fake_tokenizer, ...)` injection, assert exact native training kwargs; eval generation arguments (`do_sample=False`, `temperature=0`, `num_beams=1`, configured max tokens); local-rank device map; `overwrite_config.image_aspect_ratio == "pad"`; `ATTN_IMPLEMENTATION` passthrough; `model_base=None`; `multimodal=True`; vision-tower mode; native autocast dtype; package-root cwd; local-path-only Hugging Face offline mode; conversation-template clear/append order; current-device `input_ids`; `batch_decode(..., skip_special_tokens=True)`; decoded text; parsed trajectory; and exact state-dict keys/values. Before changing the old trainer, save/hash a small legacy framework checkpoint and require strict wrapper load, BaseTrainer save/resume, and identical missing/unexpected-key results. Record `0ffc0359b3691d1551952985d02cafdbb98c59c8` plus its existing OpenDriveVLA command as the immutable pre-refactor integration oracle; Task 9 runs that revision from a separate checkout, so deleting the file on this branch cannot erase the comparison path.
+Using the unchanged legacy trainer, create and hash `opendrivevla_legacy.pt` from a deterministic trainable native fixture with a named parameter, named buffer, and distinguishable optimizer state. Characterization must lock the exact native key set with no `native_model.` prefix, strict load, identical `strict=False` missing/unexpected results, full `state_dict(destination, prefix, keep_vars)` behavior, installed-PyTorch-compatible `load_state_dict(..., assign=...)`, and BaseTrainer model/optimizer/scheduler/scaler/global-step resume without parameter reassociation.
+
+- [ ] **Step 1: Write separate failing injection, builder/runtime, and processor parity tests**
+
+Constructor-injection tests must assert exact native train kwargs, model-local autocast, loss, deterministic generation arguments (`do_sample=False`, `temperature=0`, `num_beams=1`, configured max tokens), exclusion of only `sample_id` and `question`, native-parameter-device `input_ids`, `batch_decode(..., skip_special_tokens=True)`, decoded text, parsed trajectory metadata, inverse target/prediction coordinate conversion, and exact state keys/values. Do not use constructor injection to claim builder/runtime behavior. In separate `from_config` tests with a patched official loader, lock `model_base=None`, `multimodal=True`, image aspect ratio `pad`, configured SDPA/attention implementation, package-root cwd, local-only Hugging Face scoping, vision-tower test mode, and device-map policy: distributed `"auto"` becomes the exact local rank, while non-distributed construction preserves the configured map. Resolve an existing local relative `MODEL_PATH` to an absolute path before changing cwd; remote Hugging Face IDs remain unchanged. Add dependency-light discovery assertions proving `Model`, `Processor`, default `BaseTrainer`, no `trainer.py`, and no eager `llava.model.builder`, `projects.*`, MMCV, or Transformers import.
+
+Processor tests must lock exact prompt bytes and conversation `copy -> clear -> user append -> assistant None append` order; `Processor.from_model(full_config, model)`; official training truncation of both `input_ids` and `labels` to `tokenizer.model_max_length`; `pad_token_id = 0` fallback; long-label dtype and attention masks; and the canonical forward/left target to official right/forward text plus inverse decoded prediction conversion.
 
 - [ ] **Step 2: Run the new tests and verify RED**
 
-Run: `python -m pytest -q tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py`
+Run: `python -m pytest -q tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_official_runtime.py tests/test_opendrivevla_prompt_parity.py`
 
 Expected: the same-name model entry and stable runtime module are absent.
 
-- [ ] **Step 3: Move compatibility/runtime helpers as one coherent unit**
+- [ ] **Step 3: Move compatibility/runtime helpers atomically as one coherent unit**
 
-Move—not copy—the scoped working directory, local Hugging Face environment, Matplotlib/Lightning compatibility aliases, official package activation, and vision-tower mode helper into `official_runtime.py`. Only cwd and temporary Hugging Face environment values are restored. Successful `sys.modules["llava"]`/`sys.modules["projects"]` bindings and cuDNN/TF32 backend flags remain process-persistent and idempotent; conflicting preloaded packages still fail. Test those semantics because the online reader imports `projects.*` after activation returns. Change its reverse import from `.trainer` to `.official_runtime`.
+Move—not copy—the scoped working directory, local Hugging Face environment (including cached Hugging Face offline flags), Matplotlib/Lightning compatibility aliases, official package activation, vendor MMDetection3D activation, CUDA backend flags, and vision-tower mode helper into stable public helpers in `official_runtime.py`. In a mutation-free preflight, resolve both bundled `llava` and `projects` modules and validate both public aliases; only after every check succeeds may the helper install persistent shims, activate the vendor stack/backend flags, and bind either alias. Thus either foreign-alias conflict leaves all persistent process state untouched. Successful bundled aliases, shims, vendor activation, cuDNN benchmark, and matmul/cuDNN TF32 flags remain process-persistent and idempotent. Only cwd and temporary Hugging Face environment/cache values restore, on both success and exception. Test repeated activation and each foreign-alias conflict, including absence of every partial persistent mutation. Change the online reader's reverse import from `.trainer` to lazily called public runtime helpers.
 
 - [ ] **Step 4: Implement the thin OpenDriveVLAModel**
 
-Use `from_config(..., device, distributed)` only for the real official build and set the official builder's local-rank device map. Reuse `llava/model/builder.py`, native `forward/generate`, and the processor's existing trajectory parser. Expose `MOVE_MODEL_TO_DEVICE=false` through model trainer defaults so Hugging Face retains device-map ownership. Keep backend flags and inference settings byte-for-byte equivalent to the old trainer path. Proxy the full state-dict/load signatures to the native model.
+Use `from_config(..., device, distributed)` only for the real official build, applying the path and device-map rules from Step 1. Reuse `llava/model/builder.py`, native `forward/generate`, and the processor's existing trajectory parser. Expose `MOVE_MODEL_TO_DEVICE=false` through model trainer defaults so Hugging Face retains device-map ownership. Preserve all three BF16 controls (`MODEL.AUTOCAST_DTYPE`, `TRAINER.AMP_DTYPE`, and `TRAINER.MODEL_DTYPE`) and model-local native autocast even though BaseTrainer also wraps inference. Keep every backend/generation flag byte-for-byte equivalent to the old trainer path. Proxy the full state-dict/load signatures to the native model.
 
 - [ ] **Step 5: Add Processor.from_model, delete the trainer, and switch discovery**
 
-Build the existing processor from wrapper-exposed tokenizer/train/eval formatters. Delete `trainer.py`, remove the one legacy mapping, and let convention discovery select BaseTrainer.
+Export `Processor = OpenDriveVLAProcessor` and build it through `from_model` from wrapper-exposed tokenizer/train/eval formatters while preserving every collator behavior in Step 1. Delete `trainer.py`, remove only the `opendrivevla` legacy mapping, and let convention discovery select BaseTrainer.
 
 - [ ] **Step 6: Run all dependency-light OpenDrive regression tests**
 
-Run: `python -m pytest -q tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_prompt_parity.py tests/test_opendrivevla_reader_modes.py tests/test_dataloader_max_samples.py tests/test_nuscenes_planning_parity.py`
+Run: `python -m pytest -q tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_official_runtime.py tests/test_opendrivevla_prompt_parity.py tests/test_opendrivevla_reader_modes.py tests/test_dataloader_max_samples.py tests/test_nuscenes_planning_parity.py`
 
-Expected: all pass; scene-contiguous sampling and online/cache reader behavior remain unchanged.
+Expected: all pass; the 100-sample characterization for three scenes of 39, 40, and 21 frames yields an exact 39/61 rank allocation, complete coverage, no scene overlap, within-scene order, and deterministic dataset-order gathering. Online/cache reader behavior remains unchanged.
 
-- [ ] **Step 7: Run the full local test suite**
+- [ ] **Step 7: Lock the immutable integration oracle and exact parity override**
+
+Update the experiment record with pre-refactor commit `0ffc0359b3691d1551952985d02cafdbb98c59c8` and its exact runnable separate-checkout command. Mark `MAX_SAMPLES: 100`, `NUM_WORKERS: 0`, and eval-only `BROADCAST_MODEL_ON_INIT: false` as required gate settings, not optional. Put `BROADCAST_MODEL_ON_INIT: false` in the tracked inference YAML while preserving the existing scene-contiguous sampler and BF16 settings. Do not turn the sampled 100/100 output match into a full-metric-parity claim.
+
+- [ ] **Step 8: Run the full local test suite**
 
 Run: `python -m pytest -q tests`
 
 Expected: all tests pass.
 
-- [ ] **Step 8: Commit Task 5**
+- [ ] **Step 9: Commit Task 5**
 
 ```bash
-git add -A cwmdrivevla/models/opendrivevla cwmdrivevla/datasets/nuscenes/readers/opendrivevla_online.py cwmdrivevla/models/__init__.py tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_trainer_mode.py tests/fixtures/checkpoints/opendrivevla_legacy.pt tests/fixtures/checkpoints/opendrivevla_legacy.sha256
+git add -A cwmdrivevla/models/opendrivevla cwmdrivevla/datasets/nuscenes/readers/opendrivevla_online.py cwmdrivevla/models/__init__.py cfgs/opendrivevla/nuscenes_inference.yaml docs/experiments/2026-08-29-opendrivevla-nuscenes-online-reader.md tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_trainer_mode.py tests/test_opendrivevla_official_runtime.py tests/test_opendrivevla_prompt_parity.py tests/test_opendrivevla_reader_modes.py tests/test_dataloader_max_samples.py tests/fixtures/checkpoints/opendrivevla_legacy.pt tests/fixtures/checkpoints/opendrivevla_legacy.sha256
 git commit -m "refactor: run OpenDriveVLA through BaseTrainer"
 ```
 
