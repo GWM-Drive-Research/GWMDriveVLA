@@ -1,0 +1,64 @@
+"""Minimal model contract for framework-managed training and prediction."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import torch
+
+from cwmdrivevla.engine import LossResult, TaskPrediction
+from cwmdrivevla.utils.config import model_config, normalized_config
+
+
+class BaseModel(torch.nn.Module):
+    """Base class for conventional CWMDriveVLA model entries."""
+
+    def __init__(self, config: Any) -> None:
+        super().__init__()
+        self.config = normalized_config(config)
+        self.model_config = model_config(self.config)
+
+    @classmethod
+    def from_config(
+        cls,
+        config: Any,
+        *,
+        device: torch.device,
+        distributed: Any,
+    ) -> "BaseModel":
+        """Construct a model from the full experiment configuration."""
+
+        return cls(config)
+
+    def get_loss(self, output: Any, batch: Any) -> LossResult:
+        """Return a training loss, or explain that this model is inference-only."""
+
+        raise NotImplementedError(
+            f"{type(self).__name__} is inference-only; override get_loss() for training"
+        )
+
+    def get_predictions(
+        self,
+        output: Any,
+        batch: Any,
+        canonical_batch: Any = None,
+    ) -> list[TaskPrediction]:
+        """Return canonical prediction payloads from conventional forward outputs."""
+
+        if isinstance(output, list):
+            return output
+        if isinstance(output, Mapping) and isinstance(output.get("predictions"), list):
+            return output["predictions"]
+        raise TypeError(
+            "get_predictions() expects a list of task predictions or a mapping with "
+            "a list under 'predictions'"
+        )
+
+    def get_trainer_defaults(self) -> Mapping[str, Any]:
+        """Return optional model-provided trainer defaults."""
+
+        return {}
+
+
+__all__ = ["BaseModel"]

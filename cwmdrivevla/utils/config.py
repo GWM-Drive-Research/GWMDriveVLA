@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
+import re
 from typing import Any
 
 import yaml
@@ -62,15 +63,22 @@ def model_config(config: Any) -> dict[str, Any]:
     return dict(nested) if isinstance(nested, Mapping) else value
 
 
+_MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+
+
 def canonical_model_name(value: Any) -> str:
-    return "".join(character for character in str(value).lower() if character.isalnum())
+    """Validate and normalize a model package name without rewriting it."""
+
+    if not isinstance(value, str) or not _MODEL_NAME_PATTERN.fullmatch(value):
+        raise ModelConfigError("MODEL.NAME must match ^[A-Za-z][A-Za-z0-9_]*$")
+    return value.lower()
 
 
 def require_model_name(config: Any) -> str:
-    name = canonical_model_name(model_config(config).get("NAME", ""))
-    if not name:
+    value = model_config(config).get("NAME")
+    if value is None or value == "":
         raise ModelConfigError("MODEL.NAME is required")
-    return name
+    return canonical_model_name(value)
 
 
 def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
