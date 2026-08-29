@@ -2094,8 +2094,15 @@ class NuScenesMapExplorer:
         def int_coords(x):
             # function to round and convert to int
             return np.array(x).round().astype(np.int32)
-        exteriors = [int_coords(poly.exterior.coords) for poly in polygons]
-        interiors = [int_coords(pi.coords) for poly in polygons for pi in poly.interiors]
+        # Shapely 2 removed direct iteration over multipart geometries.  The
+        # ``geoms`` view preserves the exact polygon order used by Shapely 1.x.
+        polygon_geometries = polygons.geoms
+        exteriors = [int_coords(poly.exterior.coords) for poly in polygon_geometries]
+        interiors = [
+            int_coords(interior.coords)
+            for poly in polygon_geometries
+            for interior in poly.interiors
+        ]
         cv2.fillPoly(mask, exteriors, 1)
         cv2.fillPoly(mask, interiors, 0)
         return mask
