@@ -415,6 +415,7 @@ git commit -m "refactor: move AutoVLA computation into its model"
 - Replace: `tests/test_opendrivevla_trainer_mode.py` with `tests/test_opendrivevla_model_mode.py`
 - Create: `tests/test_opendrivevla_model_entry.py`
 - Create: `tests/test_opendrivevla_official_runtime.py`
+- Modify: `tests/test_autovla_model_entry.py`
 - Modify: `tests/test_opendrivevla_prompt_parity.py`
 - Modify: `tests/test_opendrivevla_reader_modes.py`
 - Modify: `tests/test_dataloader_max_samples.py`
@@ -475,7 +476,7 @@ Expected: all tests pass.
 - [ ] **Step 9: Commit Task 5**
 
 ```bash
-git add -A cwmdrivevla/models/opendrivevla cwmdrivevla/datasets/nuscenes/readers/opendrivevla_online.py cwmdrivevla/models/__init__.py cfgs/opendrivevla/nuscenes_inference.yaml docs/experiments/2026-08-29-opendrivevla-nuscenes-online-reader.md tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_trainer_mode.py tests/test_opendrivevla_official_runtime.py tests/test_opendrivevla_prompt_parity.py tests/test_opendrivevla_reader_modes.py tests/test_dataloader_max_samples.py tests/fixtures/checkpoints/opendrivevla_legacy.pt tests/fixtures/checkpoints/opendrivevla_legacy.sha256
+git add -A cwmdrivevla/models/opendrivevla cwmdrivevla/datasets/nuscenes/readers/opendrivevla_online.py cwmdrivevla/models/__init__.py cfgs/opendrivevla/nuscenes_inference.yaml docs/experiments/2026-08-29-opendrivevla-nuscenes-online-reader.md tests/test_autovla_model_entry.py tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_trainer_mode.py tests/test_opendrivevla_official_runtime.py tests/test_opendrivevla_prompt_parity.py tests/test_opendrivevla_reader_modes.py tests/test_dataloader_max_samples.py tests/fixtures/checkpoints/opendrivevla_legacy.pt tests/fixtures/checkpoints/opendrivevla_legacy.sha256
 git commit -m "refactor: run OpenDriveVLA through BaseTrainer"
 ```
 
