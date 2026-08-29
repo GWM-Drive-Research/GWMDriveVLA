@@ -204,6 +204,23 @@ when the shared training path calls it. Therefore an inference-only model does
 not implement a fake loss, while every trainable model still has a checked
 contract.
 
+Optional recipe bridge:
+
+```python
+def get_trainer_defaults(self) -> Mapping[str, Any]:
+    return {}
+```
+
+Ordinary models ignore this concrete method. An official integration may expose
+runtime-derived defaults that only become known after native construction, such
+as UniDriveVLA `runner.max_iters`/grad clipping, AutoVLA precision/accumulation,
+or OpenDriveVLA model-device ownership. BaseTrainer deep-merges these defaults
+under the explicit `TRAINER` section: experiment YAML values always win. Runtime
+limit precedence is `call/CLI max_steps`, then `call/CLI epochs` (which disables
+an inherited max-step limit), then explicit `TRAINER.MAX_STEPS`, then a
+model-provided max-step default. The method cannot change metric, dataset,
+reader, task, or distributed-process ownership.
+
 Default, non-abstract inference helper:
 
 ```python
@@ -233,6 +250,11 @@ The wrapper must not unintentionally change official state-dict keys. A model
 entry should subclass or directly own the native module where practical. When
 composition is required, it must deliberately proxy `state_dict()` and
 `load_state_dict()` or explicitly translate keys, with tests proving the result.
+The proxy preserves the installed PyTorch-compatible forms of
+`state_dict(destination=None, prefix="", keep_vars=False)` and
+`load_state_dict(state_dict, strict=True, assign=False)`; it must not add a
+wrapper prefix, and optimizer construction must operate on the native model so
+parameter-to-optimizer-state identity remains stable.
 
 ## Optional Processor Contract
 
@@ -333,10 +355,12 @@ during migration and must be removed once all maintained integrations are moved.
 
 Model computation differences belong in `forward`, `get_loss`, and
 `get_predictions`; input conversion belongs in Processor. No public
-`train_one_epoch` escape hatch is added. If characterization proves that an
-AutoVLA GRPO lifecycle cannot use the shared loop, that one model may keep a
-small explicitly documented private exception until a separate algorithm-loop
-design is approved; it does not become a general framework extension point.
+`train_one_epoch` escape hatch is added. AutoVLA's preserved GRPO
+`training_step` currently calls Lightning-only `all_gather` and `log` services;
+the AutoVLA model entry must adapt those two services to the framework's
+distributed context and `LossResult` metrics before delegating to the native
+method. That bridge stays model-local and tested, and does not add another
+Trainer hook or reproduce the reward/policy-loss algorithm.
 
 A model-specific trainer must not duplicate checkpoint I/O, generic AMP or
 manual distributed synchronization, prediction writing, common data loading,
@@ -436,6 +460,10 @@ the loaded parameter set.
   into the model/processor boundary.
 - Repoint the online reader's reverse import of trainer runtime helpers to the
   model entry or a stable model-local runtime module.
+- Scope and restore only temporary cwd/Hugging Face environment values; the
+  successful `llava`/`projects` module bindings and CUDA backend parity flags are
+  process-persistent and idempotent because the online reader imports through
+  them after activation returns.
 - Use BaseTrainer unless a small, evidenced inference hook remains necessary.
 - Preserve the already measured 100-sample generation parity conditions:
   scene-contiguous sampler, cuDNN benchmark, matmul/cuDNN TF32, BF16,
@@ -452,10 +480,14 @@ the loaded parameter set.
   inside the framework entry.
 - BaseTrainer handles ordinary inference and SFT where the default contract is
   sufficient.
-- A small trainer may remain for official optimizer/scheduler normalization or
-  GRPO control-flow hooks when required.
+- A small trainer remains only for official optimizer/scheduler normalization.
+- The model entry provides the tested model-local bridge for the native GRPO
+  module's Lightning-only distributed reward gather and logging calls; GRPO
+  computation still delegates to the existing native `training_step`.
 - Preserve official checkpoint prefix matching and prove that the wrapper does
   not introduce a new framework state-dict prefix.
+- Synchronize the inference core's stored device after BaseTrainer moves model
+  parameters, because the preserved `AutoVLA.predict` uses that stored device.
 
 ### DriveMoE
 
@@ -464,6 +496,8 @@ the loaded parameter set.
 - Keep model-specific tokenizer/input conversion in the Processor.
 - A small trainer may override `build_optimizer` and `build_scheduler` for the
   official ordered two-optimizer/two-scheduler behavior.
+- Expose official `n_updates` and `max_grad_norm` through model trainer defaults
+  instead of retaining a model-specific Trainer constructor.
 - Preserve official checkpoint priority, strict `_orig_mod` handling, weight
   tying, and freezing order.
 
@@ -473,9 +507,15 @@ the loaded parameter set.
   Bench2Drive, Qwen-VL, and output-adapter modules.
 - Keep native input conversion in the Processor and canonical output conversion
   in the model/output adapter.
-- A small trainer may override `build_optimizer` and `build_scheduler` when the
-  official MMCV custom-key and `bypass_duplicate` semantics cannot be reproduced
-  by the generic builder.
+- Restore scoped cwd/environment values after construction, while keeping a
+  successful flavor-specific `projects` binding and Qwen overlay process-local,
+  idempotent, and incompatible with switching flavor in the same process; clean
+  incomplete overlay state when construction fails.
+- A small trainer overrides `build_optimizer` and `build_scheduler`; the formal
+  path must call MMCV's official optimizer builder on the native model with a
+  deep copy of the official optimizer config, preserving longest custom-key and
+  `bypass_duplicate` semantics. Missing MMCV is an explicit dependency error,
+  not a handwritten approximation.
 - Preserve official `runner.max_iters` behavior as the default when the CLI does
   not explicitly override it, and preserve official checkpoint key domains.
 
@@ -570,8 +610,12 @@ environment, and official checkpoint remain accessible:
 
 - OpenDriveVLA + nuScenes validation,
   `cfgs/opendrivevla/nuscenes_inference.yaml`: repeat the corrected two-GPU
-  100-sample official/framework byte-level generated-answer and
-  parsed-trajectory comparison before removing the old trainer.
+  100-sample byte-level generated-answer and parsed-trajectory comparison among
+  the new framework path, the immutable pre-refactor integration commit, and
+  the official reference before release. The old trainer may be deleted from
+  the development branch only after its implementation commit, runnable command,
+  and small characterization fixture are fixed; its immutable checkout remains
+  the migration oracle until the server comparison passes.
 
 The following official-paper/code-supported routes are conditional smoke gates.
 Each is run when its named experiment config, official checkpoint, dataset, and

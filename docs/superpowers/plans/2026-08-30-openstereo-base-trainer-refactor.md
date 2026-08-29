@@ -1,0 +1,709 @@
+# OpenStereo-Style BaseTrainer Refactor Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Make a conventional driving VLA model runnable by defining only its same-name model entry and one complete experiment YAML, while preserving official behavior for AutoVLA, DriveMoE, OpenDriveVLA, and UniDriveVLA.
+
+**Architecture:** A convention-based lazy resolver finds `Model`, optional `Processor`, and optional `Trainer` exports. `BaseTrainer` owns the existing common train/predict/checkpoint lifecycle and calls `Model.forward`, `Model.get_loss`, and `Model.get_predictions`; only optimizer/scheduler policy may remain in small model trainers. Readers, tasks, prediction records, and protocol evaluators keep their existing independent boundaries.
+
+**Tech Stack:** Python 3.10+, PyTorch, PyYAML, pytest, torchrun; model-specific official dependencies remain optional and lazily imported.
+
+**Spec:** `docs/superpowers/specs/2026-08-29-unified-model-adapter-architecture-design.md`
+
+## Global Constraints
+
+- Work only in the existing linked worktree on `codex/fix-release-readiness`.
+- Preserve the pre-refactor backup branch `codex/backup-pre-unified-adapter-refactor-20260829`, commit `0ffc0359b3691d1551952985d02cafdbb98c59c8`, and the recorded archive.
+- Do not modify, delete, or stage the pre-existing untracked cluster artifacts unless a later explicit task names them: `cfgs/autovla/navsim_inference.yaml`, `cfgs/cluster/`, `scripts/`, and `tests/test_cluster_eval_scripts.py`.
+- Use test-first red/green/refactor for every production-code change. Run local tests with `%TEMP%\gwmvla-py312\Scripts\python.exe -m pytest -q tests` on this Windows host; on Linux use the selected environment's Python.
+- A model integration entry is `cwmdrivevla/models/<name>/<name>.py`; do not introduce `model.py`, `my_*.py`, or a mandatory Adapter/Runtime/Checkpoint file lattice.
+- `Model` must be a `BaseModel` subclass. `Processor` and `Trainer` exports are optional. A dedicated Trainer may expose only `build_optimizer` and `build_scheduler` in the final architecture.
+- Model-specific compatibility for a preserved native algorithm stays behind the Model contract. In particular, AutoVLA's Lightning-only GRPO `all_gather`/`log` services are adapted inside `AutoVLAModel`; they do not create another BaseTrainer hook.
+- Keep complete model experiment YAMLs under `cfgs/<model>/` and exact metric protocols under `cfgs/evaluation/<dataset>/`; never merge metric ground truth or protocol choice into a model trainer.
+- Keep `tools/train.py`, `tools/inference.py`, and `tools/eval.py` as independent public entry points. This refactor does not add inference-plus-evaluation orchestration to BaseTrainer.
+- Preserve current tool ownership of distributed initialization and DataLoader construction, and preserve the current initial broadcast plus manual gradient synchronization. Do not introduce DDP in this refactor.
+- Official pretrained weights load inside the model/native builder before BaseTrainer device movement and broadcast. Framework resume checkpoints retain the current state schema.
+- Preserve official/native state-dict key domains. Composition wrappers must proxy `state_dict(destination=None, prefix="", keep_vars=False)` and `load_state_dict(state_dict, strict=True, assign=False)` to the native module (with installed-PyTorch-compatible handling of `assign`), must not emit a `native_model.` prefix, and optimizer hooks must receive the native model. Characterization tests prove no silent prefix or optimizer-state drift.
+- Maintained runtime code must not import repository-level `third_party`; official repositories are parity references only. The pinned MMDetection3D source under `cwmdrivevla/vendor` remains allowed.
+- Keep dependency direction acyclic: BaseTrainer receives resolved classes and does not import `ModelComponents` at runtime; BaseModel imports engine-only typing under `TYPE_CHECKING` where possible so eager `engine.__init__` exports cannot create an `engine <-> models` cycle.
+- OpenDriveVLA nuScenes parity must preserve scene-contiguous sampling, local-rank device mapping, BF16/autocast behavior, TF32/cuDNN flags, deterministic generation, vision-tower test mode, prompt formatting, SDPA, beam/max-token settings, and trajectory coordinate conversion.
+- Do not claim full-validation metric parity from unit tests, startup smokes, or the existing 100-sample generation comparison.
+
+## Execution Precondition
+
+This plan and its architecture spec are committed together in a dedicated precursor commit before Task 1 starts. If implementation exposes a factual mismatch later, Task 8 stages both exact document paths with the correction; neither document is left as an untracked or unstaged artifact.
+
+---
+
+### Task 1: BaseModel contract and deterministic lazy discovery
+
+**Files:**
+- Create: `cwmdrivevla/models/base.py`
+- Create: `cwmdrivevla/models/discovery.py`
+- Modify: `cwmdrivevla/models/__init__.py`
+- Modify: `cwmdrivevla/models/autovla/__init__.py`
+- Modify: `cwmdrivevla/models/drivemoe/__init__.py`
+- Modify: `cwmdrivevla/models/opendrivevla/__init__.py`
+- Modify: `cwmdrivevla/models/unidrivevla/__init__.py`
+- Modify: `cwmdrivevla/utils/config.py`
+- Test: `tests/test_base_model_contract.py`
+- Test: `tests/test_model_discovery.py`
+
+**Interfaces:**
+- Produces: `BaseModel.from_config(config, *, device, distributed) -> BaseModel`.
+- Produces: `BaseModel.get_loss(output, batch) -> LossResult`, with a concrete inference-only failure.
+- Produces: `BaseModel.get_predictions(output, batch, canonical_batch=None) -> list[TaskPrediction]`.
+- Produces: optional `BaseModel.get_trainer_defaults() -> Mapping[str, Any]`, defaulting to `{}`.
+- Produces: `ModelComponents(model_class, processor_class, trainer_class)`.
+- Produces: `resolve_model_components(name)`, `register_model(...)`, `available_models()`, and `_load_symbol(spec)`.
+- Preserves: public `trainer_class(name)` and `build_trainer(config, **kwargs)` on the legacy path until Task 3 switches their implementation.
+
+- [ ] **Step 1: Write failing BaseModel behavior tests**
+
+Add tests that define a two-line concrete model and independently assert both allowed prediction forms and the training-only failure:
+
+```python
+class DirectPredictionModel(BaseModel):
+    def forward(self, batch):
+        return [{"planning": {"trajectory": [[1.0, 2.0]]}}]
+
+
+def test_default_predictions_accept_direct_task_payloads():
+    model = DirectPredictionModel({"MODEL": {"NAME": "toy"}})
+    output = model({})
+    assert model.get_predictions(output, {}) == output
+
+
+def test_inference_only_model_fails_only_when_loss_is_requested():
+    model = DirectPredictionModel({"MODEL": {"NAME": "toy"}})
+    with pytest.raises(NotImplementedError, match="get_loss"):
+        model.get_loss({}, {})
+```
+
+- [ ] **Step 2: Run the BaseModel tests and verify RED**
+
+Run: `python -m pytest -q tests/test_base_model_contract.py`
+
+Expected: collection fails because `cwmdrivevla.models.base.BaseModel` does not exist.
+
+- [ ] **Step 3: Implement the minimal BaseModel contract**
+
+Implement `BaseModel(torch.nn.Module)` with normalized full/model configs, the concrete runtime-aware `from_config`, concrete `get_loss` failure, empty `get_trainer_defaults`, and a strict default `get_predictions` that accepts only a list or a mapping containing a list under `predictions`.
+
+- [ ] **Step 4: Run the BaseModel tests and verify GREEN**
+
+Run: `python -m pytest -q tests/test_base_model_contract.py`
+
+Expected: all BaseModel tests pass.
+
+- [ ] **Step 5: Write failing safe-name and lazy-discovery tests**
+
+Cover these observable behaviors:
+
+```python
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("AutoVLA", "autovla"), ("DriveMoE", "drivemoe"),
+     ("OpenDriveVLA", "opendrivevla"), ("UniDriveVLA", "unidrivevla"),
+     ("new_model", "new_model")],
+)
+def test_model_names_normalize_without_deleting_characters(raw, expected):
+    assert canonical_model_name(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["my-model", "my.model", "../model", "9model", ""])
+def test_unsafe_model_names_are_rejected(raw):
+    with pytest.raises(ModelConfigError):
+        canonical_model_name(raw)
+```
+
+Use a temporary convention package to prove that importing `cwmdrivevla.models` does not import the model entry, resolving it imports only that entry, an absent optional module selects the default class, and an internal `ModuleNotFoundError` from an existing `processor.py` is preserved as the exception cause.
+
+- [ ] **Step 6: Run discovery tests and verify RED**
+
+Run: `python -m pytest -q tests/test_model_discovery.py`
+
+Expected: failures show permissive punctuation deletion and missing discovery APIs.
+
+- [ ] **Step 7: Implement discovery and make model packages lightweight**
+
+Implement exact package imports, string-spec external registration, duplicate-name rejection, and optional-module detection that distinguishes a missing optional file from a failure inside it. Replace all four package `__init__.py` files with lightweight docstrings/exports so importing a package does not import its trainer or optional dependencies.
+
+Keep a temporary `LEGACY_TRAINER_SPECS` table in `models/__init__.py`; the four existing names continue to use it first until each migration task removes its one entry.
+
+- [ ] **Step 8: Run focused and baseline tests**
+
+Run: `python -m pytest -q tests/test_base_model_contract.py tests/test_model_discovery.py tests`
+
+Expected: new tests pass and the baseline remains at least 28 passed with only dependency-based skips.
+
+- [ ] **Step 9: Commit Task 1**
+
+```bash
+git add cwmdrivevla/models/base.py cwmdrivevla/models/discovery.py cwmdrivevla/models/__init__.py cwmdrivevla/models/autovla/__init__.py cwmdrivevla/models/drivemoe/__init__.py cwmdrivevla/models/opendrivevla/__init__.py cwmdrivevla/models/unidrivevla/__init__.py cwmdrivevla/utils/config.py tests/test_base_model_contract.py tests/test_model_discovery.py
+git commit -m "refactor: add lazy model contract discovery"
+```
+
+### Task 2: BaseTrainer common model lifecycle and optimizer hooks
+
+**Files:**
+- Modify: `cwmdrivevla/engine/trainer.py`
+- Modify: `cwmdrivevla/engine/processor.py`
+- Modify: `cwmdrivevla/engine/__init__.py`
+- Test: `tests/test_base_trainer_model_contract.py`
+- Test: `tests/test_optimizer_scheduler_hooks.py`
+- Test: `tests/test_trainer_distributed_init.py`
+- Test: `tests/test_trainer_distributed_records.py`
+
+**Interfaces:**
+- Consumes: `BaseModel` and `ModelComponents` from Task 1.
+- Produces: `BaseTrainer`, with temporary `Trainer = BaseTrainer` alias.
+- Produces: optional constructor inputs `model_class` and `processor_class`, while preserving existing injected `model`/`processor` support.
+- Produces: stable `build_optimizer()` and `build_scheduler()` hooks.
+- Preserves temporarily: `forward_native`, `compute_loss`, `decode_predictions`, and `configure_*` compatibility only for entries still in `LEGACY_TRAINER_SPECS`.
+
+- [ ] **Step 1: Write failing construction-order and default-path tests**
+
+Use event-recording real classes, not mocks, to prove this order:
+
+```text
+Model.from_config(full_config, device, distributed)
+Processor.from_model(full_config, model)
+processor.prepare(canonical_batch, training=...)
+model(native_batch)
+model.get_loss(...) or model.get_predictions(...)
+```
+
+Also prove that absence of a Processor class uses identity conversion; a raw injected `torch.nn.Linear` contributes empty trainer defaults; callable model trainer defaults are deep-merged with nested explicit `TRAINER` values winning; `get_predictions` returns one payload per sample; and BaseTrainer pairs canonical sample IDs into `PredictionRecord` objects rather than asking the model to own IDs. Add a two-process CPU/Gloo test that gives each rank disjoint records, runs the real gather/order path, and asserts on rank zero that every sample appears exactly once in deterministic dataset order while the non-main rank does not write predictions.
+
+- [ ] **Step 2: Run the BaseTrainer contract tests and verify RED**
+
+Run: `python -m pytest -q tests/test_base_trainer_model_contract.py`
+
+Expected: failures show processor-before-model construction and abstract legacy computation hooks.
+
+- [ ] **Step 3: Introduce BaseTrainer and the shared computation path**
+
+Rename the common class to `BaseTrainer`, export `Trainer = BaseTrainer`, build the model before the processor, and implement the common train/predict route. Read trainer defaults only when `getattr(model, "get_trainer_defaults", None)` is callable; raw/legacy injected modules use `{}`. Deep-merge defaults below the explicit `TRAINER` section with the existing `deep_merge` utility. Keep the existing distributed context, loader ownership, initial broadcast, manual gradient synchronization, AMP, accumulation, clipping, gathering, ordering, writing, and checkpoint code unchanged except where the new model calls require it.
+
+The compatibility methods must delegate to the model by default:
+
+```python
+def forward_native(self, native_batch, *, training):
+    return self.model(native_batch)
+
+def compute_loss(self, output, native_batch, canonical_batch):
+    return self.model.get_loss(output, native_batch)
+
+def decode_predictions(self, output, native_batch, canonical_batch):
+    return self.model.get_predictions(output, native_batch, canonical_batch)
+```
+
+Legacy subclasses that override these methods remain functional until their migration task.
+
+- [ ] **Step 4: Run focused tests and verify GREEN**
+
+Run: `python -m pytest -q tests/test_base_trainer_model_contract.py tests/test_trainer_distributed_init.py tests/test_trainer_distributed_records.py`
+
+Expected: construction, train/predict calls, sample-ID pairing, broadcast behavior, and the real two-rank record gather/order behavior pass.
+
+- [ ] **Step 5: Write failing optimizer/scheduler normalization tests**
+
+Cover one optimizer, an ordered pair of optimizers, no scheduler, one scheduler, two schedulers, scheduler stepping only after a real accumulated optimizer step, and rejection of empty/non-optimizer returns. Assert observable parameter/LR changes rather than private lists alone. Lock training-limit precedence as `call max_steps > call epochs (which disables inherited MAX_STEPS) > explicit TRAINER.MAX_STEPS > model-provided MAX_STEPS`, with explicit `TRAINER.EPOCHS` used only when neither step limit exists.
+
+- [ ] **Step 6: Run optimizer tests and verify RED**
+
+Run: `python -m pytest -q tests/test_optimizer_scheduler_hooks.py`
+
+Expected: failures show missing `build_optimizer`/`build_scheduler` hooks.
+
+- [ ] **Step 7: Implement the new hook names with temporary compatibility**
+
+Normalize ordered optimizer/scheduler returns and implement the tested training-limit precedence. During migration only, call an overridden legacy `configure_optimizers`/`configure_schedulers` when the corresponding new hook is not overridden. Do not expose additional stable trainer hooks.
+
+- [ ] **Step 8: Run focused and full local tests**
+
+Run: `python -m pytest -q tests/test_optimizer_scheduler_hooks.py tests/test_base_trainer_model_contract.py tests`
+
+Expected: all tests pass.
+
+- [ ] **Step 9: Commit Task 2**
+
+```bash
+git add cwmdrivevla/engine/trainer.py cwmdrivevla/engine/processor.py cwmdrivevla/engine/__init__.py tests/test_base_trainer_model_contract.py tests/test_optimizer_scheduler_hooks.py tests/test_trainer_distributed_init.py tests/test_trainer_distributed_records.py
+git commit -m "refactor: centralize model lifecycle in BaseTrainer"
+```
+
+### Task 3: Convention build path and minimal custom-model acceptance
+
+**Files:**
+- Modify: `cwmdrivevla/models/__init__.py`
+- Create: `tests/fixtures/model_packages/toy/__init__.py`
+- Create: `tests/fixtures/model_packages/toy/toy.py`
+- Create: `tests/fixtures/configs/toy_train.yaml`
+- Create: `tests/fixtures/configs/toy_eval.yaml`
+- Create: `tests/fixtures/evaluation/toy_ground_truth.json`
+- Create: `tests/test_minimal_custom_model.py`
+- Create: `tests/test_public_runner_wiring.py`
+
+**Interfaces:**
+- Consumes: `resolve_model_components` and `BaseTrainer`.
+- Produces: convention `build_trainer(config, **kwargs)` that passes resolved model/processor classes into the resolved trainer class.
+- Preserves: legacy-first behavior only for names still in `LEGACY_TRAINER_SPECS`.
+
+- [ ] **Step 1: Write the fixture model and failing acceptance test**
+
+The fixture's only authored integration logic is `toy.py`:
+
+```python
+class ToyModel(BaseModel):
+    def __init__(self, config):
+        super().__init__(config)
+        self.scale = torch.nn.Parameter(torch.tensor(1.0))
+
+    def forward(self, batch):
+        values = batch["value"].float() * self.scale
+        if self.training:
+            return {"values": values}
+        return [{
+            "planning": {
+                "trajectory": [[float(value), 0.0]],
+                "interval_seconds": 0.5,
+                "coordinate_system": "ego_x_forward_y_left",
+                "representation": "absolute",
+            },
+            "action_prediction": {
+                "action": [[float(value), 0.0]],
+                "trajectory": [[float(value), 0.0]],
+                "camera_route": 0,
+                "scenario_route": 0,
+            },
+        } for value in values.detach().cpu()]
+
+    def get_loss(self, output, batch):
+        loss = torch.square(output["values"] - batch["target"].float()).mean()
+        return LossResult(loss, {"loss": loss.detach()})
+
+
+Model = ToyModel
+```
+
+The test temporarily extends the model package search path to the fixture and proves, with no registry/Processor/Trainer edit: discovery, one training step, framework checkpoint save/load, and deterministic canonical prediction records containing all required planning metadata. `toy_train.yaml` contains no `EVALUATION` section. The separate `toy_eval.yaml` selects the maintained Bench2Drive action protocol and uses `toy_ground_truth.json`, allowing the real offline evaluation CLI to consume the exported records.
+
+- [ ] **Step 2: Run the acceptance test and verify RED**
+
+Run: `python -m pytest -q tests/test_minimal_custom_model.py`
+
+Expected: `build_trainer` still knows only legacy trainers.
+
+- [ ] **Step 3: Switch public build_trainer to the dual-path resolver**
+
+For a legacy name, load its old trainer. Otherwise resolve the convention components, default missing Processor to identity and missing Trainer to BaseTrainer, and instantiate the trainer with `model_class` and `processor_class`.
+
+- [ ] **Step 4: Run the acceptance test and verify GREEN**
+
+Run: `python -m pytest -q tests/test_minimal_custom_model.py`
+
+Expected: train/checkpoint/predict/evaluator acceptance passes.
+
+- [ ] **Step 5: Write and run failing public tool wiring tests**
+
+Exercise `tools.train.main` and `tools.inference.main` at their owned boundaries with the real toy model YAML, controlled in-memory DataLoaders, and the real convention `build_trainer`. Assert train writes a framework checkpoint, inference writes `predictions.jsonl`, inference does not construct an optimizer, the model YAML has no metric protocol, and `tools.eval` runs independently with the separate evaluation YAML, predictions path, and output path.
+
+Run: `python -m pytest -q tests/test_public_runner_wiring.py`
+
+Expected: failures identify any constructor or config plumbing that still assumes a model-specific trainer.
+
+- [ ] **Step 6: Make only the minimal resolver correction**
+
+No public tool change is expected in this task. Fix failures in the resolver/bundle construction while keeping distributed initialization and DataLoader construction in the tools. Do not add metric configuration to inference or BaseTrainer; a genuine tool-contract defect is a plan defect to record before expanding the file list.
+
+- [ ] **Step 7: Run focused and full tests**
+
+Run: `python -m pytest -q tests/test_minimal_custom_model.py tests/test_public_runner_wiring.py tests`
+
+Expected: all tests pass.
+
+- [ ] **Step 8: Commit Task 3**
+
+```bash
+git add cwmdrivevla/models/__init__.py tests/fixtures/model_packages/toy tests/fixtures/configs/toy_train.yaml tests/fixtures/configs/toy_eval.yaml tests/fixtures/evaluation/toy_ground_truth.json tests/test_minimal_custom_model.py tests/test_public_runner_wiring.py
+git commit -m "feat: support trainer-free custom models"
+```
+
+### Task 4: Migrate AutoVLA to the model contract
+
+**Files:**
+- Modify: `cwmdrivevla/models/autovla/autovla.py`
+- Modify: `cwmdrivevla/models/autovla/processor.py`
+- Modify: `cwmdrivevla/models/autovla/trainer.py`
+- Modify: `cwmdrivevla/models/__init__.py`
+- Create: `tests/test_autovla_model_entry.py`
+- Create: `tests/test_autovla_optimizer_parity.py`
+- Create: `tests/test_autovla_grpo_runtime.py`
+- Create before migration: `tests/fixtures/checkpoints/autovla_legacy.pt`
+- Create before migration: `tests/fixtures/checkpoints/autovla_legacy.sha256`
+- Preserve: `tests/test_autovla_navsim_camera_parity.py`
+
+**Interfaces:**
+- Produces: `Model = AutoVLAModel` in `autovla.py`.
+- Produces: `Processor = AutoVLAProcessor` with `from_model(full_config, model)`.
+- Produces: `Trainer = AutoVLATrainer`, limited to `build_optimizer` and `build_scheduler`.
+- Removes: only the `autovla` entry from `LEGACY_TRAINER_SPECS` after parity tests pass.
+
+- [ ] **Step 1: Write failing AutoVLA characterization tests**
+
+Use injected lightweight native SFT/GRPO/inference modules through explicit wrapper constructor arguments to lock these current behaviors before moving them: official config normalization and scoped environment restoration; checkpoint prefix stripping and maximum key/shape match; GRPO batch-size-one rejection and successful `input_features[0]` plus `sample_id[0] -> token` payload; training delegation to the native `training_step`; inference delegation to `AutoVLA.predict`; canonical planning/language payloads; and unchanged native state-dict keys/values. In `tests/test_autovla_grpo_runtime.py`, characterize the native `training_step`'s required `all_gather` result shape/order and logged scalar metrics, then require a model-local adapter to provide those services without a Lightning Trainer in both single-rank and controlled two-rank cases. Before changing the old trainer, save and hash a small legacy framework checkpoint fixture, then require strict wrapper load, BaseTrainer save/resume, and identical missing/unexpected-key results.
+
+- [ ] **Step 2: Run characterization tests and verify RED for the new entry**
+
+Run: `python -m pytest -q tests/test_autovla_model_entry.py`
+
+Expected: `Model`/new entry APIs are absent while old trainer characterization helpers establish the baseline.
+
+- [ ] **Step 3: Add the thin AutoVLAModel entry without copying official algorithms**
+
+Move construction/checkpoint/forward/loss/prediction ownership out of the trainer by composing the existing `GRPOAutoVLA`, `SFTAutoVLA`, and `AutoVLA` classes in the same file. Do not reimplement reward, SFT token loss, prompt creation, or generation. Before delegating GRPO to the preserved native `training_step`, install a model-local runtime bridge whose `all_gather` uses the framework's active `torch.distributed` group (and returns a leading rank dimension for one rank too) and whose `log` captures scalar metrics for `LossResult`; fail clearly if configured distributed state and the process group disagree. Proxy the full framework state-dict method signatures to the selected native module. Override/synchronize model movement so, after BaseTrainer moves parameters, the inference core's `.device` used by `AutoVLA.predict()` matches the real parameter device; test this with the injected core.
+
+- [ ] **Step 4: Add Processor.from_model and shrink the trainer**
+
+`from_model` receives the wrapper's exposed native core, official config, and scoped official-environment helper, then constructs its own `AutoVLASFTBatchBuilder` and `AutoVLAActionEncoder`; keep codebook-relative-path resolution inside the official cwd and do not make the model retain Processor-only objects. `AutoVLAModel.get_trainer_defaults()` exposes the official precision, accumulation, and clipping defaults without overriding explicit experiment values. The remaining trainer normalizes the native module's existing `configure_optimizers()` result through `build_optimizer` and exposes its schedulers through `build_scheduler`; it contains no model build, checkpoint, forward, loss, or decode code.
+
+- [ ] **Step 5: Run AutoVLA entry and existing parity tests**
+
+Run: `python -m pytest -q tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_navsim_camera_parity.py`
+
+Expected: native and canonical outputs plus camera routing pass.
+
+- [ ] **Step 6: Write failing optimizer-parity tests, then implement minimal normalization**
+
+Cover a bare optimizer, bare `list[Optimizer]`, a Lightning optimizer mapping, and `([optimizers], [schedulers])`; reject scheduler dictionaries whose interval is not `step`; verify explicit `TRAINER` precedence, ordered scheduler association, SFT freeze parameter sets, the first hand-checked LambdaLR steps, and SFT/GRPO parameter updates.
+
+Run RED then GREEN: `python -m pytest -q tests/test_autovla_optimizer_parity.py`
+
+- [ ] **Step 7: Remove the AutoVLA legacy registry entry and run all local tests**
+
+Run: `python -m pytest -q tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_optimizer_parity.py tests`
+
+Expected: convention discovery selects the thin AutoVLA model/trainer and all tests pass.
+
+- [ ] **Step 8: Commit Task 4**
+
+```bash
+git add cwmdrivevla/models/autovla cwmdrivevla/models/__init__.py tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_optimizer_parity.py tests/fixtures/checkpoints/autovla_legacy.pt tests/fixtures/checkpoints/autovla_legacy.sha256
+git commit -m "refactor: move AutoVLA computation into its model"
+```
+
+### Task 5: Migrate OpenDriveVLA and preserve the measured nuScenes path
+
+**Files:**
+- Create: `cwmdrivevla/models/opendrivevla/opendrivevla.py`
+- Create: `cwmdrivevla/models/opendrivevla/official_runtime.py`
+- Modify: `cwmdrivevla/models/opendrivevla/processor.py`
+- Delete: `cwmdrivevla/models/opendrivevla/trainer.py`
+- Modify: `cwmdrivevla/datasets/nuscenes/readers/opendrivevla_online.py`
+- Modify: `cwmdrivevla/models/__init__.py`
+- Replace: `tests/test_opendrivevla_trainer_mode.py` with `tests/test_opendrivevla_model_mode.py`
+- Create: `tests/test_opendrivevla_model_entry.py`
+- Create before migration: `tests/fixtures/checkpoints/opendrivevla_legacy.pt`
+- Create before migration: `tests/fixtures/checkpoints/opendrivevla_legacy.sha256`
+- Preserve: `tests/test_opendrivevla_prompt_parity.py`
+- Preserve: `tests/test_opendrivevla_reader_modes.py`
+- Preserve: `tests/test_dataloader_max_samples.py`
+
+**Interfaces:**
+- Produces: `Model = OpenDriveVLAModel`.
+- Produces: `Processor = OpenDriveVLAProcessor` with `from_model`.
+- Uses: default `BaseTrainer`; no `trainer.py` remains.
+- Produces: stable official-package activation helpers in `official_runtime.py`, shared by the model and online reader.
+- Removes: only the `opendrivevla` legacy registry entry after characterization passes.
+
+- [ ] **Step 1: Write failing model-entry parity tests**
+
+With explicit `OpenDriveVLAModel(config, native_model=fake, tokenizer=fake_tokenizer, ...)` injection, assert exact native training kwargs; eval generation arguments (`do_sample=False`, `temperature=0`, `num_beams=1`, configured max tokens); local-rank device map; `overwrite_config.image_aspect_ratio == "pad"`; `ATTN_IMPLEMENTATION` passthrough; `model_base=None`; `multimodal=True`; vision-tower mode; native autocast dtype; package-root cwd; local-path-only Hugging Face offline mode; conversation-template clear/append order; current-device `input_ids`; `batch_decode(..., skip_special_tokens=True)`; decoded text; parsed trajectory; and exact state-dict keys/values. Before changing the old trainer, save/hash a small legacy framework checkpoint and require strict wrapper load, BaseTrainer save/resume, and identical missing/unexpected-key results. Record `0ffc0359b3691d1551952985d02cafdbb98c59c8` plus its existing OpenDriveVLA command as the immutable pre-refactor integration oracle; Task 9 runs that revision from a separate checkout, so deleting the file on this branch cannot erase the comparison path.
+
+- [ ] **Step 2: Run the new tests and verify RED**
+
+Run: `python -m pytest -q tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py`
+
+Expected: the same-name model entry and stable runtime module are absent.
+
+- [ ] **Step 3: Move compatibility/runtime helpers as one coherent unit**
+
+Move—not copy—the scoped working directory, local Hugging Face environment, Matplotlib/Lightning compatibility aliases, official package activation, and vision-tower mode helper into `official_runtime.py`. Only cwd and temporary Hugging Face environment values are restored. Successful `sys.modules["llava"]`/`sys.modules["projects"]` bindings and cuDNN/TF32 backend flags remain process-persistent and idempotent; conflicting preloaded packages still fail. Test those semantics because the online reader imports `projects.*` after activation returns. Change its reverse import from `.trainer` to `.official_runtime`.
+
+- [ ] **Step 4: Implement the thin OpenDriveVLAModel**
+
+Use `from_config(..., device, distributed)` only for the real official build and set the official builder's local-rank device map. Reuse `llava/model/builder.py`, native `forward/generate`, and the processor's existing trajectory parser. Expose `MOVE_MODEL_TO_DEVICE=false` through model trainer defaults so Hugging Face retains device-map ownership. Keep backend flags and inference settings byte-for-byte equivalent to the old trainer path. Proxy the full state-dict/load signatures to the native model.
+
+- [ ] **Step 5: Add Processor.from_model, delete the trainer, and switch discovery**
+
+Build the existing processor from wrapper-exposed tokenizer/train/eval formatters. Delete `trainer.py`, remove the one legacy mapping, and let convention discovery select BaseTrainer.
+
+- [ ] **Step 6: Run all dependency-light OpenDrive regression tests**
+
+Run: `python -m pytest -q tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_prompt_parity.py tests/test_opendrivevla_reader_modes.py tests/test_dataloader_max_samples.py tests/test_nuscenes_planning_parity.py`
+
+Expected: all pass; scene-contiguous sampling and online/cache reader behavior remain unchanged.
+
+- [ ] **Step 7: Run the full local test suite**
+
+Run: `python -m pytest -q tests`
+
+Expected: all tests pass.
+
+- [ ] **Step 8: Commit Task 5**
+
+```bash
+git add -A cwmdrivevla/models/opendrivevla cwmdrivevla/datasets/nuscenes/readers/opendrivevla_online.py cwmdrivevla/models/__init__.py tests/test_opendrivevla_model_entry.py tests/test_opendrivevla_model_mode.py tests/test_opendrivevla_trainer_mode.py tests/fixtures/checkpoints/opendrivevla_legacy.pt tests/fixtures/checkpoints/opendrivevla_legacy.sha256
+git commit -m "refactor: run OpenDriveVLA through BaseTrainer"
+```
+
+### Task 6: Migrate DriveMoE and retain only two-optimizer policy
+
+**Files:**
+- Create: `cwmdrivevla/models/drivemoe/drivemoe.py`
+- Modify: `cwmdrivevla/models/drivemoe/processor.py`
+- Rewrite: `cwmdrivevla/models/drivemoe/trainer.py`
+- Modify: `cwmdrivevla/models/__init__.py`
+- Modify: `tests/test_drivemoe_processor_parity.py`
+- Create: `tests/test_drivemoe_model_entry.py`
+- Create: `tests/test_drivemoe_optimizer_semantics.py`
+- Create before migration: `tests/fixtures/checkpoints/drivemoe_action_legacy.pt`
+- Create before migration: `tests/fixtures/checkpoints/drivemoe_action_legacy.sha256`
+- Create before migration: `tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.pt`
+- Create before migration: `tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.sha256`
+
+**Interfaces:**
+- Produces: `Model = DriveMoEModel`, reusing nested `model/DriveMoE`, `model/DrivePi0`, and `model/paligemma` packages.
+- Produces: `Processor = DriveMoEProcessor` with `from_model`.
+- Produces: `Trainer = DriveMoETrainer`, implementing only `build_optimizer` and `build_scheduler`.
+- Removes: only the `drivemoe` legacy registry entry after parity tests pass.
+
+- [ ] **Step 1: Write failing DriveMoE model characterization tests**
+
+Before changing the old trainer, generate and hash small committed legacy fixtures for action-only and action+VLM optimizer/checkpoint state using named parameters with distinguishable momentum values. Then lock the official config target rewrite, safe arithmetic resolver, scoped cwd restoration, checkpoint priority, strict `_orig_mod.` stripping, tie/freeze order, train `forward` versus eval `infer_action`, four-part `LossResult`, action de-normalization, float32 canonical trajectory, router class ID, and the exact legacy state-dict key set.
+
+- [ ] **Step 2: Run characterization tests and verify RED**
+
+Run: `python -m pytest -q tests/test_drivemoe_model_entry.py`
+
+Expected: no same-name `Model` export exists.
+
+- [ ] **Step 3: Implement DriveMoEModel by composing the preserved native package**
+
+Move construction/official-weight/forward/loss/prediction code from the old trainer into the same-name entry. Preserve this exact order: construct native model; prefer `MODEL.CHECKPOINT`; otherwise apply stage-2 `ckpt_path`; otherwise load PaliGemma pretrained weights; tie action/proprio weights; then freeze unused/non-LoRA weights. Only after that order may `Processor.from_model` run. Proxy the full native state-dict method signatures and expose official `n_updates` as `TRAINER.MAX_STEPS` plus official `max_grad_norm` as `TRAINER.MAX_GRAD_NORM` through `get_trainer_defaults`, below explicit config/CLI values.
+
+- [ ] **Step 4: Add Processor.from_model and update the existing processor parity test**
+
+Build the processor from wrapper-exposed native model and model processor. Change the old decode test to call `DriveMoEModel.get_predictions` and keep its independently asserted float32 values.
+
+- [ ] **Step 5: Write failing two-optimizer/two-scheduler tests**
+
+Prove action/VLM parameter groups are disjoint, `TRAIN_VLM=false` behavior, LoRA behavior, explicit Torch AdamW when `USE_8BIT_OPTIMIZER=false`, stable optimizer order, `scheduler.optimizer is expected_optimizer`, one step per real optimizer step, and checkpoint scheduler-state round trip. Do not invent an automatic bitsandbytes-missing fallback that the current integration does not have.
+
+- [ ] **Step 6: Rewrite the Trainer to only build optimizer/scheduler policy**
+
+Remove config/model/checkpoint/forward/loss/decode code. Export the thin class as `Trainer`; use `build_optimizer`/`build_scheduler` and return ordered sequences consumed by BaseTrainer.
+
+- [ ] **Step 7: Remove the legacy entry and run DriveMoE plus full tests**
+
+Run: `python -m pytest -q tests/test_drivemoe_model_entry.py tests/test_drivemoe_optimizer_semantics.py tests/test_drivemoe_processor_parity.py tests`
+
+Expected: convention discovery selects the new model and thin trainer; all tests pass.
+
+- [ ] **Step 8: Commit Task 6**
+
+```bash
+git add cwmdrivevla/models/drivemoe cwmdrivevla/models/__init__.py tests/test_drivemoe_model_entry.py tests/test_drivemoe_optimizer_semantics.py tests/test_drivemoe_processor_parity.py tests/fixtures/checkpoints/drivemoe_action_legacy.pt tests/fixtures/checkpoints/drivemoe_action_legacy.sha256 tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.pt tests/fixtures/checkpoints/drivemoe_action_vlm_legacy.sha256
+git commit -m "refactor: isolate DriveMoE optimizer policy"
+```
+
+### Task 7: Migrate UniDriveVLA and remove all legacy trainer dispatch
+
+**Files:**
+- Create: `cwmdrivevla/models/unidrivevla/unidrivevla.py`
+- Create: `cwmdrivevla/models/unidrivevla/official_runtime.py`
+- Modify: `cwmdrivevla/models/unidrivevla/processor.py`
+- Rewrite: `cwmdrivevla/models/unidrivevla/trainer.py`
+- Modify: `cwmdrivevla/models/__init__.py`
+- Modify: `cwmdrivevla/engine/trainer.py`
+- Modify: `tools/train.py`
+- Modify: `tools/inference.py`
+- Create: `tests/test_unidrivevla_model_entry.py`
+- Create: `tests/test_unidrivevla_optimizer_semantics.py`
+- Create: `tests/test_framework_checkpoint_compatibility.py`
+- Create before migration: `tests/fixtures/checkpoints/unidrivevla_legacy.pt`
+- Create before migration: `tests/fixtures/checkpoints/unidrivevla_legacy.sha256`
+
+**Interfaces:**
+- Produces: `Model = UniDriveVLAModel`.
+- Produces: `Processor = UniDriveVLAProcessor` with `from_model`.
+- Produces: `Trainer = UniDriveVLATrainer`, implementing only `build_optimizer` and `build_scheduler`.
+- Removes: the final `LEGACY_TRAINER_SPECS`, `configure_*`, `forward_native`, `compute_loss`, and `decode_predictions` compatibility paths.
+
+- [ ] **Step 1: Write failing UniDriveVLA construction and output tests**
+
+Before changing the old trainer, generate and hash a small committed legacy Uni checkpoint fixture with named parameters and distinguishable optimizer state. Then use controlled fake official modules to prove flavor activation and conflict rejection; cwd/environment restoration; persistent, idempotent successful `projects`/Qwen overlay state; cleanup of incomplete overlay state after failure; checkpoint-versus-`init_weights` selection; training/eval `return_loss`; scalar loss aggregation; nuScenes configured tasks; Bench2Drive planning-only output; canonical/meta batch-length validation; and exact native state-dict keys.
+
+- [ ] **Step 2: Run the new entry tests and verify RED**
+
+Run: `python -m pytest -q tests/test_unidrivevla_model_entry.py`
+
+Expected: the same-name entry does not exist.
+
+- [ ] **Step 3: Move official runtime activation into a focused helper**
+
+Move the flavor-scoped environment, project-root resolution, Qwen overlay, and compatibility installation out of the trainer into `official_runtime.py`, retaining scoped restoration and single-flavor conflict errors.
+
+- [ ] **Step 4: Implement UniDriveVLAModel and Processor.from_model**
+
+Use runtime-aware `from_config` to validate configured versus actual GPU count and set effective `NUM_GPUS` before `Config.fromfile` computes `runner.max_iters`; a non-distributed run records configured GPUs but uses one effective GPU without a mismatch error. Load the official config/detector/checkpoint/native transform, route `forward` via `self.training`, aggregate losses through `get_loss`, reuse `UniDriveVLAOutputAdapter` for canonical task predictions, and expose official runtime-derived `runner.max_iters`/grad clipping through `get_trainer_defaults`. Proxy the full native state-dict method signatures. Expose read-only configured/runtime GPU attributes on the model and update both public tools to read them from `trainer.model` for manifest diagnostics.
+
+- [ ] **Step 5: Write failing official optimizer/scheduler tests**
+
+Assert that `build_optimizer(model.native_model, deepcopy(official.optimizer))` is mandatory and receives the maintained MMCV optimizer config, including longest custom-key matching and `bypass_duplicate`; absence of MMCV fails explicitly while tests may inject a fake builder. Verify VLM LR multiplier, weight decay, warmup/cosine boundaries, ordered scheduler-to-optimizer identity, grad-clip default, model-provided `runner.max_iters`, explicit `TRAINER.MAX_STEPS` precedence, `--epochs` disabling inherited max steps, and `--max-steps` final precedence. Unsupported scheduler `policy`, `warmup`, or `by_epoch=True` values fail instead of being approximated.
+
+- [ ] **Step 6: Rewrite the Uni trainer as optimizer policy only**
+
+Use the official MMCV optimizer builder on `model.native_model`; do not retain a handwritten fallback or pass the wrapper with prefixed names. Keep the thin Trainer limited to optimizer/scheduler construction; BaseTrainer consumes model-provided runner/grad-clip defaults without overriding explicit framework config or CLI values.
+
+- [ ] **Step 7: Write framework checkpoint compatibility tests before cleanup**
+
+Load the committed pre-refactor DriveMoE and Uni fixtures rather than regenerating them with new code. Save and load representative one- and two-optimizer trainers; assert the exact model key set, optimizer/scheduler counts and order, scaler/global-step restoration, and the parameter-name-to-distinguishable-optimizer-state mapping.
+
+- [ ] **Step 8: Remove the final legacy and computation compatibility paths**
+
+Delete the final legacy table/export. Make BaseTrainer call `self.model(...)`, `self.model.get_loss(...)`, and `self.model.get_predictions(...)` directly. Remove `configure_*`, `forward_native`, `compute_loss`, and `decode_predictions` from the common class. Keep only `Trainer = BaseTrainer` as the documented short-term class-name alias if existing external imports still require it.
+
+- [ ] **Step 9: Run UniDrive, checkpoint, and full local tests**
+
+Run: `python -m pytest -q tests/test_unidrivevla_model_entry.py tests/test_unidrivevla_optimizer_semantics.py tests/test_framework_checkpoint_compatibility.py tests`
+
+Expected: all four maintained models resolve conventionally and all tests pass.
+
+- [ ] **Step 10: Commit Task 7**
+
+```bash
+git add cwmdrivevla/models/unidrivevla cwmdrivevla/models/__init__.py cwmdrivevla/engine/trainer.py tools/train.py tools/inference.py tests/test_unidrivevla_model_entry.py tests/test_unidrivevla_optimizer_semantics.py tests/test_framework_checkpoint_compatibility.py tests/fixtures/checkpoints/unidrivevla_legacy.pt tests/fixtures/checkpoints/unidrivevla_legacy.sha256
+git commit -m "refactor: complete convention model migration"
+```
+
+### Task 8: User-facing docs, architecture audit, and dependency-light release gate
+
+**Files:**
+- Modify: `README.md`
+- Modify: `docs/0.get_started.md`
+- Modify: `docs/1.model_zoo.md`
+- Modify: `docs/3.detailed_config.md`
+- Modify: `docs/4.how_to_create_your_model.md`
+- Modify: `docs/5.evaluation.md`
+- Modify: `docs/6.architecture.md`
+- Modify: `docs/7.advanced_usages.md`
+- Modify: `docs/superpowers/specs/2026-08-29-unified-model-adapter-architecture-design.md` only if implementation exposed a factual mismatch
+- Modify: `docs/superpowers/plans/2026-08-30-openstereo-base-trainer-refactor.md` only if implementation exposed a factual mismatch
+- Create: `tests/test_model_trainer_surface.py`
+- Verify: `tests/test_public_runner_wiring.py`
+
+**Interfaces:**
+- Documents: normal model = same-name Model + complete YAML; optional Processor; rare thin Trainer.
+- Documents: separate model experiment and evaluation protocol commands/configs.
+- Documents: official checkpoint versus framework resume checkpoint.
+
+- [ ] **Step 1: Write the final documentation examples from the tested Toy API**
+
+Use the exact tested imports and signatures. Show a normal model with `forward/get_loss`, an inference-only model returning task predictions, a `Processor.from_model` example, and a Trainer containing only `build_optimizer/build_scheduler`. Do not show a central registry edit.
+
+- [ ] **Step 2: Replace stale “method trainer owns model semantics” text**
+
+Update architecture diagrams and integration instructions so Readers/Tasks/Processors/Models/PredictionRecords/ProtocolEvaluators match the implemented boundary. Keep model YAML and evaluation YAML separate.
+
+- [ ] **Step 3: Audit imports and source containment**
+
+Run:
+
+```bash
+python -c "import sys; import cwmdrivevla.models; print(sorted(name for name in sys.modules if name.startswith('cwmdrivevla.models.')))"
+rg -n "TRAINER_SPECS|ModelAdapter|forward_native|compute_loss|decode_predictions|def configure_optimizers|def configure_schedulers" cwmdrivevla/engine cwmdrivevla/models/__init__.py cwmdrivevla/models/*/trainer.py tools README.md docs/0.get_started.md docs/3.detailed_config.md docs/4.how_to_create_your_model.md docs/5.evaluation.md docs/6.architecture.md docs/7.advanced_usages.md
+rg -n "(^|\.)third_party" cwmdrivevla tools
+python -m pytest -q tests/test_model_trainer_surface.py
+```
+
+Expected: importing `cwmdrivevla.models` imports no heavy model stack; obsolete framework hook definitions/design language are absent except historical experiment text; the AST-based trainer-surface test proves every maintained model Trainer defines only `build_optimizer`/`build_scheduler` plus harmless class metadata, while AutoVLA may call its native module's existing `configure_optimizers()`; maintained runtime code has no repository-level third-party import.
+
+- [ ] **Step 4: Run the full dependency-light release gate**
+
+Run: `python -m pytest -q tests`
+
+Expected: all tests pass, with skips only for unavailable optional official stacks/assets.
+
+- [ ] **Step 5: Run syntax/package checks**
+
+Run:
+
+```bash
+python -m compileall -q cwmdrivevla tools
+python -m pip install -e . --no-deps
+python -c "from cwmdrivevla.models import available_models; print(available_models())"
+git diff --check
+```
+
+Expected: all commands succeed and list the four maintained models plus only explicitly registered test models inside their test process.
+
+- [ ] **Step 6: Commit Task 8**
+
+```bash
+git add README.md docs/0.get_started.md docs/1.model_zoo.md docs/3.detailed_config.md docs/4.how_to_create_your_model.md docs/5.evaluation.md docs/6.architecture.md docs/7.advanced_usages.md tests/test_model_trainer_surface.py docs/superpowers/specs/2026-08-29-unified-model-adapter-architecture-design.md docs/superpowers/plans/2026-08-30-openstereo-base-trainer-refactor.md
+git commit -m "docs: explain model-only integration workflow"
+```
+
+### Task 9: Server smoke/parity verification and experiment record
+
+**Files:**
+- Create: `docs/experiments/2026-08-30-openstereo-base-trainer-refactor.md`
+- Do not commit: model weights, datasets, generated predictions, caches, or environment directories.
+
+**Interfaces:**
+- Consumes: verified local commits from Tasks 1–8.
+- Produces: commands, environment/asset inventory, commit IDs, sample counts, hashes/comparisons, metrics when actually computed, and explicit skipped-gate evidence.
+
+- [ ] **Step 1: Synchronize the committed worktree state to the qian.zhou server checkout**
+
+Target code root:
+
+```text
+/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLA
+```
+
+Transfer only tracked source changes from the reviewed commits. Preserve server-local config overrides, outputs, datasets, checkpoints, environments, and `third_party` parity references. Verify local and server `git rev-parse HEAD`/source-tree diff before running.
+
+- [ ] **Step 2: Run the dependency-light suite in the server environment**
+
+Use the qian.zhou environment selected for the integrated framework and run `python -m pytest -q tests`. Record Python/PyTorch/CUDA versions, GPU visibility, commit, and exact pass/skip/fail counts.
+
+- [ ] **Step 3: Repeat the mandatory OpenDriveVLA two-GPU 100-sample parity gate**
+
+Run new framework inference with `torchrun --nproc_per_node=2`, the maintained nuScenes inference config, local override, and `DATALOADER.MAX_SAMPLES: 100`/scene-contiguous sampling. In separate temporary checkouts, run both the immutable pre-refactor integration revision `0ffc0359b3691d1551952985d02cafdbb98c59c8` and the maintained official reference with the same official checkpoint, samples, runtime flags, and ordering. Compare the new framework against both oracles for generated answers byte-for-byte and parsed trajectories value-for-value, recording counts and artifact hashes. A result other than 100/100 for every required comparison blocks release claims and triggers a failing characterization test before a fix.
+
+- [ ] **Step 4: Run conditional official-route startup smokes where assets exist**
+
+For AutoVLA+NAVSIM, AutoVLA+nuScenes, DriveMoE+Bench2Drive, UniDriveVLA+nuScenes, and UniDriveVLA+Bench2Drive, inspect the named config, checkpoint, dataset, and runtime asset first. When complete, run two-GPU inference on a small fixed sample subset and compare the framework's native/canonical outputs with the maintained official reference. Also run one real AutoVLA GRPO batch when its reward/reference/data assets exist; if the shared loop cannot execute it, the gate fails and the fix remains inside the tested AutoVLA model-local runtime bridge rather than adding a general or private Trainer hook. When incomplete, record the exact missing absolute path/package/reference and the ready-to-run command; label it `not run`, not `pass`. Dependency-light fakes never establish GRPO parity.
+
+- [ ] **Step 5: Write the experiment record with evidence and caveats**
+
+The record begins with an outcome table containing `pass`, `fail`, or `not run`; distinguishes dependency-light, mandatory server, and conditional gates; links output paths without committing large artifacts; and explicitly states that sampled output parity is not full-validation metric parity.
+
+- [ ] **Step 6: Re-run local documentation and full tests after recording**
+
+Run: `python -m pytest -q tests && git diff --check`
+
+Expected: all tests pass and the record introduces no formatting errors.
+
+- [ ] **Step 7: Commit Task 9**
+
+```bash
+git add docs/experiments/2026-08-30-openstereo-base-trainer-refactor.md
+git commit -m "test: record unified trainer parity checks"
+```
+
+After Task 9, run the required whole-branch review, verification-before-completion checks, and finishing-a-development-branch workflow. Pushing to a shared GitHub branch or overwriting a shared server checkout is performed only under the user's existing explicit authorization and only after the reviewed commit range is identified.
