@@ -65,6 +65,13 @@ class NAVSIMAutoVLAJsonReader:
         }
         if "images" in required:
             images = _json_images(raw, self.sensor_root)
+            dataset_name = str(raw.get("dataset_name", "")).lower()
+            left_camera = "cam_l1" if dataset_name == "nuplan" else "cam_l0"
+            right_camera = "cam_r1" if dataset_name == "nuplan" else "cam_r0"
+            if left_camera in images:
+                images["front_left_camera"] = images[left_camera]
+            if right_camera in images:
+                images["front_right_camera"] = images[right_camera]
             result.update(images=images, camera_names=[name for name in NAVSIM_CAMERA_ORDER if name in images])
         history = first(raw, "history_trajectory", "his_trajectory")
         if "ego_history" in required:
