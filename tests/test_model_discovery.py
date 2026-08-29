@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import subprocess
 import sys
 from pathlib import Path
 
@@ -64,18 +65,64 @@ def _configure_convention_package(tmp_path, monkeypatch, *, name: str = "toy") -
     return package
 
 
+@pytest.mark.parametrize("target", ["cwmdrivevla.models", "cwmdrivevla.models.base"])
+def test_model_imports_do_not_eagerly_import_engine(target):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"import sys; import {target}; assert 'cwmdrivevla.engine' not in sys.modules",
+        ],
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_convention_discovery_is_lazy_and_uses_default_optional_classes(tmp_path, monkeypatch):
     package = _configure_convention_package(tmp_path, monkeypatch)
     entry_module = f"{package}.toy.toy"
+    other_entry_module = f"{package}.other.other"
+    _write_package_file(tmp_path, f"{package}/other/__init__.py", "")
+    _write_package_file(
+        tmp_path,
+        f"{package}/other/other.py",
+        "raise AssertionError('unselected model entry was imported')\n",
+    )
+    importlib.invalidate_caches()
 
     assert entry_module not in sys.modules
+    assert other_entry_module not in sys.modules
 
     components = resolve_model_components("Toy")
 
     assert isinstance(components, ModelComponents)
     assert entry_module in sys.modules
+    assert other_entry_module not in sys.modules
     assert components.processor_class is BaseProcessor
     assert components.trainer_class is Trainer
+
+
+def test_available_models_skips_unsafe_convention_package_names(tmp_path, monkeypatch):
+    package = _configure_convention_package(tmp_path, monkeypatch, name="good")
+    _write_package_file(tmp_path, f"{package}/bad-name/__init__.py", "")
+    importlib.invalidate_caches()
+
+    from cwmdrivevla.models.discovery import available_models
+
+    assert available_models() == ("good",)
+
+
+def test_external_registration_rejects_an_existing_convention_package(tmp_path, monkeypatch):
+    package = _configure_convention_package(tmp_path, monkeypatch)
+    import cwmdrivevla.models.discovery as discovery
+
+    monkeypatch.setattr(discovery, "REGISTERED_MODEL_SPECS", {})
+    with pytest.raises(ModelConfigError, match="already exists"):
+        register_model("toy", model=f"{package}:Model")
 
 
 def test_existing_optional_module_import_failure_is_preserved_as_cause(tmp_path, monkeypatch):

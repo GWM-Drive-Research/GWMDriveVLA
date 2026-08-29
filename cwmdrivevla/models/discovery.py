@@ -5,12 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from cwmdrivevla.engine import BaseProcessor, Trainer
 from cwmdrivevla.utils.config import ModelConfigError, canonical_model_name
 
-from .base import BaseModel
+if TYPE_CHECKING:
+    from cwmdrivevla.engine.processor import BaseProcessor
+    from cwmdrivevla.engine.trainer import Trainer
+
+    from .base import BaseModel
 
 
 CONVENTION_PACKAGE = "cwmdrivevla.models"
@@ -21,9 +24,9 @@ REGISTERED_MODEL_SPECS: dict[str, tuple[str, str | None, str | None]] = {}
 class ModelComponents:
     """Resolved classes needed to construct a model integration."""
 
-    model_class: type[BaseModel]
-    processor_class: type[BaseProcessor]
-    trainer_class: type[Trainer]
+    model_class: type["BaseModel"]
+    processor_class: type["BaseProcessor"]
+    trainer_class: type["Trainer"]
 
 
 def _load_symbol(spec: str) -> Any:
@@ -47,6 +50,8 @@ def register_model(
     canonical = canonical_model_name(name)
     if canonical in REGISTERED_MODEL_SPECS:
         raise ModelConfigError(f"Model {canonical!r} is already registered")
+    if find_spec(f"{CONVENTION_PACKAGE}.{canonical}") is not None:
+        raise ModelConfigError(f"Model {canonical!r} already exists as a convention package")
     for label, spec in (("model", model), ("processor", processor), ("trainer", trainer)):
         if spec is not None and not isinstance(spec, str):
             raise ModelConfigError(f"Registered {label} spec must be a string")
@@ -72,12 +77,26 @@ def _load_optional_symbol(
         ) from exc
 
 
+def _default_component_classes() -> tuple[type[Any], type[Any]]:
+    """Load engine defaults only after model discovery has been requested."""
+
+    from cwmdrivevla.engine.processor import BaseProcessor
+    from cwmdrivevla.engine.trainer import Trainer
+
+    return BaseProcessor, Trainer
+
+
 def _validate_components(
     name: str,
     model_class: Any,
     processor_class: Any,
     trainer_class: Any,
 ) -> ModelComponents:
+    from cwmdrivevla.engine.processor import BaseProcessor
+    from cwmdrivevla.engine.trainer import Trainer
+
+    from .base import BaseModel
+
     if not isinstance(model_class, type) or not issubclass(model_class, BaseModel):
         raise ModelConfigError(
             f"Model {name!r} must export a BaseModel subclass named Model"
@@ -93,10 +112,11 @@ def _validate_components(
 
 def _resolve_registered_components(name: str) -> ModelComponents:
     model_spec, processor_spec, trainer_spec = REGISTERED_MODEL_SPECS[name]
+    default_processor, default_trainer = _default_component_classes()
     try:
         model_class = _load_symbol(model_spec)
-        processor_class = _load_symbol(processor_spec) if processor_spec else BaseProcessor
-        trainer_class = _load_symbol(trainer_spec) if trainer_spec else Trainer
+        processor_class = _load_symbol(processor_spec) if processor_spec else default_processor
+        trainer_class = _load_symbol(trainer_spec) if trainer_spec else default_trainer
     except Exception as exc:
         raise ModelConfigError(f"Cannot resolve registered model {name!r}") from exc
     return _validate_components(name, model_class, processor_class, trainer_class)
@@ -111,8 +131,11 @@ def _resolve_convention_components(name: str) -> ModelComponents:
         raise ModelConfigError(
             f"Cannot resolve model {name!r}; expected {entry_module}.Model"
         ) from exc
-    processor_class = _load_optional_symbol(f"{package}.processor", "Processor", BaseProcessor)
-    trainer_class = _load_optional_symbol(f"{package}.trainer", "Trainer", Trainer)
+    default_processor, default_trainer = _default_component_classes()
+    processor_class = _load_optional_symbol(
+        f"{package}.processor", "Processor", default_processor
+    )
+    trainer_class = _load_optional_symbol(f"{package}.trainer", "Trainer", default_trainer)
     return _validate_components(name, model_class, processor_class, trainer_class)
 
 
@@ -133,12 +156,17 @@ def available_models() -> tuple[str, ...]:
         package_paths = getattr(package, "__path__", ())
     except Exception:
         package_paths = ()
-    discovered = {
-        child.name
-        for path in package_paths
-        for child in __import__("pkgutil").iter_modules([path])
-        if child.ispkg and canonical_model_name(child.name) == child.name
-    }
+    discovered = set()
+    for path in package_paths:
+        for child in __import__("pkgutil").iter_modules([path]):
+            if not child.ispkg:
+                continue
+            try:
+                canonical = canonical_model_name(child.name)
+            except ModelConfigError:
+                continue
+            if canonical == child.name:
+                discovered.add(canonical)
     return tuple(sorted(discovered | set(REGISTERED_MODEL_SPECS)))
 
 

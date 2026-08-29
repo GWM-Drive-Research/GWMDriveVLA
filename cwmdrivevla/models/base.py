@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
-from cwmdrivevla.engine import LossResult, TaskPrediction
 from cwmdrivevla.utils.config import model_config, normalized_config
+
+if TYPE_CHECKING:
+    from cwmdrivevla.engine.contracts import LossResult, TaskPrediction
 
 
 class BaseModel(torch.nn.Module):
@@ -31,7 +33,7 @@ class BaseModel(torch.nn.Module):
 
         return cls(config)
 
-    def get_loss(self, output: Any, batch: Any) -> LossResult:
+    def get_loss(self, output: Any, batch: Any) -> "LossResult":
         """Return a training loss, or explain that this model is inference-only."""
 
         raise NotImplementedError(
@@ -43,7 +45,7 @@ class BaseModel(torch.nn.Module):
         output: Any,
         batch: Any,
         canonical_batch: Any = None,
-    ) -> list[TaskPrediction]:
+    ) -> list["TaskPrediction"]:
         """Return canonical prediction payloads from conventional forward outputs."""
 
         if isinstance(output, list):
