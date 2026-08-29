@@ -343,6 +343,8 @@ git commit -m "feat: support trainer-free custom models"
 - Create: `tests/test_autovla_model_entry.py`
 - Create: `tests/test_autovla_optimizer_parity.py`
 - Create: `tests/test_autovla_grpo_runtime.py`
+- Modify: `tests/test_base_trainer_model_contract.py`
+- Modify: `tests/test_optimizer_scheduler_hooks.py`
 - Create before migration: `tests/fixtures/checkpoints/autovla_legacy.pt`
 - Create before migration: `tests/fixtures/checkpoints/autovla_legacy.sha256`
 - Preserve: `tests/test_autovla_navsim_camera_parity.py`
@@ -355,7 +357,7 @@ git commit -m "feat: support trainer-free custom models"
 
 - [ ] **Step 1: Write failing AutoVLA characterization tests**
 
-Use injected lightweight native SFT/GRPO/inference modules through explicit wrapper constructor arguments to lock these current behaviors before moving them: official config normalization and scoped environment restoration; checkpoint prefix stripping and maximum key/shape match; GRPO batch-size-one rejection and successful `input_features[0]` plus `sample_id[0] -> token` payload; training delegation to the native `training_step`; inference delegation to `AutoVLA.predict`; canonical planning/language payloads; and unchanged native state-dict keys/values. In `tests/test_autovla_grpo_runtime.py`, characterize the native `training_step`'s required `all_gather` result shape/order and logged scalar metrics, then require a model-local adapter to provide those services without a Lightning Trainer in both single-rank and controlled two-rank cases. Before changing the old trainer, save and hash a small legacy framework checkpoint fixture, then require strict wrapper load, BaseTrainer save/resume, and identical missing/unexpected-key results.
+Use injected lightweight native SFT/GRPO/inference modules through explicit wrapper constructor arguments to lock these current behaviors before moving them: official config normalization and scoped environment restoration; checkpoint prefix candidate selection plus maximum key/shape matching with zero-match failure and exact matched/missing/unexpected diagnostics; GRPO batch-size-one rejection and successful `input_features[0]` plus `sample_id[0] -> token` payload; training delegation to the native `training_step`; inference delegation to `AutoVLA.predict`; canonical planning/language payloads; and unchanged native state-dict keys/values. Make dependency-light collection explicit by installing controlled import-time fakes before resolving the entry, or by making heavy imports lazy with actionable errors; constructor injection alone is insufficient. In `tests/test_autovla_grpo_runtime.py`, characterize the native SFT and GRPO `training_step` calls: the model-local bridge must provide Lightning services without a Lightning Trainer; matching Lightning 2.2.1, `all_gather` preserves dtype/device and input shape for one rank, while multi-rank execution returns rank-ordered `torch.stack` output with a leading rank dimension and requires an initialized process group whose rank/world size exactly matches `DistributedContext`; `log(sync_dist=True)` mean-reduces scalars before capture and `sync_dist=False` stays local. Exercise two ranks with distinguishable values and identical rank order on both ranks. Test the one-rank gather service separately, but reject full one-rank GRPO training clearly because the preserved native unbiased reward `std()` is non-finite for one reward; do not change the native normalization. State explicitly that BaseTrainer does not invoke Lightning's separate `on_after_backward()` grad-norm callback and do not claim parity for that metric. Before changing the old trainer, save and hash a small legacy framework checkpoint fixture. Lock the exact native key set (including GRPO reference-model/buffer keys), no wrapper prefix, full `state_dict(destination, prefix, keep_vars)` and installed-PyTorch-compatible `load_state_dict(strict, assign)` signatures, strict wrapper load, and BaseTrainer save/resume. Seed distinguishable optimizer moments by native parameter name and prove optimizer/scheduler/scaler/global-step restoration without parameter reassociation; do not invoke Lightning `on_save_checkpoint()` or change the framework schema.
 
 - [ ] **Step 2: Run characterization tests and verify RED for the new entry**
 
@@ -365,11 +367,11 @@ Expected: `Model`/new entry APIs are absent while old trainer characterization h
 
 - [ ] **Step 3: Add the thin AutoVLAModel entry without copying official algorithms**
 
-Move construction/checkpoint/forward/loss/prediction ownership out of the trainer by composing the existing `GRPOAutoVLA`, `SFTAutoVLA`, and `AutoVLA` classes in the same file. Do not reimplement reward, SFT token loss, prompt creation, or generation. Before delegating GRPO to the preserved native `training_step`, install a model-local runtime bridge whose `all_gather` uses the framework's active `torch.distributed` group (and returns a leading rank dimension for one rank too) and whose `log` captures scalar metrics for `LossResult`; fail clearly if configured distributed state and the process group disagree. Proxy the full framework state-dict method signatures to the selected native module. Override/synchronize model movement so, after BaseTrainer moves parameters, the inference core's `.device` used by `AutoVLA.predict()` matches the real parameter device; test this with the injected core.
+Move construction/checkpoint/forward/loss/prediction ownership out of the trainer by composing the existing `GRPOAutoVLA`, `SFTAutoVLA`, and `AutoVLA` classes in the same file. Do not reimplement reward, SFT token loss, prompt creation, or generation. Before delegating either preserved native `training_step`, install the model-local Lightning-service bridge: `all_gather` uses the active framework process group with the exact shape/order rules above, and `log` performs the requested distributed scalar reduction before exposing detached `LossResult.metrics`; fail clearly when configured distributed state and the process group disagree. Reject full one-rank GRPO training before entering its non-finite native normalization, while leaving the single-rank gather service testable. Proxy the full framework state-dict method signatures to the selected native module. Override/synchronize model movement so, after BaseTrainer moves parameters, the inference core's `.device` used by `AutoVLA.predict()` matches the real parameter device; test this with the injected core.
 
 - [ ] **Step 4: Add Processor.from_model and shrink the trainer**
 
-`from_model` receives the wrapper's exposed native core, official config, and scoped official-environment helper, then constructs its own `AutoVLASFTBatchBuilder` and `AutoVLAActionEncoder`; keep codebook-relative-path resolution inside the official cwd and do not make the model retain Processor-only objects. `AutoVLAModel.get_trainer_defaults()` exposes the official precision, accumulation, and clipping defaults without overriding explicit experiment values. The remaining trainer normalizes the native module's existing `configure_optimizers()` result through `build_optimizer` and exposes its schedulers through `build_scheduler`; it contains no model build, checkpoint, forward, loss, or decode code.
+`from_model` receives the wrapper's exposed native core, official config, and scoped official-environment helper, then constructs its own `AutoVLASFTBatchBuilder` and `AutoVLAActionEncoder`; keep codebook-relative-path resolution inside the official cwd and do not make the model retain Processor-only objects. `AutoVLAModel.get_trainer_defaults()` exposes the official precision, accumulation, and clipping defaults without overriding explicit experiment values. The remaining trainer calls the selected native SFT/GRPO module's `configure_optimizers()` exactly once, normalizes that result through `build_optimizer`, and exposes its schedulers through `build_scheduler`; it must not silently use BaseTrainer's generic optimizer if the native method is absent and contains no model build, checkpoint, forward, loss, or decode code.
 
 - [ ] **Step 5: Run AutoVLA entry and existing parity tests**
 
@@ -379,20 +381,22 @@ Expected: native and canonical outputs plus camera routing pass.
 
 - [ ] **Step 6: Write failing optimizer-parity tests, then implement minimal normalization**
 
-Cover a bare optimizer, bare `list[Optimizer]`, a Lightning optimizer mapping, and `([optimizers], [schedulers])`; reject scheduler dictionaries whose interval is not `step`; verify explicit `TRAINER` precedence, ordered scheduler association, SFT freeze parameter sets, the first hand-checked LambdaLR steps, and SFT/GRPO parameter updates.
+Cover a bare optimizer, a non-empty ordered `list[Optimizer]`, a Lightning optimizer mapping, and `([optimizers], [schedulers])`. Accept scheduler dictionaries only for `interval: step`, `frequency: 1`, a valid scheduler, and the matching optimizer identity; reject epoch intervals, non-unit frequency, metric-dependent plateau schedulers, invalid scheduler values, empty optimizer lists, and scheduler/optimizer mismatches. Verify stable optimizer/scheduler order, exactly one scheduler step per real optimizer step (not per accumulation micro-step), explicit `TRAINER` precedence over model defaults, both SFT and GRPO freeze sets/native parameter identity, hand-checked initial LambdaLR values, and actual SFT/GRPO parameter updates. Require exactly one native `configure_optimizers()` call and no generic fallback.
 
 Run RED then GREEN: `python -m pytest -q tests/test_autovla_optimizer_parity.py`
 
-- [ ] **Step 7: Remove the AutoVLA legacy registry entry and run all local tests**
+- [ ] **Step 7: Isolate the legacy-compatibility tests, remove the AutoVLA legacy registry entry, and run all local tests**
 
-Run: `python -m pytest -q tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_optimizer_parity.py tests`
+First change the two generic live-legacy tests to install/remove their own synthetic legacy name and trainer identity instead of assuming any maintained model remains in `LEGACY_TRAINER_SPECS`. Then remove only `autovla` from the live mapping. Assert convention resolution and both public `trainer_class()`/`build_trainer()` select AutoVLA's `Model`, `Processor`, and thin `Trainer`; assert `autovla` is absent from both the live mapping and compatibility alias, all other maintained legacy entries are unchanged, and the thin trainer defines only `build_optimizer` and `build_scheduler` (no build/checkpoint/forward/loss/decode methods).
+
+Run: `python -m pytest -q tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_optimizer_parity.py tests/test_base_trainer_model_contract.py tests/test_optimizer_scheduler_hooks.py tests`
 
 Expected: convention discovery selects the thin AutoVLA model/trainer and all tests pass.
 
 - [ ] **Step 8: Commit Task 4**
 
 ```bash
-git add cwmdrivevla/models/autovla cwmdrivevla/models/__init__.py tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_optimizer_parity.py tests/fixtures/checkpoints/autovla_legacy.pt tests/fixtures/checkpoints/autovla_legacy.sha256
+git add cwmdrivevla/models/autovla cwmdrivevla/models/__init__.py tests/test_autovla_model_entry.py tests/test_autovla_grpo_runtime.py tests/test_autovla_optimizer_parity.py tests/test_base_trainer_model_contract.py tests/test_optimizer_scheduler_hooks.py tests/fixtures/checkpoints/autovla_legacy.pt tests/fixtures/checkpoints/autovla_legacy.sha256
 git commit -m "refactor: move AutoVLA computation into its model"
 ```
 

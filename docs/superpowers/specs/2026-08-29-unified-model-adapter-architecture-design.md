@@ -478,12 +478,26 @@ the loaded parameter set.
   official config modules.
 - Compose existing SFT, GRPO, and inference behavior rather than reproducing it
   inside the framework entry.
-- BaseTrainer handles ordinary inference and SFT where the default contract is
-  sufficient.
-- A small trainer remains only for official optimizer/scheduler normalization.
-- The model entry provides the tested model-local bridge for the native GRPO
-  module's Lightning-only distributed reward gather and logging calls; GRPO
-  computation still delegates to the existing native `training_step`.
+- BaseTrainer handles ordinary inference and the common SFT/GRPO lifecycle; the
+  model entry still delegates computation to the selected native
+  `training_step`.
+- A small trainer remains only for strict normalization of the native
+  `configure_optimizers()` result. Training must fail clearly when that native
+  recipe is unavailable rather than silently falling back to BaseTrainer's
+  generic optimizer.
+- The model entry provides the tested model-local bridge for Lightning-only
+  services used by the delegated SFT/GRPO methods. Matching Lightning 2.2.1,
+  `all_gather` preserves dtype/device and input shape at world size one, and
+  returns rank-ordered stacked values with a leading rank dimension only for
+  multi-rank execution; multi-rank use requires an initialized process group
+  consistent with `DistributedContext`. `log(sync_dist=True)` mean-reduces
+  scalar values before exposing detached `LossResult.metrics`, while
+  `sync_dist=False` remains local.
+- Preserve the native GRPO reward normalization. Because its unbiased standard
+  deviation is non-finite for one reward, reject full single-rank GRPO training
+  clearly instead of silently changing the algorithm. Do not claim the separate
+  Lightning `on_after_backward()` grad-norm callback is reproduced by
+  BaseTrainer.
 - Preserve official checkpoint prefix matching and prove that the wrapper does
   not introduce a new framework state-dict prefix.
 - Synchronize the inference core's stored device after BaseTrainer moves model
