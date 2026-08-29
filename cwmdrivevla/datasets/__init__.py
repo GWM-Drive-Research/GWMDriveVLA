@@ -63,7 +63,7 @@ def build_dataloader(
     training=False,
 ):
     try:
-        from torch.utils.data import DataLoader, DistributedSampler
+        from torch.utils.data import DataLoader, DistributedSampler, Subset
         from cwmdrivevla.engine.distributed import DistributedEvalSampler
     except ImportError as exc:
         raise MissingDependencyError(
@@ -74,6 +74,21 @@ def build_dataloader(
     if not isinstance(loader_config, dict):
         raise DatasetConfigError("DATALOADER configuration must be a mapping")
     dataset = build_dataset(value)
+    max_samples = loader_config.get("MAX_SAMPLES")
+    if max_samples is not None:
+        max_samples = int(max_samples)
+        if max_samples <= 0:
+            raise DatasetConfigError("DATALOADER.MAX_SAMPLES must be positive")
+        if max_samples < len(dataset):
+            original = dataset
+            dataset = Subset(original, range(max_samples))
+            sample_ids = getattr(original, "sample_ids", None)
+            if callable(sample_ids):
+                sample_ids = sample_ids()
+            if sample_ids is not None:
+                dataset.sample_ids = tuple(
+                    str(sample_id) for sample_id in sample_ids[:max_samples]
+                )
     transform = build_dataset_transforms(_dataset_config(value), training=training)
     if transform:
         dataset = TransformedDataset(dataset, transform)
