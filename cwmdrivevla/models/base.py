@@ -62,5 +62,20 @@ class BaseModel(torch.nn.Module):
 
         return {}
 
+    def get_checkpoint_metadata(self) -> Mapping[str, Any]:
+        """Return optional metadata for framework-managed checkpoints."""
+
+        return {}
+
+    def validate_checkpoint_metadata(
+        self,
+        metadata: Mapping[str, Any] | None,
+        *,
+        context: str,
+    ) -> None:
+        """Validate model-specific checkpoint metadata before state is loaded."""
+
+        del metadata, context
+
 
 __all__ = ["BaseModel"]

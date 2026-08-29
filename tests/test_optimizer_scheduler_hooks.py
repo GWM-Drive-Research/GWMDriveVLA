@@ -316,3 +316,104 @@ def test_nonlegacy_configure_override_does_not_replace_stable_build_hook():
     )
 
     assert len(trainer.optimizers) == 1
+
+
+class _ClipUnionModel(BaseModel):
+    def __init__(self, config):
+        super().__init__(config)
+        self.action = torch.nn.Parameter(torch.tensor(1.0))
+        self.shared = torch.nn.Parameter(torch.tensor(1.0), requires_grad=False)
+        self.vlm = torch.nn.Parameter(torch.tensor(1.0))
+        self.excluded = torch.nn.Parameter(torch.tensor(1.0))
+
+    def forward(self, batch):
+        return (self.action + self.vlm) * batch["features"]["value"]
+
+    def get_loss(self, output, batch):
+        del batch
+        return LossResult(output)
+
+
+def _clip_trainer(*, include_vlm: bool, algorithm: str = "norm"):
+    class ClipTrainer(BaseTrainer):
+        def build_optimizer(self):
+            action = torch.optim.SGD(
+                [self.model.action, self.model.shared], lr=0.0
+            )
+            if not include_vlm:
+                return action
+            return (
+                action,
+                torch.optim.SGD([self.model.vlm, self.model.shared], lr=0.0),
+            )
+
+    return ClipTrainer(
+        {
+            "MODEL": {"NAME": "ClipUnion"},
+            "TRAINER": {
+                "MAX_GRAD_NORM": 1.0,
+                "GRADIENT_CLIP_ALGORITHM": algorithm,
+            },
+        },
+        model_class=_ClipUnionModel,
+        train_loader=[],
+        device="cpu",
+    )
+
+
+@pytest.mark.parametrize("include_vlm", [False, True])
+def test_clipping_receives_optimizer_parameter_union_in_first_identity_order(
+    monkeypatch, include_vlm
+):
+    trainer = _clip_trainer(include_vlm=include_vlm)
+    captured = []
+
+    def record(parameters, max_norm, norm_type):
+        captured.extend(parameters)
+        assert max_norm == 1.0
+        assert norm_type == 2.0
+        return torch.tensor(0.0)
+
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", record)
+    trainer.model.action.grad = torch.tensor(1.0)
+    trainer.model.vlm.grad = torch.tensor(1.0)
+    trainer.model.excluded.grad = torch.tensor(1000.0)
+
+    trainer._step_optimizers()
+
+    expected = [trainer.model.action, trainer.model.shared]
+    if include_vlm:
+        expected.append(trainer.model.vlm)
+    assert [id(value) for value in captured] == [id(value) for value in expected]
+    assert id(trainer.model.excluded) not in {id(value) for value in captured}
+
+
+def test_norm_clipping_ignores_unoptimized_gradients():
+    trainer = _clip_trainer(include_vlm=True)
+    for optimizer in trainer.optimizers:
+        optimizer.zero_grad = lambda *args, **kwargs: None
+    trainer.model.action.grad = torch.tensor(3.0)
+    trainer.model.vlm.grad = torch.tensor(4.0)
+    trainer.model.excluded.grad = torch.tensor(1000.0)
+
+    trainer._step_optimizers()
+
+    assert trainer.model.action.grad == pytest.approx(torch.tensor(0.6), abs=1e-5)
+    assert trainer.model.vlm.grad == pytest.approx(torch.tensor(0.8), abs=1e-5)
+    assert trainer.model.excluded.grad == torch.tensor(1000.0)
+
+
+def test_value_clipping_ignores_unoptimized_gradients():
+    trainer = _clip_trainer(include_vlm=True, algorithm="value")
+    trainer.max_grad_norm = 0.5
+    for optimizer in trainer.optimizers:
+        optimizer.zero_grad = lambda *args, **kwargs: None
+    trainer.model.action.grad = torch.tensor(3.0)
+    trainer.model.vlm.grad = torch.tensor(-4.0)
+    trainer.model.excluded.grad = torch.tensor(1000.0)
+
+    trainer._step_optimizers()
+
+    assert trainer.model.action.grad == torch.tensor(0.5)
+    assert trainer.model.vlm.grad == torch.tensor(-0.5)
+    assert trainer.model.excluded.grad == torch.tensor(1000.0)

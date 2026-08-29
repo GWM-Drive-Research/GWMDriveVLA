@@ -198,6 +198,89 @@ class BaseTrainer:
             )
         return normalized_config(defaults)
 
+    @staticmethod
+    def _checkpoint_metadata(model: torch.nn.Module) -> dict[str, Any]:
+        getter = getattr(model, "get_checkpoint_metadata", None)
+        if getter is None:
+            return {}
+        if not callable(getter):
+            raise TypeError(
+                f"{type(model).__name__} checkpoint metadata getter must be callable"
+            )
+        metadata = getter()
+        if not isinstance(metadata, Mapping):
+            raise TypeError(
+                f"{type(model).__name__} checkpoint metadata must be a mapping, "
+                f"got {type(metadata).__name__}"
+            )
+        return dict(metadata)
+
+    def _validate_framework_checkpoint(self, checkpoint: Any) -> None:
+        if not isinstance(checkpoint, Mapping):
+            raise TypeError(
+                "Framework checkpoint must be a mapping, "
+                f"got {type(checkpoint).__name__}"
+            )
+
+        required = ("model", "optimizers", "schedulers", "scaler", "global_step")
+        missing = [name for name in required if name not in checkpoint]
+        if missing:
+            raise ValueError(
+                "Framework checkpoint is missing required fields: "
+                + ", ".join(missing)
+            )
+        if not isinstance(checkpoint["model"], Mapping):
+            raise TypeError("Framework checkpoint model state must be a mapping")
+
+        optimizer_states = checkpoint["optimizers"]
+        if not isinstance(optimizer_states, (list, tuple)):
+            raise TypeError(
+                "Framework checkpoint optimizers must be a list or tuple"
+            )
+        if not all(isinstance(state, Mapping) for state in optimizer_states):
+            raise TypeError(
+                "Framework checkpoint optimizer states must all be mappings"
+            )
+
+        scheduler_states = checkpoint["schedulers"]
+        if not isinstance(scheduler_states, (list, tuple)):
+            raise TypeError(
+                "Framework checkpoint schedulers must be a list or tuple"
+            )
+        if not all(isinstance(state, Mapping) for state in scheduler_states):
+            raise TypeError(
+                "Framework checkpoint scheduler states must all be mappings"
+            )
+
+        if not isinstance(checkpoint["scaler"], Mapping):
+            raise TypeError("Framework checkpoint scaler state must be a mapping")
+        global_step = checkpoint["global_step"]
+        if isinstance(global_step, bool) or not isinstance(global_step, int):
+            raise TypeError("Framework checkpoint global_step must be an integer")
+
+        if not self.eval_only:
+            if len(optimizer_states) != len(self.optimizers):
+                raise ValueError("Checkpoint optimizer count does not match Trainer")
+            if len(scheduler_states) != len(self.schedulers):
+                raise ValueError("Checkpoint scheduler count does not match Trainer")
+
+        metadata = None
+        if "model_metadata" in checkpoint:
+            metadata = checkpoint["model_metadata"]
+            if not isinstance(metadata, Mapping):
+                raise TypeError(
+                    "Framework checkpoint model_metadata must be a mapping"
+                )
+        validator = getattr(self.model, "validate_checkpoint_metadata", None)
+        if validator is None:
+            return
+        if not callable(validator):
+            raise TypeError(
+                f"{type(self.model).__name__} checkpoint metadata validator "
+                "must be callable"
+            )
+        validator(metadata, context="framework")
+
     def build_model(self) -> torch.nn.Module:
         if self.model_class is None:
             raise NotImplementedError(
@@ -464,11 +547,12 @@ class BaseTrainer:
             self.scaler.unscale_(optimizer)
         sync_gradients(self.model.parameters(), self.distributed)
         if self.max_grad_norm is not None:
+            parameters = self._optimizer_parameters()
             if self.gradient_clip_algorithm == "value":
-                torch.nn.utils.clip_grad_value_(self.model.parameters(), float(self.max_grad_norm))
+                torch.nn.utils.clip_grad_value_(parameters, float(self.max_grad_norm))
             else:
                 torch.nn.utils.clip_grad_norm_(
-                    self.model.parameters(),
+                    parameters,
                     float(self.max_grad_norm),
                     norm_type=self.grad_norm_type,
                 )
@@ -481,6 +565,19 @@ class BaseTrainer:
             scheduler.step()
         self.global_step += 1
         return True
+
+    def _optimizer_parameters(self) -> tuple[torch.Tensor, ...]:
+        parameters: list[torch.Tensor] = []
+        seen: set[int] = set()
+        for optimizer in self.optimizers:
+            for group in optimizer.param_groups:
+                for parameter in group["params"]:
+                    identity = id(parameter)
+                    if identity in seen:
+                        continue
+                    seen.add(identity)
+                    parameters.append(parameter)
+        return tuple(parameters)
 
     def train(self, *, max_steps: int | None = None, epochs: int | None = None) -> TrainSummary:
         if self.train_loader is None:
@@ -689,6 +786,7 @@ class BaseTrainer:
         destination = Path(path)
         if not self.distributed.is_main:
             return destination
+        metadata = self._checkpoint_metadata(self.model)
         destination.parent.mkdir(parents=True, exist_ok=True)
         checkpoint = {
             "model": self.model.state_dict(),
@@ -699,31 +797,27 @@ class BaseTrainer:
         }
         if self.optimizer is not None:
             checkpoint["optimizer"] = self.optimizer.state_dict()
+        if metadata:
+            checkpoint["model_metadata"] = metadata
         torch.save(checkpoint, destination)
         return destination
 
     def load_checkpoint(self, path: str | Path, *, strict: bool = True) -> Any:
         checkpoint = torch.load(Path(path), map_location=self.device)
+        self._validate_framework_checkpoint(checkpoint)
         result = self.model.load_state_dict(checkpoint["model"], strict=strict)
-        if self.optimizers and "optimizers" in checkpoint:
-            if len(checkpoint["optimizers"]) != len(self.optimizers):
-                raise ValueError("Checkpoint optimizer count does not match Trainer")
+        if not self.eval_only:
             for optimizer, state in zip(
                 self.optimizers, checkpoint["optimizers"], strict=True
             ):
                 optimizer.load_state_dict(state)
-        elif self.optimizer is not None and "optimizer" in checkpoint:
-            self.optimizer.load_state_dict(checkpoint["optimizer"])
-        if self.schedulers and "schedulers" in checkpoint:
-            if len(checkpoint["schedulers"]) != len(self.schedulers):
-                raise ValueError("Checkpoint scheduler count does not match Trainer")
             for scheduler, state in zip(
                 self.schedulers, checkpoint["schedulers"], strict=True
             ):
                 scheduler.load_state_dict(state)
         if checkpoint.get("scaler"):
             self.scaler.load_state_dict(checkpoint["scaler"])
-        self.global_step = int(checkpoint.get("global_step", 0))
+        self.global_step = checkpoint["global_step"]
         return result
 
 
