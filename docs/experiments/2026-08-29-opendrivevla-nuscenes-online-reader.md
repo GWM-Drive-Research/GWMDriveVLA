@@ -44,9 +44,10 @@ prediction set.
 - Output: `output/opendrivevla_nuscenes_online_2gpu_100_20260829a/predictions.jsonl`
 
 All 100 predictions parsed into six-point planning trajectories. The released
-checkpoint generated rounded all-zero trajectories for 96 of these samples;
-this is not a framework-only artifact, as shown by the official comparison
-below.
+checkpoint generated rounded all-zero trajectories for 96 of these samples.
+The official comparison below proves that the first such zero trajectory is
+not a framework-only artifact; the other 95 would require additional upstream
+sample-by-sample comparisons before assigning the same cause.
 
 ## Official-code parity check
 
