@@ -7,6 +7,7 @@ ROOT: /path/to/nuscenes
 SPLIT: train
 SOURCE:
   TYPE: opendrivevla
+  FEATURE_MODE: cache
   ANN_FILE: /path/to/nuscenes_infos_temporal_train.pkl
   CONTEXT_CACHE: /path/to/cached_nuscenes_info_train.pkl
   FEATURE_ROOT: /path/to/uniad_results_for_vlm/train

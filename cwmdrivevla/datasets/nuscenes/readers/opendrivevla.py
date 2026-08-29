@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 import numpy as np
-from ...errors import DatasetFormatError, MissingDataError
+from ...errors import DatasetConfigError, DatasetFormatError, MissingDataError
 from ...tasks.utils import array, first
 from .info import NuScenesInfoReader
 from ._shared import _detection_mask, _load_context_by_id
 
 class OpenDriveVLAReader(NuScenesInfoReader):
-    """Read OpenDriveVLA inputs without changing their official cache semantics."""
+    """Read official OpenDriveVLA inputs online or from optional feature caches."""
 
     source_type = "opendrivevla"
     _CONTEXT_FIELDS = frozenset(
@@ -20,6 +20,18 @@ class OpenDriveVLAReader(NuScenesInfoReader):
 
     def __init__(self, config):
         super().__init__(self.source_type, config)
+        self.feature_mode = str(config.get("FEATURE_MODE", "online")).lower()
+        if self.feature_mode not in {"online", "cache"}:
+            raise DatasetConfigError(
+                "OpenDriveVLA SOURCE.FEATURE_MODE must be 'online' or 'cache', "
+                f"got {self.feature_mode!r}"
+            )
+        if self.feature_mode == "online" and self.feature_required:
+            raise DatasetConfigError(
+                "OpenDriveVLA SOURCE.FEATURE_REQUIRED is only valid when "
+                "FEATURE_MODE is 'cache'"
+            )
+        self._online_source_instance = None
 
     def get(self, index, required_fields):
         required = set(required_fields)
@@ -38,6 +50,24 @@ class OpenDriveVLAReader(NuScenesInfoReader):
             context = self._context(sample_id)
             self._add_context_fields(result, context, context_required)
         return result
+
+    def _feature(self, sample_id):
+        if self.feature_mode == "cache":
+            return super()._feature(sample_id)
+        if self._online_source_instance is None:
+            self._online_source_instance = self._build_online_source()
+        value = self._online_source_instance.get(sample_id)
+        if not isinstance(value, Mapping):
+            raise DatasetFormatError(
+                "OpenDriveVLA online UniAD source must return a native mapping, "
+                f"got {type(value).__name__} for {sample_id!r}"
+            )
+        return value
+
+    def _build_online_source(self):
+        from .opendrivevla_online import OpenDriveVLANuScenesOnlineSource
+
+        return OpenDriveVLANuScenesOnlineSource(self.config)
 
     def _sensor_fields(self, raw, required):
         normalized = dict(raw)

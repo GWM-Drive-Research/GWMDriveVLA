@@ -1,4 +1,4 @@
-# OpenDriveVLA nuScenes open-loop inference from the official generated caches.
+# OpenDriveVLA nuScenes open-loop inference with the official online UniAD path.
 RUN:
   MODE: inference
 
@@ -7,11 +7,9 @@ ROOT: /path/to/nuscenes
 SPLIT: val
 SOURCE:
   TYPE: opendrivevla
+  FEATURE_MODE: online
   ANN_FILE: /path/to/nuscenes_infos_temporal_val.pkl
   CONTEXT_CACHE: /path/to/cached_nuscenes_info_val.pkl
-  FEATURE_ROOT: /path/to/uniad_results_for_vlm/val
-  FEATURE_TEMPLATE: "{sample_id}.pth"
-  FEATURE_REQUIRED: true
 INPUTS: [images, lidar, calibration, ego_status, ego_history, navigation, uniad_feature]
 TASKS:
   planning:

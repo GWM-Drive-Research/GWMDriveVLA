@@ -55,7 +55,7 @@ model package. Runtime code does not depend on a repository-level
 |---|---|---|
 | [AutoVLA](https://github.com/ucla-mobility/AutoVLA) | NAVSIM/nuPlan training and nuScenes open-loop inference | [`cfgs/autovla`](cfgs/autovla) |
 | [DriveMoE](https://github.com/Thinklab-SJTU/DriveMoE) | Bench2Drive stage-1/stage-2 training and open-loop action/router inference | [`cfgs/drivemoe`](cfgs/drivemoe) |
-| [OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA) | nuScenes temporal/context/UniAD caches and NAVSIM UniAD feature caches | [`cfgs/opendrivevla`](cfgs/opendrivevla) |
+| [OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA) | nuScenes online raw/temporal inference with optional UniAD caches, plus NAVSIM feature caches | [`cfgs/opendrivevla`](cfgs/opendrivevla) |
 | [UniDriveVLA](https://github.com/xiaomi-research/unidrivevla) | nuScenes and Bench2Drive unified perception/planning | [`cfgs/unidrivevla`](cfgs/unidrivevla) |
 
 See the [model zoo](docs/1.model_zoo.md) and
