@@ -20,7 +20,8 @@ TRANSFORMS:
   EVAL: []
 DATALOADER:
   BATCH_SIZE: 1
-  NUM_WORKERS: 4
+  NUM_WORKERS: 0
+  MAX_SAMPLES: 100
   SHUFFLE: false
   # OpenDriveVLA carries prev-BEV/tracking state across frames in each scene.
   EVAL_SAMPLER: scene_contiguous
@@ -39,4 +40,5 @@ TRAINER:
   AMP_DTYPE: bfloat16
   MODEL_DTYPE: bfloat16
   MOVE_MODEL_TO_DEVICE: false
+  BROADCAST_MODEL_ON_INIT: false
   GRADIENT_ACCUMULATION_STEPS: 1

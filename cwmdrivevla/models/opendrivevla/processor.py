@@ -133,6 +133,9 @@ def official_qwen_preprocess(
             if token in unmasked:
                 item_labels[index] = token
             item_ids[index] = token_replacements.get(token, token)
+        model_max_length = int(getattr(selected, "model_max_length", len(item_ids)))
+        item_ids = item_ids[:model_max_length]
+        item_labels = item_labels[:model_max_length]
         input_ids.append(item_ids)
         labels.append(item_labels)
     return {
@@ -254,6 +257,20 @@ class OpenDriveVLAProcessor(BaseProcessor):
         self.train_formatter = train_formatter
         self.eval_formatter = eval_formatter
 
+    @classmethod
+    def from_model(
+        cls,
+        config: Mapping[str, Any],
+        model: Any,
+    ) -> "OpenDriveVLAProcessor":
+        del config
+        return cls(
+            model.model_config,
+            tokenizer=model.tokenizer,
+            train_formatter=model.train_formatter,
+            eval_formatter=model.eval_formatter,
+        )
+
     def prepare(self, canonical_batch: Mapping[str, Any], *, training: bool) -> dict[str, Any]:
         samples = unbatch_canonical(canonical_batch)
         if len(samples) != 1:
@@ -294,13 +311,16 @@ class OpenDriveVLAProcessor(BaseProcessor):
                 {"from": "gpt", "value": answer},
             ]]
             tokenized = dict(self.train_formatter(conversations, self.tokenizer))
+            model_max_length = int(
+                getattr(self.tokenizer, "model_max_length", 2**63 - 1)
+            )
             for key in ("input_ids", "labels"):
                 value = tokenized[key]
                 if isinstance(value, (list, tuple)) and len(value) == 1:
                     value = value[0]
                 if getattr(value, "ndim", 0) == 1:
                     value = value.unsqueeze(0)
-                native[key] = value
+                native[key] = value[..., :model_max_length]
             native["attention_mask"] = native["input_ids"].ne(
                 self.tokenizer.pad_token_id if self.tokenizer.pad_token_id is not None else 0
             )
@@ -407,8 +427,12 @@ class OpenDriveVLAProcessor(BaseProcessor):
         return "keep forward"
 
 
+Processor = OpenDriveVLAProcessor
+
+
 __all__ = [
     "OpenDriveVLAProcessor",
+    "Processor",
     "parse_source_trajectory",
     "parse_trajectory",
     "validate_cached_uniad",

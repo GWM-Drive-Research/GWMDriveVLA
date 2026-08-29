@@ -104,9 +104,54 @@ official evaluator.
 
 The server test suite passed 26/26 tests after the corrections.
 
+## Immutable pre-refactor integration oracle
+
+The framework-side oracle is the immutable pre-refactor integration commit
+`0ffc0359b3691d1551952985d02cafdbb98c59c8`. Run it from a separate detached
+checkout so the migration worktree and its bundled package aliases cannot affect
+the comparison:
+
+```bash
+cat >/tmp/opendrivevla_100_parity_override.json <<'JSON'
+{
+  "ROOT": "/file_system/goosefsx/public_data/nuScenes",
+  "SOURCE": {
+    "ANN_FILE": "/file_system/goosefsx/whu/users/ruijie.luo/code/CWMDriveVLA/CWMDriveVLA-feat-opendrivevla/data/infos/nuscenes_infos_temporal_val.pkl",
+    "CONTEXT_CACHE": "/file_system/goosefsx/whu/users/ruijie.luo/code/CWMDriveVLA/CWMDriveVLA-feat-opendrivevla/data/nuscenes/cached_nuscenes_info.pkl"
+  },
+  "DATALOADER": {
+    "BATCH_SIZE": 1,
+    "NUM_WORKERS": 0,
+    "SHUFFLE": false,
+    "MAX_SAMPLES": 100
+  },
+  "MODEL": {
+    "MODEL_PATH": "/file_system/goosefsx/whu/users/qian.zhou/code/checkpoints/drivevla/OpenDriveVLA/OpenDriveVLA-0.5B"
+  },
+  "TRAINER": {
+    "BROADCAST_MODEL_ON_INIT": false
+  }
+}
+JSON
+git worktree add --detach /tmp/GWMDriveVLA-opendrivevla-pre-refactor \
+  0ffc0359b3691d1551952985d02cafdbb98c59c8
+cd /tmp/GWMDriveVLA-opendrivevla-pre-refactor
+CUDA_VISIBLE_DEVICES=0,7 conda run --no-capture-output \
+  -p /file_system/goosefsx/whu/users/qian.zhou/miniconda3/envs/cwm-navsim-opendrivevla \
+  torchrun --standalone --nproc_per_node=2 tools/inference.py \
+  --config cfgs/opendrivevla/nuscenes_inference.yaml \
+  --config /tmp/opendrivevla_100_parity_override.json \
+  --output-dir output/opendrivevla_nuscenes_2gpu_pre_refactor
+```
+
+The explicit override is required in the immutable checkout because that
+revision predates the tracked gate defaults. It supplies the recorded assets
+and locks the same gate settings used by the migrated checkout.
+
 ## Commands
 
-Create a local override JSON containing the asset paths above and optionally:
+The corrected 100-sample gate requires these values; they are reproducibility
+conditions, not optional tuning:
 
 ```json
 {

@@ -21,7 +21,6 @@ from .discovery import (
 
 LEGACY_TRAINER_SPECS = {
     "drivemoe": "cwmdrivevla.models.drivemoe.trainer:DriveMoETrainer",
-    "opendrivevla": "cwmdrivevla.models.opendrivevla.trainer:OpenDriveVLATrainer",
     "unidrivevla": "cwmdrivevla.models.unidrivevla.trainer:UniDriveVLATrainer",
 }
 TRAINER_SPECS = LEGACY_TRAINER_SPECS

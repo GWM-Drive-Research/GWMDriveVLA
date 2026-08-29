@@ -2,10 +2,12 @@ import pickle
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from cwmdrivevla.datasets.errors import DatasetConfigError, MissingDataError
+import cwmdrivevla.datasets.nuscenes.readers.opendrivevla_online as online_reader
 from cwmdrivevla.datasets.nuscenes.readers.opendrivevla import OpenDriveVLAReader
 from cwmdrivevla.datasets.nuscenes.readers.opendrivevla_online import (
     OpenDriveVLANuScenesOnlineSource,
@@ -155,6 +157,27 @@ class OpenDriveVLAReaderModeTest(unittest.TestCase):
 
 
 class OpenDriveVLAOnlineSourceTest(unittest.TestCase):
+    def test_runtime_builder_uses_stable_model_local_runtime_module(self):
+        imported = []
+
+        def record_import(name):
+            imported.append(name)
+            raise ImportError("stop after the lazy runtime import")
+
+        with patch.object(
+            online_reader, "import_module", side_effect=record_import
+        ):
+            with self.assertRaisesRegex(
+                online_reader.MissingDependencyError,
+                "bundled MMDetection3D stack",
+            ):
+                online_reader._build_official_runtime({})
+
+        self.assertEqual(
+            imported,
+            ["cwmdrivevla.models.opendrivevla.official_runtime"],
+        )
+
     def test_matches_official_test_item_packaging(self):
         dataset = _FakeOfficialDataset()
         converted = []

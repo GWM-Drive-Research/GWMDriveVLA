@@ -132,10 +132,8 @@ def _remove_box_type_metadata(native: Mapping[str, Any], token: str) -> None:
 
 def _build_official_runtime(config: Mapping[str, Any]):
     try:
-        runtime = import_module("cwmdrivevla.models.opendrivevla.trainer")
-        runtime._install_matplotlib_style_alias()
-        runtime._install_lightning_metric_alias()
-        runtime._activate_official_packages()
+        runtime = import_module("cwmdrivevla.models.opendrivevla.official_runtime")
+        runtime.activate_official_packages()
 
         from mmcv.parallel import DataContainer, collate
         from mmdet.datasets.pipelines import to_tensor
