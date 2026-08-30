@@ -39,16 +39,30 @@ class _Box:
         self.tensor = tensor
 
 
-def _artifact(*, tensor: torch.Tensor, identities=None, manifest=None):
+def _artifact(*, tensor: torch.Tensor, identities=None, manifest=None, runner_kind="official"):
     identities = identities or [
         {"sample_token": "sample-1", "scene_token": "scene-1", "timestamp": 1}
     ]
     return {
         "schema_version": SCHEMA_VERSION,
-        "runner_kind": "test",
-        "provenance": {},
-        "seed_policy": {},
+        "runner_kind": runner_kind,
+        "provenance": {
+            "upstream_repository_root": "official" if runner_kind == "official" else None,
+            "config_paths": ["integrated"] if runner_kind == "integrated" else None,
+            "config_path": "official-config" if runner_kind == "official" else None,
+            "checkpoint_path": "official-checkpoint" if runner_kind == "official" else None,
+            "stage1_vlm_dir": "official-vlm" if runner_kind == "official" else None,
+            "occvae_path": "official-occvae" if runner_kind == "official" else None,
+            "model_type": "model",
+            "native_model_type": "native",
+        },
+        "seed_policy": {"base_seed": 0, "per_sample": "base_seed + sample_index", "resets": ["python", "numpy", "torch_cpu", "torch_cuda_all"]},
         "backend_flags": {
+            "device_type": "cuda",
+            "cuda_available": True,
+            "autocast_enabled": False,
+            "autocast_dtype": None,
+            "model_execution_dtype": "torch.bfloat16",
             "cudnn_benchmark": False,
             "cudnn_deterministic": False,
             "cudnn_allow_tf32": False,
@@ -59,11 +73,19 @@ def _artifact(*, tensor: torch.Tensor, identities=None, manifest=None):
         "samples": [
             {
                 "identity": identities[0],
-                "inputs": {"img": tensor},
-                "outputs": {"img_bbox": {"planning": tensor}},
+                "seed": 0,
+                "camera_order": ["CAM_FRONT"],
+                "inputs": {"image": tensor, "projection_matrix": tensor, "image_size": tensor, "timestamp": tensor, "ego_status": tensor, "command": tensor, "history_trajectory": tensor, "metadata_transforms": [{"timestamp": 1}]},
+                "outputs": {"img_bbox": {"final_planning": tensor, "boxes_3d": tensor, "scores_3d": tensor, "labels_3d": tensor, "map_pts_3d": tensor, "map_scores_3d": tensor, "map_labels_3d": tensor, "trajs_3d": tensor, "traj_scores": tensor}},
             }
         ],
     }
+
+
+def _compare(official, integrated, **kwargs):
+    integrated["runner_kind"] = "integrated"
+    integrated["provenance"]["config_paths"] = ["integrated"]
+    return compare_artifacts(official, integrated, **kwargs)
 
 
 def test_capture_plain_converts_nested_tensor_numpy_and_box_to_cpu_tensors():
@@ -134,14 +156,14 @@ def test_identity_validation_rejects_scene_changes_and_non_increasing_timestamps
 
 
 def test_comparator_reports_exact_pass_for_identical_plain_artifacts():
-    result = compare_artifacts(_artifact(tensor=torch.tensor([1.0])), _artifact(tensor=torch.tensor([1.0])))
+    result = _compare(_artifact(tensor=torch.tensor([1.0])), _artifact(tensor=torch.tensor([1.0])))
 
     assert result["status"] == "EXACT_PASS"
-    assert result["fields"]["samples[0].inputs.img"]["exact_equal"] is True
+    assert result["fields"]["samples[0].inputs.image"]["exact_equal"] is True
 
 
 def test_comparator_reports_numeric_pass_only_when_tolerance_covers_tensor_delta():
-    result = compare_artifacts(
+    result = _compare(
         _artifact(tensor=torch.tensor([1.0])),
         _artifact(tensor=torch.tensor([1.001])),
         atol=0.01,
@@ -149,7 +171,7 @@ def test_comparator_reports_numeric_pass_only_when_tolerance_covers_tensor_delta
     )
 
     assert result["status"] == "NUMERIC_PASS"
-    assert result["fields"]["samples[0].outputs.img_bbox.planning"]["exact_equal"] is False
+    assert result["fields"]["samples[0].outputs.img_bbox.final_planning"]["exact_equal"] is False
 
 
 @pytest.mark.parametrize(
@@ -160,7 +182,7 @@ def test_comparator_reports_numeric_pass_only_when_tolerance_covers_tensor_delta
     ],
 )
 def test_comparator_fails_for_shape_or_dtype_mismatch(official, integrated):
-    result = compare_artifacts(_artifact(tensor=official), _artifact(tensor=integrated))
+    result = _compare(_artifact(tensor=official), _artifact(tensor=integrated))
 
     assert result["status"] == "FAIL"
 
@@ -168,20 +190,18 @@ def test_comparator_fails_for_shape_or_dtype_mismatch(official, integrated):
 def test_comparator_fails_and_reports_missing_and_extra_fields():
     official = _artifact(tensor=torch.tensor([1.0]))
     integrated = _artifact(tensor=torch.tensor([1.0]))
-    del integrated["samples"][0]["inputs"]["img"]
+    del integrated["samples"][0]["inputs"]["image"]
     integrated["samples"][0]["inputs"]["extra"] = torch.tensor([1.0])
 
-    result = compare_artifacts(official, integrated)
+    result = _compare(official, integrated)
 
     assert result["status"] == "FAIL"
-    assert result["missing_fields"] == ["samples[0].inputs.img"]
-    assert result["extra_fields"] == ["samples[0].inputs.extra"]
+    assert "required native input" in result["errors"][0]
 
 
 @pytest.mark.parametrize(
     ("section", "key", "value"),
     [
-        ("seed_policy", "base_seed", 7),
         ("backend_flags", "cudnn_allow_tf32", True),
     ],
 )
@@ -190,7 +210,7 @@ def test_comparator_rejects_different_execution_policy(section, key, value):
     integrated = _artifact(tensor=torch.tensor([1.0]))
     integrated[section][key] = value
 
-    result = compare_artifacts(official, integrated)
+    result = _compare(official, integrated)
 
     assert result["status"] == "FAIL"
     assert "execution policy" in result["errors"][0]
@@ -203,7 +223,7 @@ def test_tensor_artifact_rejects_non_plain_values_and_saves_only_plain_types(tmp
     loaded = torch.load(destination, map_location="cpu", weights_only=True)
 
     assert written == destination
-    assert isinstance(loaded["samples"][0]["inputs"]["img"], torch.Tensor)
+    assert isinstance(loaded["samples"][0]["inputs"]["image"], torch.Tensor)
 
     def assert_plain(value):
         if isinstance(value, dict):
@@ -389,7 +409,7 @@ def test_comparator_rejects_mismatched_recorded_camera_order():
     official["samples"][0]["camera_order"] = ["CAM_FRONT", "CAM_BACK"]
     integrated["samples"][0]["camera_order"] = ["CAM_BACK", "CAM_FRONT"]
 
-    result = compare_artifacts(official, integrated)
+    result = _compare(official, integrated)
 
     assert result["status"] == "FAIL"
     assert "camera order differs" in result["errors"][0]
@@ -410,3 +430,36 @@ def test_native_input_capture_prunes_metadata_to_comparable_transform_fields():
     assert set(metadata[0]) == {"T_global", "timestamp"}
     with pytest.raises(CaptureError, match=r"inputs\.metadata_transforms\[0\]\.T_global"):
         capture_native_inputs({"img_metas": [{"T_global": object()}]})
+
+
+@pytest.mark.parametrize(
+    ("side", "mutation", "message"),
+    [
+        ("official", lambda artifact: artifact.update(runner_kind="wrong"), "runner_kind"),
+        ("official", lambda artifact: artifact["provenance"].update(upstream_repository_root=""), "provenance"),
+        ("integrated", lambda artifact: artifact["samples"][0].update(camera_order=[]), "camera order"),
+        ("integrated", lambda artifact: artifact["samples"][0]["inputs"].pop("command"), "required native input"),
+        ("integrated", lambda artifact: artifact["samples"][0]["outputs"]["img_bbox"].pop("map_labels_3d"), "required output"),
+        ("integrated", lambda artifact: artifact["samples"][0].update(seed=9), "seed"),
+    ],
+)
+def test_comparator_rejects_incomplete_or_incompatible_artifact_contract(side, mutation, message):
+    official = _artifact(tensor=torch.tensor([1.0]))
+    integrated = _artifact(tensor=torch.tensor([1.0]))
+    mutation(official if side == "official" else integrated)
+
+    result = _compare(official, integrated)
+
+    assert result["status"] == "FAIL"
+    assert message in result["errors"][0]
+
+
+def test_comparator_gates_extended_execution_policy_schema():
+    official = _artifact(tensor=torch.tensor([1.0]))
+    integrated = _artifact(tensor=torch.tensor([1.0]))
+    integrated["backend_flags"]["autocast_enabled"] = True
+
+    result = _compare(official, integrated)
+
+    assert result["status"] == "FAIL"
+    assert "execution policy" in result["errors"][0]

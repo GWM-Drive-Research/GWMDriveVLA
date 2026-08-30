@@ -53,17 +53,21 @@ def _validate_args(args: argparse.Namespace) -> None:
 
 
 def _backend_flags(trainer: Any) -> dict[str, Any]:
+    execution_dtype = getattr(trainer, "model_dtype", None)
+    if execution_dtype is None:
+        execution_dtype = next(trainer.model.native_model.parameters()).dtype
     return {
+        "device_type": trainer.device.type,
         "cuda_available": torch.cuda.is_available(),
+        "autocast_enabled": bool(getattr(trainer, "_amp_enabled")),
+        "autocast_dtype": str(trainer.amp_dtype) if trainer._amp_enabled else None,
+        "model_execution_dtype": str(execution_dtype),
         "cudnn_benchmark": bool(torch.backends.cudnn.benchmark),
         "cudnn_deterministic": bool(torch.backends.cudnn.deterministic),
         "cudnn_allow_tf32": bool(getattr(torch.backends.cudnn, "allow_tf32", False)),
         "cuda_matmul_allow_tf32": bool(
             getattr(torch.backends.cuda.matmul, "allow_tf32", False)
         ),
-        "amp_enabled": bool(getattr(trainer, "_amp_enabled")),
-        "amp_dtype": str(getattr(trainer, "amp_dtype")),
-        "model_dtype": str(getattr(trainer, "model_dtype", None)),
     }
 
 

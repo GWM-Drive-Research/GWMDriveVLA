@@ -245,9 +245,18 @@ def _validate_actual_batch_size(native_batch: Mapping[str, Any]) -> int:
     return batch_size
 
 
-def _backend_flags() -> dict[str, Any]:
+def _backend_flags(model: Any, config: Any, device: torch.device) -> dict[str, Any]:
+    planning = _value(_value(config, "model"), "planning_head")
+    configured_dtype = _value(planning, "dtype")
+    execution_dtype = (
+        f"torch.{configured_dtype}" if configured_dtype else str(next(model.parameters()).dtype)
+    )
     return {
+        "device_type": device.type,
         "cuda_available": torch.cuda.is_available(),
+        "autocast_enabled": False,
+        "autocast_dtype": None,
+        "model_execution_dtype": execution_dtype,
         "cudnn_benchmark": bool(torch.backends.cudnn.benchmark),
         "cudnn_deterministic": bool(torch.backends.cudnn.deterministic),
         "cudnn_allow_tf32": bool(getattr(torch.backends.cudnn, "allow_tf32", False)),
@@ -353,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
                     "model_type": type(model).__qualname__,
                 },
                 seed_policy={"base_seed": args.seed, "per_sample": "base_seed + sample_index", "resets": ["python", "numpy", "torch_cpu", "torch_cuda_all"]},
-                backend_flags=_backend_flags(),
+                backend_flags=_backend_flags(model, config, device),
                 dtype_manifest=build_dtype_manifest(model),
                 samples=samples,
             )

@@ -22,6 +22,21 @@ import torch
 SCHEMA_VERSION = "unidrivevla-strict-parity/v1"
 _EMPTY_MAPPING = object()
 _EMPTY_SEQUENCE = object()
+_EXECUTION_POLICY_KEYS = (
+    "device_type", "cuda_available", "autocast_enabled", "autocast_dtype",
+    "model_execution_dtype", "cudnn_benchmark", "cudnn_deterministic",
+    "cudnn_allow_tf32", "cuda_matmul_allow_tf32",
+)
+_REQUIRED_NATIVE_INPUTS = (
+    "image", "projection_matrix", "image_size", "timestamp", "ego_status",
+    "command", "history_trajectory", "metadata_transforms",
+)
+_REQUIRED_OUTPUT_FAMILIES = {
+    "planning": (("final_planning", "planning"),),
+    "detection": (("boxes_3d",), ("scores_3d",), ("labels_3d",)),
+    "map": (("map_pts_3d",), ("map_scores_3d",), ("map_labels_3d",)),
+    "motion": (("trajs_3d",), ("traj_scores", "trajs_score")),
+}
 
 
 class CaptureError(TypeError):
@@ -405,7 +420,7 @@ def build_artifact(
 ) -> dict[str, Any]:
     identities = [sample["identity"] for sample in samples]
     validate_ordered_identities(identities)
-    return capture_plain(
+    artifact = capture_plain(
         {
             "schema_version": SCHEMA_VERSION,
             "runner_kind": runner_kind,
@@ -416,6 +431,76 @@ def build_artifact(
             "samples": list(samples),
         }
     )
+    errors = validate_artifact_contract(artifact, expected_runner_kind=runner_kind)
+    if errors:
+        raise ValueError(errors[0])
+    return artifact
+
+
+def validate_artifact_contract(
+    artifact: Mapping[str, Any], *, expected_runner_kind: str | None = None
+) -> list[str]:
+    """Validate the evidence needed before a parity pass is meaningful."""
+
+    errors: list[str] = []
+    runner_kind = artifact.get("runner_kind")
+    if expected_runner_kind is not None and runner_kind != expected_runner_kind:
+        errors.append(f"{expected_runner_kind} runner_kind is required, got {runner_kind!r}")
+        return errors
+    if runner_kind not in {"official", "integrated"}:
+        errors.append(f"runner_kind must be official or integrated, got {runner_kind!r}")
+        return errors
+    provenance = artifact.get("provenance")
+    if not isinstance(provenance, Mapping):
+        errors.append("provenance must be a mapping")
+        return errors
+    required_provenance = (
+        ("upstream_repository_root", "config_path", "checkpoint_path", "stage1_vlm_dir", "occvae_path")
+        if runner_kind == "official"
+        else ("config_paths", "model_type", "native_model_type")
+    )
+    for key in required_provenance:
+        if provenance.get(key) in (None, "", [], {}):
+            errors.append(f"required provenance field {key!r} is missing or empty")
+    backend = artifact.get("backend_flags")
+    if not isinstance(backend, Mapping) or any(key not in backend for key in _EXECUTION_POLICY_KEYS):
+        errors.append("execution policy backend_flags schema is incomplete")
+    seed_policy = artifact.get("seed_policy")
+    if not isinstance(seed_policy, Mapping) or "base_seed" not in seed_policy:
+        errors.append("seed policy requires base_seed")
+        return errors
+    samples = artifact.get("samples")
+    if not isinstance(samples, list) or not samples:
+        errors.append("artifact requires one or more samples")
+        return errors
+    for index, sample in enumerate(samples):
+        if not isinstance(sample, Mapping):
+            errors.append(f"sample[{index}] must be a mapping")
+            continue
+        if sample.get("seed") != derive_sample_seed(int(seed_policy["base_seed"]), index):
+            errors.append(f"sample[{index}] seed does not match the declared seed policy")
+        camera_order = sample.get("camera_order")
+        if not isinstance(camera_order, list) or not camera_order or not all(isinstance(name, str) and name for name in camera_order):
+            errors.append(f"sample[{index}] camera order must be present and non-empty")
+        inputs = sample.get("inputs")
+        if not isinstance(inputs, Mapping):
+            errors.append(f"sample[{index}] inputs must be a mapping")
+        else:
+            for key in _REQUIRED_NATIVE_INPUTS:
+                if key not in inputs:
+                    errors.append(f"sample[{index}] required native input {key!r} is missing")
+        outputs = sample.get("outputs")
+        img_bbox = outputs.get("img_bbox") if isinstance(outputs, Mapping) else None
+        if not isinstance(img_bbox, Mapping):
+            errors.append(f"sample[{index}] required output img_bbox is missing")
+        else:
+            for family, groups in _REQUIRED_OUTPUT_FAMILIES.items():
+                for keys in groups:
+                    if not any(key in img_bbox for key in keys):
+                        errors.append(
+                            f"sample[{index}] required output {family} field {keys!r} is missing"
+                        )
+    return errors
 
 
 def write_tensor_artifact(destination: str | Path, artifact: Mapping[str, Any]) -> Path:
@@ -519,16 +604,16 @@ def compare_artifacts(
             result["errors"].append(f"{label} schema_version is incompatible")
     if result["errors"]:
         return result
-    policy_keys = (
-        "cudnn_benchmark",
-        "cudnn_deterministic",
-        "cudnn_allow_tf32",
-        "cuda_matmul_allow_tf32",
-    )
+    for label, artifact in (("official", official), ("integrated", integrated)):
+        errors = validate_artifact_contract(artifact, expected_runner_kind=label)
+        if errors:
+            result["errors"].append(errors[0])
+            return result
     official_backend = official.get("backend_flags", {})
     integrated_backend = integrated.get("backend_flags", {})
     if official.get("seed_policy") != integrated.get("seed_policy") or any(
-        official_backend.get(key) != integrated_backend.get(key) for key in policy_keys
+        official_backend.get(key) != integrated_backend.get(key)
+        for key in _EXECUTION_POLICY_KEYS
     ):
         result["errors"].append("execution policy differs between official and integrated artifacts")
         return result
@@ -557,6 +642,11 @@ def compare_artifacts(
         ):
             result["errors"].append(
                 f"sample[{index}] camera order differs between official and integrated artifacts"
+            )
+            return result
+        if official_sample.get("seed") != integrated_sample.get("seed"):
+            result["errors"].append(
+                f"sample[{index}] seed differs between official and integrated artifacts"
             )
             return result
     if official.get("dtype_manifest", {}).get("sha256") != integrated.get("dtype_manifest", {}).get("sha256"):
@@ -610,7 +700,7 @@ __all__ = [
     "capture_plain", "compare_artifacts", "derive_sample_seed", "extract_identity", "extract_img_bbox",
     "extract_camera_order", "extract_official_identity", "iter_scene_prefix",
     "reset_rng_for_sample", "summarize_plain", "tensor_metadata", "validate_ordered_identities",
-    "run_native_forward_with_capture", "write_artifact_bundle", "write_tensor_artifact",
+    "run_native_forward_with_capture", "validate_artifact_contract", "write_artifact_bundle", "write_tensor_artifact",
 ]
 
 
