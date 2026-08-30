@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,11 +51,18 @@ def _artifact(*, tensor: torch.Tensor, identities=None, manifest=None, runner_ki
         "runner_kind": runner_kind,
         "provenance": {
             "upstream_repository_root": "official" if runner_kind == "official" else None,
+            "upstream_project_root": "official-project" if runner_kind == "official" else None,
             "config_paths": ["integrated"] if runner_kind == "integrated" else None,
             "config_path": "official-config" if runner_kind == "official" else None,
             "checkpoint_path": "official-checkpoint" if runner_kind == "official" else None,
             "stage1_vlm_dir": "official-vlm" if runner_kind == "official" else None,
             "occvae_path": "official-occvae" if runner_kind == "official" else None,
+            "data_root": "official-data" if runner_kind == "official" else None,
+            "native_infos_dir": "official-native-infos" if runner_kind == "official" else None,
+            "vad_infos_dir": "official-vad-infos" if runner_kind == "official" else None,
+            "working_dir": "official-work" if runner_kind == "official" else None,
+            "kmeans_root": "official-kmeans" if runner_kind == "official" else None,
+            "qwen_overlay": "official-qwen" if runner_kind == "official" else None,
             "model_type": "model",
             "native_model_type": "native",
         },
@@ -477,7 +486,7 @@ def test_comparator_accepts_upstream_map_vectors_scores_labels_aliases():
     integrated = _artifact(tensor=torch.tensor([1.0]))
     for artifact in (official, integrated):
         output = artifact["samples"][0]["outputs"]["img_bbox"]
-        output["vectors"] = output.pop("map_pts_3d")
+        output["vectors"] = [output.pop("map_pts_3d")]
         output["scores"] = output.pop("map_scores_3d")
         output["labels"] = output.pop("map_labels_3d")
 
@@ -510,3 +519,115 @@ def test_contract_permits_zero_length_tensors_for_present_output_family_fields()
     artifact = _artifact(tensor=torch.empty(0))
 
     assert validate_artifact_contract(artifact, expected_runner_kind="official") == []
+
+
+@pytest.mark.parametrize("replacement", ["vectors", "scores", "labels"])
+def test_contract_rejects_mixed_map_output_alias_triplets(replacement):
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    output = artifact["samples"][0]["outputs"]["img_bbox"]
+    canonical = {
+        "vectors": "map_pts_3d",
+        "scores": "map_scores_3d",
+        "labels": "map_labels_3d",
+    }
+    output[replacement] = output.pop(canonical[replacement])
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert "coherent map output triplet" in errors[0]
+
+
+def test_contract_accepts_complete_upstream_map_triplet_with_vector_tensor_list():
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    output = artifact["samples"][0]["outputs"]["img_bbox"]
+    output["vectors"] = [output.pop("map_pts_3d")]
+    output["scores"] = output.pop("map_scores_3d")
+    output["labels"] = output.pop("map_labels_3d")
+
+    assert validate_artifact_contract(artifact, expected_runner_kind="official") == []
+
+
+@pytest.mark.parametrize(
+    ("target", "value"),
+    [
+        (("inputs", "image"), "not-a-tensor"),
+        (("inputs", "timestamp"), True),
+        (("outputs", "final_planning"), 1.0),
+        (("outputs", "scores_3d"), False),
+    ],
+)
+def test_contract_rejects_scalar_impostors_for_required_tensor_evidence(target, value):
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    section, key = target
+    destination = (
+        artifact["samples"][0]["inputs"]
+        if section == "inputs"
+        else artifact["samples"][0]["outputs"]["img_bbox"]
+    )
+    destination[key] = value
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert "required" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "upstream_project_root",
+        "data_root",
+        "native_infos_dir",
+        "vad_infos_dir",
+        "working_dir",
+        "kmeans_root",
+        "qwen_overlay",
+        "model_type",
+    ],
+)
+def test_contract_requires_every_official_runner_provenance_field(key):
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    artifact["provenance"].pop(key)
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert key in errors[0]
+
+
+def _dtype_manifest(entries):
+    return {
+        "entries": entries,
+        "sha256": hashlib.sha256(
+            json.dumps(entries, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        "counts": {
+            "parameters": sum(entry["kind"] == "parameter" for entry in entries),
+            "buffers": sum(entry["kind"] == "buffer" for entry in entries),
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [],
+        [
+            {"name": "z", "shape": [1], "dtype": "torch.float32", "kind": "parameter"},
+            {"name": "a", "shape": [1], "dtype": "torch.float32", "kind": "buffer"},
+        ],
+        [
+            {"name": "a", "shape": [1], "dtype": "torch.float32", "kind": "parameter"},
+            {"name": "a", "shape": [1], "dtype": "torch.float32", "kind": "buffer"},
+        ],
+        [{"name": "a", "shape": [1], "dtype": "torch.float32", "kind": "buffer"}],
+    ],
+)
+def test_contract_rejects_empty_unsorted_duplicate_or_parameterless_dtype_manifest(entries):
+    artifact = _artifact(tensor=torch.tensor([1.0]), manifest=_dtype_manifest(entries))
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert "dtype manifest" in errors[0]

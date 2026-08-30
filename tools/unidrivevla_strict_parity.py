@@ -34,8 +34,14 @@ _REQUIRED_NATIVE_INPUTS = (
 _REQUIRED_OUTPUT_FAMILIES = {
     "planning": (("final_planning", "planning"),),
     "detection": (("boxes_3d",), ("scores_3d",), ("labels_3d",)),
-    "map": (("map_pts_3d", "vectors"), ("map_scores_3d", "scores"), ("map_labels_3d", "labels")),
     "motion": (("trajs_3d",), ("traj_scores", "trajs_score")),
+}
+_MAP_OUTPUT_TRIPLETS = (
+    ("map_pts_3d", "map_scores_3d", "map_labels_3d"),
+    ("vectors", "scores", "labels"),
+)
+_TENSOR_NATIVE_INPUTS = frozenset(_REQUIRED_NATIVE_INPUTS) - {
+    "history_trajectory", "metadata_transforms",
 }
 
 
@@ -455,7 +461,12 @@ def validate_artifact_contract(
         errors.append("provenance must be a mapping")
         return errors
     required_provenance = (
-        ("upstream_repository_root", "config_path", "checkpoint_path", "stage1_vlm_dir", "occvae_path")
+        (
+            "upstream_repository_root", "upstream_project_root", "config_path",
+            "checkpoint_path", "stage1_vlm_dir", "occvae_path", "data_root",
+            "native_infos_dir", "vad_infos_dir", "working_dir", "kmeans_root",
+            "qwen_overlay", "model_type",
+        )
         if runner_kind == "official"
         else ("config_paths", "model_type", "native_model_type")
     )
@@ -499,20 +510,30 @@ def validate_artifact_contract(
     counts = manifest.get("counts")
     if (
         not isinstance(entries, list)
+        or not entries
         or not isinstance(manifest.get("sha256"), str)
         or not isinstance(counts, Mapping)
         or set(counts) != {"parameters", "buffers"}
-        or not all(isinstance(counts[key], int) and counts[key] >= 0 for key in counts)
+        or not all(
+            isinstance(counts[key], int) and not isinstance(counts[key], bool) and counts[key] >= 0
+            for key in counts
+        )
+        or counts["parameters"] <= 0
         or any(
             not isinstance(entry, Mapping)
             or set(entry) != {"name", "shape", "dtype", "kind"}
-            or not isinstance(entry["name"], str)
+            or not isinstance(entry["name"], str) or not entry["name"]
             or not isinstance(entry["shape"], list)
-            or not all(isinstance(size, int) and size >= 0 for size in entry["shape"])
-            or not isinstance(entry["dtype"], str)
+            or not all(
+                isinstance(size, int) and not isinstance(size, bool) and size >= 0
+                for size in entry["shape"]
+            )
+            or not isinstance(entry["dtype"], str) or not entry["dtype"]
             or entry["kind"] not in {"parameter", "buffer"}
             for entry in entries
         )
+        or [entry["name"] for entry in entries] != sorted(entry["name"] for entry in entries)
+        or len({entry["name"] for entry in entries}) != len(entries)
         or counts["parameters"] != sum(entry["kind"] == "parameter" for entry in entries)
         or counts["buffers"] != sum(entry["kind"] == "buffer" for entry in entries)
         or manifest["sha256"] != hashlib.sha256(
@@ -539,8 +560,8 @@ def validate_artifact_contract(
             errors.append(f"sample[{index}] inputs must be a mapping")
         else:
             for key in _REQUIRED_NATIVE_INPUTS:
-                if key not in inputs or not _has_evidence(inputs.get(key)):
-                    errors.append(f"sample[{index}] required native input {key!r} is missing")
+                if key not in inputs or not _is_valid_native_input(key, inputs.get(key)):
+                    errors.append(f"sample[{index}] required native input {key!r} is missing or invalid")
         outputs = sample.get("outputs")
         img_bbox = outputs.get("img_bbox") if isinstance(outputs, Mapping) else None
         if not isinstance(img_bbox, Mapping):
@@ -548,11 +569,51 @@ def validate_artifact_contract(
         else:
             for family, groups in _REQUIRED_OUTPUT_FAMILIES.items():
                 for keys in groups:
-                    if not any(key in img_bbox and _has_evidence(img_bbox[key]) for key in keys):
+                    if not any(key in img_bbox and _is_tensor_evidence(img_bbox[key]) for key in keys):
                         errors.append(
                             f"sample[{index}] required output {family} field {keys!r} is missing"
                         )
+            if not _has_coherent_map_triplet(img_bbox):
+                errors.append(
+                    f"sample[{index}] required output must use one coherent map output triplet"
+                )
     return errors
+
+
+def _is_tensor_evidence(value: Any) -> bool:
+    """A captured tensor is evidence even when its legitimate length is zero."""
+
+    return isinstance(value, torch.Tensor)
+
+
+def _is_tensor_list_evidence(value: Any) -> bool:
+    """Upstream map vectors are captured as a non-empty list of tensors."""
+
+    return isinstance(value, list) and bool(value) and all(_is_tensor_evidence(item) for item in value)
+
+
+def _is_valid_native_input(key: str, value: Any) -> bool:
+    if key in _TENSOR_NATIVE_INPUTS:
+        return _is_tensor_evidence(value)
+    if key == "history_trajectory":
+        return _is_tensor_evidence(value) or _is_tensor_list_evidence(value)
+    return isinstance(value, (Mapping, list)) and _has_evidence(value)
+
+
+def _has_coherent_map_triplet(img_bbox: Mapping[str, Any]) -> bool:
+    canonical, upstream = _MAP_OUTPUT_TRIPLETS
+    present = [tuple(key in img_bbox for key in triplet) for triplet in (canonical, upstream)]
+    if present.count((True, True, True)) != 1 or any(
+        any(values) and values != (True, True, True) for values in present
+    ):
+        return False
+    if present[0] == (True, True, True):
+        return all(_is_tensor_evidence(img_bbox[key]) for key in canonical)
+    return (
+        _is_tensor_list_evidence(img_bbox["vectors"])
+        and _is_tensor_evidence(img_bbox["scores"])
+        and _is_tensor_evidence(img_bbox["labels"])
+    )
 
 
 def _has_evidence(value: Any) -> bool:
