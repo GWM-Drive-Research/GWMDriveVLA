@@ -40,10 +40,31 @@ VLM_MOMENTS = [
 ]
 UNI_MOMENTS = [
     ("backbone.weight", 0.11),
-    ("vlm_adapter.weight", 0.33),
-    ("planning_head.weight", 0.44),
-    ("planning_head.bias", 0.22),
+    ("planning_head.weight", 0.33),
+    ("planning_head.bias", 0.44),
+    ("vlm_adapter.weight", 0.22),
 ]
+ACTION_GROUP = (
+    tuple(name for name, _ in ACTION_MOMENTS),
+    0.005050000000000001,
+    0.0,
+    None,
+)
+VLM_GROUP = (
+    tuple(name for name, _ in VLM_MOMENTS),
+    0.019402956945780495,
+    0.0,
+    None,
+)
+UNI_GROUPS = [[
+    (
+        ("backbone.weight", "planning_head.weight", "planning_head.bias"),
+        0.014444150891285808,
+        0.004,
+        0.02,
+    ),
+    (("vlm_adapter.weight",), 0.007222075445642904, 0.001, 0.01),
+]]
 
 
 class _StatefulScaler:
@@ -167,14 +188,14 @@ class _UniOracleTrainer(BaseTrainer):
                 {
                     "params": [
                         model.backbone.weight,
-                        model.vlm_adapter.weight,
                         model.planning_head.weight,
+                        model.planning_head.bias,
                     ],
                     "lr": 0.02,
                     "weight_decay": 0.004,
                 },
                 {
-                    "params": [model.planning_head.bias],
+                    "params": [model.vlm_adapter.weight],
                     "lr": 0.01,
                     "weight_decay": 0.001,
                 },
@@ -240,11 +261,33 @@ def _assert_optimizer_moments(
         )
 
 
+def _assert_optimizer_groups(
+    trainer: BaseTrainer,
+    expected: list[list[tuple[tuple[str, ...], float, float, float | None]]],
+) -> None:
+    assert len(trainer.optimizers) == len(expected)
+    for optimizer, expected_groups in zip(trainer.optimizers, expected, strict=True):
+        assert len(optimizer.param_groups) == len(expected_groups)
+        for group, (names, learning_rate, weight_decay, initial_lr) in zip(
+            optimizer.param_groups, expected_groups, strict=True
+        ):
+            assert _parameter_names(trainer.model, group["params"]) == list(names)
+            assert float(group["lr"]) == pytest.approx(learning_rate)
+            assert float(group["weight_decay"]) == pytest.approx(weight_decay)
+            if initial_lr is None:
+                assert "initial_lr" not in group
+            else:
+                assert float(group["initial_lr"]) == pytest.approx(initial_lr)
+
+
 def _assert_legacy_load(
     trainer: BaseTrainer,
     fixture_name: str,
     *,
     expected_moments: list[list[tuple[str, float]]],
+    expected_groups: list[
+        list[tuple[tuple[str, ...], float, float, float | None]]
+    ],
 ) -> Mapping[str, Any]:
     path, checkpoint = _trusted_fixture(fixture_name)
     trainer.scaler = _StatefulScaler()
@@ -259,6 +302,7 @@ def _assert_legacy_load(
         torch.testing.assert_close(value, checkpoint["model"][name])
     assert len(trainer.optimizers) == len(checkpoint["optimizers"])
     assert len(trainer.schedulers) == len(checkpoint["schedulers"])
+    _assert_optimizer_groups(trainer, expected_groups)
     _assert_optimizer_moments(_optimizer_moments(trainer), expected_moments)
     for index, scheduler in enumerate(trainer.schedulers):
         assert scheduler.optimizer is trainer.optimizers[index]
@@ -290,7 +334,10 @@ def test_committed_drivemoe_legacy_framework_checkpoints_load_exactly(
     )
 
     _assert_legacy_load(
-        trainer, fixture_name, expected_moments=expected_moments
+        trainer,
+        fixture_name,
+        expected_moments=expected_moments,
+        expected_groups=[[ACTION_GROUP]] + ([[VLM_GROUP]] if train_vlm else []),
     )
     assert (
         model.joint_model.mixtures.action.shared_weight
@@ -312,6 +359,7 @@ def test_committed_unidrivevla_legacy_framework_checkpoint_loads_exactly() -> No
         trainer,
         "unidrivevla_legacy.pt",
         expected_moments=[UNI_MOMENTS],
+        expected_groups=UNI_GROUPS,
     )
 
 
@@ -411,6 +459,15 @@ def test_new_framework_checkpoint_round_trips_metadata_and_ordered_state(
     source = _framework_trainer(optimizer_count=optimizer_count, value=3.0)
     _seed_framework_state(source)
     expected_moments = _optimizer_moments(source)
+    expected_groups = (
+        [[(("first", "second"), 0.01, 0.01, 0.01)]]
+        if optimizer_count == 1
+        else [
+            [(("first",), 0.01, 0.01, 0.01)],
+            [(("second",), 0.02, 0.01, 0.02)],
+        ]
+    )
+    _assert_optimizer_groups(source, expected_groups)
     path = source.save_checkpoint(tmp_path / f"framework-{optimizer_count}.pt")
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
 
@@ -431,6 +488,7 @@ def test_new_framework_checkpoint_round_trips_metadata_and_ordered_state(
     assert list(target.model.state_dict()) == list(checkpoint["model"])
     for name, value in target.model.state_dict().items():
         torch.testing.assert_close(value, checkpoint["model"][name])
+    _assert_optimizer_groups(target, expected_groups)
     _assert_optimizer_moments(_optimizer_moments(target), expected_moments)
     for index, scheduler in enumerate(target.schedulers):
         assert scheduler.optimizer is target.optimizers[index]
