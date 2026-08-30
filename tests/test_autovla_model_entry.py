@@ -556,9 +556,7 @@ def test_public_build_uses_convention_and_removes_only_autovla_legacy_entry():
     components = models_package.resolve_model_components("AutoVLA")
     assert "autovla" not in models_package.LEGACY_TRAINER_SPECS
     assert "autovla" not in models_package.TRAINER_SPECS
-    assert models_package.LEGACY_TRAINER_SPECS == {
-        "unidrivevla": "cwmdrivevla.models.unidrivevla.trainer:UniDriveVLATrainer",
-    }
+    assert models_package.LEGACY_TRAINER_SPECS == {}
     assert components.model_class is entry.AutoVLAModel
     assert components.processor_class is AutoVLAProcessor
     assert components.trainer_class is AutoVLATrainer

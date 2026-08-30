@@ -143,6 +143,12 @@ class BaseTrainer:
         self.train_loader = train_loader
         self.eval_loader = eval_loader
         self.eval_only = train_loader is None and eval_loader is not None and optimizer is None
+        self.gradient_accumulation_steps = int(
+            trainer_cfg.get("GRADIENT_ACCUMULATION_STEPS", 1)
+        )
+        if self.gradient_accumulation_steps <= 0:
+            raise ValueError("TRAINER.GRADIENT_ACCUMULATION_STEPS must be positive")
+        self.global_step = 0
         broadcast_on_init = bool(trainer_cfg.get("BROADCAST_MODEL_ON_INIT", True))
         if not broadcast_on_init and not self.eval_only:
             raise ValueError(
@@ -159,11 +165,6 @@ class BaseTrainer:
             self.optimizers = self._normalize_optimizers(configured)
             self.optimizer = self.optimizers[0]
             self.schedulers = self._normalize_schedulers(self._build_schedulers())
-        self.gradient_accumulation_steps = int(
-            trainer_cfg.get("GRADIENT_ACCUMULATION_STEPS", 1)
-        )
-        if self.gradient_accumulation_steps <= 0:
-            raise ValueError("TRAINER.GRADIENT_ACCUMULATION_STEPS must be positive")
         self.max_grad_norm = trainer_cfg.get("MAX_GRAD_NORM")
         self.grad_norm_type = float(trainer_cfg.get("GRAD_NORM_TYPE", 2.0))
         self.gradient_clip_algorithm = str(
@@ -171,7 +172,6 @@ class BaseTrainer:
         ).lower()
         if self.gradient_clip_algorithm not in {"norm", "value"}:
             raise ValueError("TRAINER.GRADIENT_CLIP_ALGORITHM must be 'norm' or 'value'")
-        self.global_step = 0
         amp_dtype_name = str(trainer_cfg.get("AMP_DTYPE", "float16")).lower()
         amp_dtypes = {
             name: value for name, value in _FLOAT_DTYPES.items() if value != torch.float32

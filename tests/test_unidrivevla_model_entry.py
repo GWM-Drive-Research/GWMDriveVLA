@@ -14,6 +14,7 @@ import torch
 import yaml
 
 from cwmdrivevla.engine import DistributedContext
+import cwmdrivevla.models as models_package
 from cwmdrivevla.utils.config import ModelConfigError
 
 
@@ -103,6 +104,19 @@ print(json.dumps({
         "processor": "UniDriveVLAProcessor",
         "heavy": [],
     }
+
+
+def test_public_discovery_uses_unidrive_convention_without_legacy_dispatch():
+    trainer_module = importlib.import_module(
+        "cwmdrivevla.models.unidrivevla.trainer"
+    )
+    components = models_package.resolve_model_components("UniDriveVLA")
+
+    assert "unidrivevla" not in models_package.LEGACY_TRAINER_SPECS
+    assert "unidrivevla" not in models_package.TRAINER_SPECS
+    assert components.model_class is _entry().UniDriveVLAModel
+    assert components.trainer_class is trainer_module.UniDriveVLATrainer
+    assert models_package.trainer_class("UniDriveVLA") is trainer_module.UniDriveVLATrainer
 
 
 def test_from_config_delegates_runtime_construction_and_keeps_gpu_diagnostics(monkeypatch):

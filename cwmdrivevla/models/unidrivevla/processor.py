@@ -376,4 +376,7 @@ class UniDriveVLAProcessor(BaseProcessor):
             output["ego_status_mask"] = torch.as_tensor(ego_state["valid_mask"])
 
 
-__all__ = ["UniDriveVLAProcessor"]
+Processor = UniDriveVLAProcessor
+
+
+__all__ = ["Processor", "UniDriveVLAProcessor"]

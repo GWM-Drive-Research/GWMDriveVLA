@@ -46,6 +46,58 @@ class _SingleOptimizerTrainer(BaseTrainer):
         return None
 
 
+class _InitializationOrderTrainer(BaseTrainer):
+    def build_optimizer(self):
+        self.initialization_events = [
+            ("optimizer", self.gradient_accumulation_steps, self.global_step)
+        ]
+        return torch.optim.SGD(self.model.parameters(), lr=0.1)
+
+    def build_scheduler(self):
+        self.initialization_events.append(
+            ("scheduler", self.gradient_accumulation_steps, self.global_step)
+        )
+        return None
+
+
+def test_accumulation_and_global_step_exist_before_optimizer_policy_hooks():
+    trainer = _InitializationOrderTrainer(
+        {
+            "MODEL": {"NAME": "Train"},
+            "TRAINER": {"GRADIENT_ACCUMULATION_STEPS": 2},
+        },
+        model_class=_TrainModel,
+        train_loader=[_batch()],
+        device="cpu",
+    )
+
+    assert trainer.initialization_events == [
+        ("optimizer", 2, 0),
+        ("scheduler", 2, 0),
+    ]
+
+
+def test_invalid_accumulation_fails_before_optimizer_construction():
+    calls = []
+
+    class MustNotBuildTrainer(BaseTrainer):
+        def build_optimizer(self):
+            calls.append("optimizer")
+            return torch.optim.SGD(self.model.parameters(), lr=0.1)
+
+    with pytest.raises(ValueError, match="GRADIENT_ACCUMULATION_STEPS.*positive"):
+        MustNotBuildTrainer(
+            {
+                "MODEL": {"NAME": "Train"},
+                "TRAINER": {"GRADIENT_ACCUMULATION_STEPS": 0},
+            },
+            model_class=_TrainModel,
+            train_loader=[_batch()],
+            device="cpu",
+        )
+    assert calls == []
+
+
 def test_build_hooks_create_one_optimizer_before_no_scheduler():
     trainer = _SingleOptimizerTrainer(
         {"MODEL": {"NAME": "Train"}},

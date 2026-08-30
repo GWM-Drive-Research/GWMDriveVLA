@@ -19,9 +19,7 @@ from .discovery import (
 )
 
 
-LEGACY_TRAINER_SPECS = {
-    "unidrivevla": "cwmdrivevla.models.unidrivevla.trainer:UniDriveVLATrainer",
-}
+LEGACY_TRAINER_SPECS = {}
 TRAINER_SPECS = LEGACY_TRAINER_SPECS
 
 
