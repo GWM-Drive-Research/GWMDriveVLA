@@ -72,11 +72,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         summary = trainer.predict(output_dir=args.output_dir)
         if context.is_main:
             run = {"mode": "inference", "sample_count": summary.sample_count}
-            runtime_num_gpus = getattr(trainer, "runtime_num_gpus", None)
+            runtime_num_gpus = getattr(trainer.model, "runtime_num_gpus", None)
             if isinstance(runtime_num_gpus, int):
                 run["runtime_num_gpus"] = runtime_num_gpus
                 run["configured_num_gpus"] = getattr(
-                    trainer, "configured_num_gpus", None
+                    trainer.model, "configured_num_gpus", None
                 )
             write_run_manifest(
                 args.output_dir,

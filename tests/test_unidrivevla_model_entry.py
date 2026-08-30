@@ -112,8 +112,6 @@ def test_public_discovery_uses_unidrive_convention_without_legacy_dispatch():
     )
     components = models_package.resolve_model_components("UniDriveVLA")
 
-    assert "unidrivevla" not in models_package.LEGACY_TRAINER_SPECS
-    assert "unidrivevla" not in models_package.TRAINER_SPECS
     assert components.model_class is _entry().UniDriveVLAModel
     assert components.trainer_class is trainer_module.UniDriveVLATrainer
     assert models_package.trainer_class("UniDriveVLA") is trainer_module.UniDriveVLATrainer

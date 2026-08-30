@@ -551,12 +551,9 @@ def test_processor_from_model_builds_scoped_objects_without_leaking_them(tmp_pat
     assert not hasattr(model, "training_batch_builder")
 
 
-def test_public_build_uses_convention_and_removes_only_autovla_legacy_entry():
+def test_public_build_uses_convention():
     entry = _entry()
     components = models_package.resolve_model_components("AutoVLA")
-    assert "autovla" not in models_package.LEGACY_TRAINER_SPECS
-    assert "autovla" not in models_package.TRAINER_SPECS
-    assert models_package.LEGACY_TRAINER_SPECS == {}
     assert components.model_class is entry.AutoVLAModel
     assert components.processor_class is AutoVLAProcessor
     assert components.trainer_class is AutoVLATrainer

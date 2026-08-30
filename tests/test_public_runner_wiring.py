@@ -12,6 +12,7 @@ import torch
 import cwmdrivevla.datasets as datasets_package
 import cwmdrivevla.models as models_package
 from cwmdrivevla.engine.distributed import DistributedContext
+from cwmdrivevla.engine.trainer import BaseTrainer
 from cwmdrivevla.utils.config import load_config
 from tools import eval as eval_tool
 from tools import inference as inference_tool
@@ -234,3 +235,33 @@ def test_public_runners_keep_train_inference_and_evaluation_independent(
         ("initialize", context),
         ("finalize", context),
     ]
+
+
+@pytest.mark.parametrize(
+    ("runner", "mode"),
+    ((train_tool, "train"), (inference_tool, "inference")),
+)
+def test_gpu_diagnostics_come_from_trainer_model(
+    tmp_path,
+    toy_public_runtime,
+    monkeypatch,
+    runner,
+    mode,
+):
+    components = models_package.resolve_model_components("toy")
+    monkeypatch.setattr(components.model_class, "runtime_num_gpus", 2, raising=False)
+    monkeypatch.setattr(components.model_class, "configured_num_gpus", 8, raising=False)
+    monkeypatch.setattr(BaseTrainer, "runtime_num_gpus", 99, raising=False)
+    monkeypatch.setattr(BaseTrainer, "configured_num_gpus", 999, raising=False)
+    output_dir = tmp_path / mode
+    arguments = ["--config", str(TRAIN_CONFIG), "--output-dir", str(output_dir)]
+    if mode == "train":
+        arguments.extend(("--max-steps", "1"))
+
+    assert runner.main(arguments) == 0
+
+    manifest = json.loads(
+        (output_dir / "run_manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest["run"]["runtime_num_gpus"] == 2
+    assert manifest["run"]["configured_num_gpus"] == 8

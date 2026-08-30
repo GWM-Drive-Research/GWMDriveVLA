@@ -58,12 +58,6 @@ class _ToyLoader:
         yield _canonical_batch()
 
 
-class _LegacySentinelTrainer:
-    def __init__(self, config, **kwargs):
-        self.config = config
-        self.kwargs = kwargs
-
-
 @pytest.fixture
 def toy_convention_package(monkeypatch):
     prefix = "cwmdrivevla.models.toy"
@@ -124,19 +118,6 @@ def test_toy_convention_package_teardown_removes_all_import_state(monkeypatch):
         for module_name in sys.modules
     )
     assert find_spec(prefix) is None
-
-
-def test_live_legacy_entry_remains_first(monkeypatch):
-    spec = f"{__name__}:_LegacySentinelTrainer"
-    monkeypatch.setitem(models_package.LEGACY_TRAINER_SPECS, "toy", spec)
-    config = {"MODEL": {"NAME": "toy"}}
-
-    trainer = build_trainer(config, marker="legacy")
-
-    assert trainer_class("toy") is _LegacySentinelTrainer
-    assert isinstance(trainer, _LegacySentinelTrainer)
-    assert trainer.config == config
-    assert trainer.kwargs == {"marker": "legacy"}
 
 
 def test_trainer_free_convention_model_trains_checkpoints_predicts_and_evaluates(

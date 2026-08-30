@@ -6,7 +6,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import sys
 from typing import Any
 
 import torch
@@ -161,10 +160,10 @@ class BaseTrainer:
             self.optimizer: torch.optim.Optimizer | None = None
             self.schedulers: tuple[Any, ...] = ()
         else:
-            configured = optimizer if optimizer is not None else self._build_optimizers()
+            configured = optimizer if optimizer is not None else self.build_optimizer()
             self.optimizers = self._normalize_optimizers(configured)
             self.optimizer = self.optimizers[0]
-            self.schedulers = self._normalize_schedulers(self._build_schedulers())
+            self.schedulers = self._normalize_schedulers(self.build_scheduler())
         self.max_grad_norm = trainer_cfg.get("MAX_GRAD_NORM")
         self.grad_norm_type = float(trainer_cfg.get("GRAD_NORM_TYPE", 2.0))
         self.gradient_clip_algorithm = str(
@@ -308,31 +307,6 @@ class BaseTrainer:
     ) -> NativeBatch:
         return self.processor.prepare(canonical_batch, training=training)
 
-    def forward_native(self, native_batch: NativeBatch, *, training: bool) -> Any:
-        del training
-        return self.model(native_batch)
-
-    def compute_loss(
-        self,
-        native_output: Any,
-        native_batch: NativeBatch,
-        canonical_batch: Mapping[str, Any],
-    ) -> LossResult:
-        del canonical_batch
-        return self.model.get_loss(native_output, native_batch)
-
-    def decode_predictions(
-        self,
-        native_output: Any,
-        native_batch: NativeBatch,
-        canonical_batch: Mapping[str, Any],
-    ) -> list[TaskPrediction]:
-        return self.model.get_predictions(
-            native_output,
-            native_batch,
-            canonical_batch,
-        )
-
     @property
     def native_device(self) -> torch.device:
         return next(self.model.parameters(), torch.empty(0, device=self.device)).device
@@ -341,11 +315,11 @@ class BaseTrainer:
         broadcast_buffers(self.model, self.distributed)
         native_batch = self.prepare_batch(canonical_batch, training=True)
         native_batch = move_to_device(native_batch, self.native_device)
-        native_output = self._forward_native(native_batch, training=True)
-        result = self._compute_loss(native_output, native_batch, canonical_batch)
+        native_output = self.model(native_batch)
+        result = self.model.get_loss(native_output, native_batch)
         if not isinstance(result, LossResult):
             raise TypeError(
-                f"{type(self).__name__}.compute_loss must return LossResult, "
+                f"{type(self.model).__name__}.get_loss must return LossResult, "
                 f"got {type(result).__name__}"
             )
         return result
@@ -356,13 +330,13 @@ class BaseTrainer:
     ) -> list[TaskPrediction]:
         native_batch = self.prepare_batch(canonical_batch, training=False)
         native_batch = move_to_device(native_batch, self.native_device)
-        native_output = self._forward_native(native_batch, training=False)
-        predictions = self._decode_predictions(
+        native_output = self.model(native_batch)
+        predictions = self.model.get_predictions(
             native_output, native_batch, canonical_batch
         )
         if not isinstance(predictions, list):
             raise TypeError(
-                f"{type(self).__name__}.decode_predictions must return a list, "
+                f"{type(self.model).__name__}.get_predictions must return a list, "
                 f"got {type(predictions).__name__}"
             )
         return predictions
@@ -388,90 +362,6 @@ class BaseTrainer:
 
     def build_scheduler(self) -> Any:
         return None
-
-    @staticmethod
-    def _method_is_overridden(instance: "BaseTrainer", name: str) -> bool:
-        return getattr(type(instance), name) is not getattr(BaseTrainer, name)
-
-    @staticmethod
-    def _live_legacy_trainer_types() -> frozenset[tuple[str, str]]:
-        models_package = sys.modules.get("cwmdrivevla.models")
-        specs = getattr(models_package, "LEGACY_TRAINER_SPECS", None)
-        if not isinstance(specs, Mapping):
-            return frozenset()
-        identities = set()
-        for spec in specs.values():
-            if not isinstance(spec, str):
-                continue
-            module_name, separator, class_name = spec.partition(":")
-            if separator and module_name and class_name and ":" not in class_name:
-                identities.add((module_name, class_name))
-        return frozenset(identities)
-
-    def _is_legacy_trainer(self) -> bool:
-        eligible = self._live_legacy_trainer_types()
-        return any(
-            (value.__module__, value.__name__) in eligible
-            for value in type(self).__mro__
-        )
-
-    def _forward_native(self, native_batch: NativeBatch, *, training: bool) -> Any:
-        if self._is_legacy_trainer() and self._method_is_overridden(
-            self, "forward_native"
-        ):
-            return self.forward_native(native_batch, training=training)
-        return BaseTrainer.forward_native(self, native_batch, training=training)
-
-    def _compute_loss(
-        self,
-        native_output: Any,
-        native_batch: NativeBatch,
-        canonical_batch: Mapping[str, Any],
-    ) -> LossResult:
-        if self._is_legacy_trainer() and self._method_is_overridden(
-            self, "compute_loss"
-        ):
-            return self.compute_loss(native_output, native_batch, canonical_batch)
-        return BaseTrainer.compute_loss(
-            self, native_output, native_batch, canonical_batch
-        )
-
-    def _decode_predictions(
-        self,
-        native_output: Any,
-        native_batch: NativeBatch,
-        canonical_batch: Mapping[str, Any],
-    ) -> list[TaskPrediction]:
-        if self._is_legacy_trainer() and self._method_is_overridden(
-            self, "decode_predictions"
-        ):
-            return self.decode_predictions(
-                native_output, native_batch, canonical_batch
-            )
-        return BaseTrainer.decode_predictions(
-            self, native_output, native_batch, canonical_batch
-        )
-
-    def _build_optimizers(
-        self,
-    ) -> torch.optim.Optimizer | Iterable[torch.optim.Optimizer]:
-        if self._method_is_overridden(self, "build_optimizer"):
-            return self.build_optimizer()
-        if self._is_legacy_trainer():
-            if self._method_is_overridden(self, "configure_optimizers"):
-                return self.configure_optimizers()
-            if self._method_is_overridden(self, "configure_optimizer"):
-                return self.configure_optimizer()
-        return self.build_optimizer()
-
-    def _build_schedulers(self) -> Any:
-        if self._method_is_overridden(self, "build_scheduler"):
-            return self.build_scheduler()
-        if self._is_legacy_trainer() and self._method_is_overridden(
-            self, "configure_schedulers"
-        ):
-            return self.configure_schedulers()
-        return self.build_scheduler()
 
     @staticmethod
     def _normalize_optimizers(
@@ -518,15 +408,6 @@ class BaseTrainer:
         ):
             raise TypeError("scheduler hook returned a non-scheduler value")
         return values
-
-    def configure_optimizer(self) -> torch.optim.Optimizer:
-        return BaseTrainer.build_optimizer(self)
-
-    def configure_optimizers(self) -> torch.optim.Optimizer | Iterable[torch.optim.Optimizer]:
-        return self.configure_optimizer()
-
-    def configure_schedulers(self) -> Any:
-        return None
 
     def backward_and_step(self, loss: torch.Tensor, micro_step: int) -> bool:
         self.scaler.scale(loss / self.gradient_accumulation_steps).backward()
