@@ -2,7 +2,9 @@
 
 Date: 2026-08-30
 
-Code under test: `a98dd14` (`codex/fix-release-readiness`)
+Merged code under test: `3237a3e` (`codex/integrate-remote-release`)
+
+Refactor parent: `7820d3b`; concurrent evaluation-fix parent: `b1c9fbd`
 
 Pre-refactor oracle: `0ffc0359b3691d1551952985d02cafdbb98c59c8`
 
@@ -14,14 +16,14 @@ has been reproduced.
 
 | Gate | Status | Evidence or blocker |
 |---|---|---|
-| Clean-checkout tracked test suite | pass | 315 tests passed in 41.56 s |
+| Clean-checkout tracked test suite | pass | 322 tests passed and 1 optional-stack test skipped in 40.56 s |
 | Real two-rank Gloo integration subset | pass | 3 tests passed in 14.04 s |
 | Package, import, and CLI release gate | pass | editable install, four-model discovery, `train.py`, `inference.py`, `eval.py`, and installed `cwmdrivevla-eval` help all exited 0 |
 | Source-containment audit | pass | no obsolete Trainer-dispatch symbols and no runtime repository-level `third_party` imports |
 | Server checkout synchronization | not run | password-free SSH authentication failed; no source was transferred |
 | Server dependency-light suite | not run | same authentication blocker |
 | OpenDriveVLA + nuScenes, two GPUs, current/pre-refactor/upstream, 100 samples | not run | mandatory server/GPU gate was unreachable in this run |
-| AutoVLA + NAVSIM | not run | server assets and runtime could not be inspected; the candidate commit also has no tracked `cfgs/autovla/navsim_inference.yaml` |
+| AutoVLA + NAVSIM | not run | tracked experiment and cluster script are present, but server assets and runtime could not be inspected |
 | AutoVLA + nuScenes | not run | server checkpoint/export/runtime inventory could not be refreshed |
 | DriveMoE + Bench2Drive open loop | not run | server Stage-2 checkpoint/window/runtime inventory could not be refreshed |
 | UniDriveVLA Stage-3 2B + nuScenes | not run | server Stage-1 VLM, OccVAE, anchors, info/cache, and runtime inventory could not be refreshed |
@@ -34,11 +36,11 @@ current-commit three-way parity run.
 
 ## Local evidence
 
-Verification ran from a detached clean worktree at commit `a98dd14`, not from
-the development worktree containing local cluster files.
+Verification ran from a clean integration worktree at commit `3237a3e`, not
+from the development worktree containing local files.
 
 ```text
-tracked suite:       315 passed in 41.56s
+tracked suite:       322 passed, 1 skipped in 40.56s
 two-rank Gloo:       3 passed in 14.04s
 trainer surface:     4 passed in 2.55s
 available models:    ('autovla', 'drivemoe', 'opendrivevla', 'unidrivevla')
@@ -46,6 +48,10 @@ compileall:          pass
 editable install:    pass
 git diff --check:    pass
 ```
+
+The skip is the OpenDriveVLA Shapely compatibility test when its optional map
+stack is unavailable. The test runs normally in the method environment and no
+production check was skipped.
 
 The three real-process tests cover AutoVLA's distributed Lightning-service
 bridge, prediction gathering/main-rank writing, and UniDriveVLA temporal-state
@@ -56,7 +62,7 @@ coverage, not a substitute for CUDA/custom-operator execution.
 
 ## Server blocker
 
-Target checkout and environment:
+Target checkout and the previously identified OpenDriveVLA environment:
 
 ```text
 /file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLA
@@ -90,9 +96,9 @@ Then run the current candidate on two GPUs:
 
 ```bash
 REPO=/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLA
-ENV=/file_system/goosefsx/whu/users/qian.zhou/miniconda3/envs/cwm-navsim-opendrivevla
+OPENDRIVEVLA_ENV=/file_system/goosefsx/whu/users/qian.zhou/miniconda3/envs/cwm-navsim-opendrivevla
 cd "$REPO"
-CUDA_VISIBLE_DEVICES=0,1 "$ENV/bin/torchrun" \
+CUDA_VISIBLE_DEVICES=0,1 "$OPENDRIVEVLA_ENV/bin/torchrun" \
   --standalone --nproc_per_node=2 \
   tools/inference.py \
   --config cfgs/opendrivevla/nuscenes_inference.yaml \
@@ -115,32 +121,44 @@ only in this parity override.
 
 Each command needs a local override containing real paths and a small fixed
 `DATALOADER.MAX_SAMPLES`. It must be compared with the corresponding maintained
-official route before being called parity.
+official route before being called parity. The three environment paths below
+are explicit placeholders because they could not be inventoried in this run;
+verify and replace each one independently.
 
 ```bash
+AUTOVLA_ENV=/path/to/verified/autovla/environment
+DRIVEMOE_ENV=/path/to/verified/drivemoe/environment
+UNIDRIVEVLA_ENV=/path/to/verified/unidrivevla/environment
+
+# AutoVLA + NAVSIM navtest
+"$AUTOVLA_ENV/bin/torchrun" --standalone --nproc_per_node=2 tools/inference.py \
+  --config cfgs/autovla/navsim_inference.yaml \
+  --config cfgs/cluster/autovla_navsim_eval.yaml \
+  --output-dir output/refactor_autovla_navsim_smoke
+
 # AutoVLA + nuScenes SFT open-loop
-"$ENV/bin/torchrun" --standalone --nproc_per_node=2 tools/inference.py \
+"$AUTOVLA_ENV/bin/torchrun" --standalone --nproc_per_node=2 tools/inference.py \
   --config cfgs/autovla/nuscenes_sft_eval.yaml \
   --config /path/to/autovla_nuscenes_smoke.yaml \
   --output-dir output/refactor_autovla_nuscenes_smoke
 
 # DriveMoE + Bench2Drive official open-loop action/router inference
-"$ENV/bin/torchrun" --standalone --nproc_per_node=2 tools/inference.py \
+"$DRIVEMOE_ENV/bin/torchrun" --standalone --nproc_per_node=2 tools/inference.py \
   --config cfgs/drivemoe/bench2drive_open_loop_eval.yaml \
   --config /path/to/drivemoe_bench2drive_smoke.yaml \
   --output-dir output/refactor_drivemoe_bench2drive_smoke
 
 # UniDriveVLA final released Stage-3 2B + nuScenes
-"$ENV/bin/torchrun" --standalone --nproc_per_node=2 tools/inference.py \
+"$UNIDRIVEVLA_ENV/bin/torchrun" --standalone --nproc_per_node=2 tools/inference.py \
   --config cfgs/unidrivevla/nuscenes_stage3_2b_inference.yaml \
   --config /path/to/unidrivevla_nuscenes_smoke.yaml \
   --output-dir output/refactor_unidrivevla_nuscenes_smoke
 ```
 
-AutoVLA NAVSIM additionally needs a reviewed, tracked inference experiment
-YAML, the official NAVSIM scene logs/sensor blobs (or its exact exported
-AutoVLA dataset), its checkpoint/codebook/Qwen assets, and the official NAVSIM
-metric runtime. A local untracked draft is not release evidence.
+AutoVLA NAVSIM has a tracked inference YAML and cluster launcher after the
+concurrent evaluation-fix merge. It still needs the official NAVSIM scene
+logs/sensor blobs (or its exact exported AutoVLA dataset), checkpoint,
+codebook/Qwen assets, and official NAVSIM metric runtime.
 
 DriveMoE needs the official Stage-2 checkpoint, matching horizon/conditioning,
 official Bench2Drive window export, and `b2d_statistics.json`. UniDriveVLA 2B
@@ -160,5 +178,5 @@ framework construction smoke must remain labeled as such.
 
 The refactor's local architecture and dependency-light gates pass. Real
 two-GPU official-weight result consistency remains unverified for commit
-`a98dd14` because the server could not be authenticated non-interactively. No
+`3237a3e` because the server could not be authenticated non-interactively. No
 claim of four-model paper-metric consistency is made by this record.
