@@ -54,12 +54,12 @@ model package. Runtime code does not depend on a repository-level
 
 ## Supported Integrations
 
-| Method | Reproduced route | Public experiments |
+| Method | Maintained scope | Public experiments |
 |---|---|---|
 | [AutoVLA](https://github.com/ucla-mobility/AutoVLA) | NAVSIM/nuPlan SFT, NAVSIM GRPO, and nuScenes SFT open-loop | [`cfgs/autovla`](cfgs/autovla) |
 | [DriveMoE](https://github.com/Thinklab-SJTU/DriveMoE) | Bench2Drive stage-1/stage-2 training and open-loop action/router inference | [`cfgs/drivemoe`](cfgs/drivemoe) |
-| [OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA) | nuScenes online raw/temporal inference with optional UniAD caches, plus NAVSIM feature caches | [`cfgs/opendrivevla`](cfgs/opendrivevla) |
-| [UniDriveVLA](https://github.com/xiaomi-research/unidrivevla) | released Stage-3 nuScenes open-loop; Bench2Drive paper results remain official CARLA closed-loop runs | [`cfgs/unidrivevla`](cfgs/unidrivevla) |
+| [OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA) | nuScenes inference; NAVSIM feature-cache compatibility (not an upstream metric-parity claim) | [`cfgs/opendrivevla`](cfgs/opendrivevla) |
+| [UniDriveVLA](https://github.com/xiaomi-research/unidrivevla) | released Stage-3 nuScenes open-loop; Bench2Drive only at the paper's official CARLA closed-loop boundary | [`cfgs/unidrivevla`](cfgs/unidrivevla) |
 
 The OpenDriveVLA 100-sample gate is migration/parity evidence, not proof of a
 full-validation official metric on a route that upstream does not expose in
