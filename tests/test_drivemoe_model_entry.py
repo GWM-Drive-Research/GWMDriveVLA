@@ -23,6 +23,18 @@ def _entry():
     return importlib.import_module("cwmdrivevla.models.drivemoe.drivemoe")
 
 
+@pytest.fixture
+def isolated_eval_resolver_ownership():
+    ownership = _entry()._OWN_EVAL_RESOLVERS
+    snapshot = ownership.copy()
+    try:
+        yield
+    finally:
+        ownership.clear()
+        ownership.update(snapshot)
+        assert ownership == snapshot
+
+
 def _single_context() -> DistributedContext:
     return DistributedContext(False, 0, 1, 0, torch.device("cpu"), None)
 
@@ -245,7 +257,7 @@ def test_safe_eval_rejects_non_arithmetic(expression):
 
 
 def test_scoped_config_loader_rejects_foreign_eval_resolver_and_restores_cwd(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, isolated_eval_resolver_ownership
 ):
     entry = _entry()
     config_file = tmp_path / "official.yaml"
@@ -259,6 +271,11 @@ def test_scoped_config_loader_rejects_foreign_eval_resolver_and_restores_cwd(
         def has_resolver(name):
             assert name == "eval"
             return True
+
+        @classmethod
+        def _get_resolver(cls, name):
+            assert name == "eval"
+            return cls.resolver
 
         @staticmethod
         def load(path):
@@ -275,7 +292,7 @@ def test_scoped_config_loader_rejects_foreign_eval_resolver_and_restores_cwd(
 
 
 def test_scoped_config_loader_restores_cwd_and_resolves_all_asset_paths(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, isolated_eval_resolver_ownership
 ):
     entry = _entry()
     root = tmp_path / "official-root"
@@ -299,7 +316,11 @@ def test_scoped_config_loader_restores_cwd_and_resolves_all_asset_paths(
 
         @classmethod
         def register_new_resolver(cls, name, resolver):
-            cls.resolver = resolver
+            cls.resolver = lambda *args, **kwargs: resolver(*args, **kwargs)
+
+        @classmethod
+        def _get_resolver(cls, name):
+            return cls.resolver
 
         @staticmethod
         def load(path):
@@ -343,7 +364,7 @@ def test_scoped_config_loader_restores_cwd_and_resolves_all_asset_paths(
 
 
 def test_scoped_config_loader_restores_cwd_when_omegacon_load_raises(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, isolated_eval_resolver_ownership
 ):
     entry = _entry()
     config_file = tmp_path / "official.yaml"
@@ -358,7 +379,11 @@ def test_scoped_config_loader_restores_cwd_when_omegacon_load_raises(
 
         @classmethod
         def register_new_resolver(cls, name, resolver):
-            cls.resolver = resolver
+            cls.resolver = lambda *args, **kwargs: resolver(*args, **kwargs)
+
+        @classmethod
+        def _get_resolver(cls, name):
+            return cls.resolver
 
         @staticmethod
         def load(path):
@@ -375,6 +400,58 @@ def test_scoped_config_loader_restores_cwd_when_omegacon_load_raises(
             }
         )
     assert Path.cwd() == previous
+
+
+def test_owned_eval_resolver_replacement_is_rejected_without_overwriting_foreign(
+    monkeypatch, tmp_path, isolated_eval_resolver_ownership
+):
+    entry = _entry()
+    config_file = tmp_path / "official.yaml"
+    config_file.write_text("ignored", encoding="utf-8")
+
+    class FakeOmega:
+        resolver = None
+
+        @classmethod
+        def has_resolver(cls, name):
+            return cls.resolver is not None
+
+        @classmethod
+        def register_new_resolver(cls, name, resolver):
+            cls.resolver = lambda *args, **kwargs: resolver(*args, **kwargs)
+
+        @classmethod
+        def _get_resolver(cls, name):
+            return cls.resolver
+
+        @staticmethod
+        def load(path):
+            return {"stage": 1, "horizon_steps": 2, "cond_steps": 5}
+
+        @staticmethod
+        def to_container(value, *, resolve):
+            return dict(value)
+
+        @staticmethod
+        def create(value):
+            return value
+
+    monkeypatch.setitem(sys.modules, "omegaconf", SimpleNamespace(OmegaConf=FakeOmega))
+    config = {
+        "OFFICIAL_CONFIG_FILE": str(config_file),
+        "WORKING_DIRECTORY": str(tmp_path),
+    }
+
+    entry._load_official_configuration(config)
+    owned = FakeOmega.resolver
+    entry._load_official_configuration(config)
+    assert FakeOmega.resolver is owned
+
+    foreign = lambda value: value  # noqa: E731
+    FakeOmega.resolver = foreign
+    with pytest.raises(ModelConfigError, match="foreign.*eval resolver"):
+        entry._load_official_configuration(config)
+    assert FakeOmega.resolver is foreign
 
 
 @pytest.mark.parametrize(
@@ -586,7 +663,6 @@ def test_released_configs_reject_unsupported_effective_model_features_before_nat
             },
             True,
         ),
-        ("framework", None, True),
         ("initializer", {"stage": 1, "horizon_steps": 999, "cond_steps": 999}, True),
         ("evaluation", {"stage": 2, "horizon_steps": 2, "cond_steps": 5}, True),
         ("initializer", {"stage": 2, "horizon_steps": 2, "cond_steps": 5}, False),
@@ -601,6 +677,27 @@ def test_checkpoint_metadata_context_contract(context, metadata, matches):
     else:
         with pytest.raises(ModelConfigError):
             call()
+
+
+def test_framework_context_rejects_official_three_field_schema():
+    with pytest.raises(ModelConfigError, match="framework metadata"):
+        _injected_model(stage=2).validate_checkpoint_metadata(
+            {"stage": 2, "horizon_steps": 2, "cond_steps": 5},
+            context="framework",
+        )
+
+
+def test_metadata_free_framework_checkpoint_is_default_off_and_explicitly_gated():
+    with pytest.raises(ModelConfigError, match="metadata-free"):
+        _injected_model(stage=2).validate_checkpoint_metadata(
+            None, context="framework"
+        )
+
+    compatible = _injected_model(
+        stage=2,
+        ALLOW_LEGACY_METADATA_FREE_FRAMEWORK_CHECKPOINT=True,
+    )
+    compatible.validate_checkpoint_metadata(None, context="framework")
 
 
 @pytest.mark.parametrize(
@@ -707,6 +804,46 @@ def test_checkpoint_shape_error_is_atomic_and_orig_mod_prefix_is_stripped(tmp_pa
     assert result.missing_keys == []
     assert result.unexpected_keys == []
     assert all(not torch.count_nonzero(value) for value in model.state_dict().values())
+
+
+def test_orig_mod_is_stripped_only_at_key_start_and_collision_is_atomic(tmp_path):
+    model = _injected_model(stage=2)
+    before = {name: value.clone() for name, value in model.state_dict().items()}
+    first = next(iter(before))
+    nested = dict(before)
+    nested.pop(first)
+    nested[first.replace(".", "._orig_mod.", 1)] = torch.zeros_like(before[first])
+    nested_path = tmp_path / "nested.pt"
+    torch.save(
+        {
+            "model": nested,
+            "stage": 2,
+            "horizon_steps": 2,
+            "cond_steps": 5,
+        },
+        nested_path,
+    )
+    with pytest.raises(ModelConfigError, match="key mismatch"):
+        model.load_official_checkpoint(nested_path, context="evaluation")
+    for name, value in model.state_dict().items():
+        torch.testing.assert_close(value, before[name])
+
+    colliding = dict(before)
+    colliding[f"_orig_mod.{first}"] = torch.zeros_like(before[first])
+    collision_path = tmp_path / "collision.pt"
+    torch.save(
+        {
+            "model": colliding,
+            "stage": 2,
+            "horizon_steps": 2,
+            "cond_steps": 5,
+        },
+        collision_path,
+    )
+    with pytest.raises(ModelConfigError, match="duplicate|collision"):
+        model.load_official_checkpoint(collision_path, context="evaluation")
+    for name, value in model.state_dict().items():
+        torch.testing.assert_close(value, before[name])
 
 
 def test_paligemma_preflight_requires_complete_shape_compatible_target_coverage(

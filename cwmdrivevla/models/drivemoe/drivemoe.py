@@ -23,7 +23,8 @@ from .normalization import load_statistics, recover_actions
 
 _TARGET_PREFIX = "src.model."
 _BUNDLED_TARGET_PREFIX = "cwmdrivevla.models.drivemoe.model."
-_OWN_EVAL_RESOLVERS: set[int] = set()
+_OWN_EVAL_RESOLVERS: dict[Any, Any] = {}
+_MISSING = object()
 _FRAMEWORK_METADATA_KEYS = frozenset(
     {"schema_version", "model", "stage", "horizon_steps", "cond_steps"}
 )
@@ -129,15 +130,19 @@ def _load_official_configuration(
     except ImportError as exc:
         raise ModelConfigError("DriveMoE construction requires omegaconf") from exc
 
-    omega_identity = id(OmegaConf)
     if OmegaConf.has_resolver("eval"):
-        if omega_identity not in _OWN_EVAL_RESOLVERS:
+        current_resolver = OmegaConf._get_resolver("eval")
+        owned_resolver = _OWN_EVAL_RESOLVERS.get(OmegaConf, _MISSING)
+        if owned_resolver is _MISSING or current_resolver is not owned_resolver:
             raise ModelConfigError(
                 "DriveMoE found a foreign global OmegaConf eval resolver; refusing to trust it"
             )
     else:
         OmegaConf.register_new_resolver("eval", _safe_arithmetic)
-        _OWN_EVAL_RESOLVERS.add(omega_identity)
+        current_resolver = OmegaConf._get_resolver("eval")
+        if current_resolver is None:
+            raise ModelConfigError("DriveMoE could not register its OmegaConf eval resolver")
+        _OWN_EVAL_RESOLVERS[OmegaConf] = current_resolver
 
     with _working_directory(working):
         config_path = _package_or_working_path(value, working)
@@ -274,6 +279,11 @@ class DriveMoEModel(BaseModel):
         self.model_processor = model_processor
         self.official_config = official_config
         self.statistics = load_statistics(statistics)
+        self.allow_legacy_metadata_free_framework_checkpoint = bool(
+            self.model_config.get(
+                "ALLOW_LEGACY_METADATA_FREE_FRAMEWORK_CHECKPOINT", False
+            )
+        )
         self.stage = self._required_current_integer("stage")
         self.horizon_steps = self._required_current_integer("horizon_steps")
         self.cond_steps = self._required_current_integer("cond_steps")
@@ -478,15 +488,25 @@ class DriveMoEModel(BaseModel):
     def validate_checkpoint_metadata(
         self, metadata: Mapping[str, Any] | None, *, context: str
     ) -> None:
-        if context == "framework" and metadata is None:
-            return
-        if not isinstance(metadata, Mapping):
-            raise ModelConfigError("DriveMoE checkpoint metadata must be a mapping")
-        values = (
-            _framework_metadata(metadata)
-            if "schema_version" in metadata or "model" in metadata
-            else _official_metadata(metadata)
-        )
+        if context == "framework":
+            if metadata is None:
+                if self.allow_legacy_metadata_free_framework_checkpoint:
+                    return
+                raise ModelConfigError(
+                    "DriveMoE metadata-free framework checkpoints require the explicit "
+                    "legacy compatibility gate"
+                )
+            if not isinstance(metadata, Mapping):
+                raise ModelConfigError("DriveMoE checkpoint metadata must be a mapping")
+            values = _framework_metadata(metadata)
+        else:
+            if not isinstance(metadata, Mapping):
+                raise ModelConfigError("DriveMoE checkpoint metadata must be a mapping")
+            values = (
+                _framework_metadata(metadata)
+                if "schema_version" in metadata or "model" in metadata
+                else _official_metadata(metadata)
+            )
         stage, horizon, conditioning = values
         if context == "initializer":
             if stage != 1:
@@ -539,10 +559,15 @@ class DriveMoEModel(BaseModel):
         state = checkpoint.get("model")
         if not isinstance(state, Mapping):
             raise ModelConfigError("DriveMoE checkpoint model must be a mapping")
-        stripped = OrderedDict(
-            (str(name).replace("_orig_mod.", ""), value)
-            for name, value in state.items()
-        )
+        stripped: OrderedDict[str, Any] = OrderedDict()
+        for name, value in state.items():
+            normalized_name = str(name).removeprefix("_orig_mod.")
+            if normalized_name in stripped:
+                raise ModelConfigError(
+                    "DriveMoE checkpoint key normalization produced a duplicate "
+                    f"collision for {normalized_name}"
+                )
+            stripped[normalized_name] = value
         expected = self.native_model.state_dict()
         if set(stripped) != set(expected):
             missing = sorted(set(expected) - set(stripped))

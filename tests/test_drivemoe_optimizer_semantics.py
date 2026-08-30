@@ -338,9 +338,16 @@ class _StatefulScaler:
 def test_legacy_oracles_restore_name_mapped_optimizer_scheduler_and_model_state(
     fixture_name, train_vlm, expected_step, expected_scaler
 ):
-    model = _model(train_vlm=train_vlm)
+    config = _config(
+        train_vlm=train_vlm,
+        ALLOW_LEGACY_METADATA_FREE_FRAMEWORK_CHECKPOINT=True,
+    )
+    model = _model(
+        train_vlm=train_vlm,
+        ALLOW_LEGACY_METADATA_FREE_FRAMEWORK_CHECKPOINT=True,
+    )
     trainer = _trainer_class()(
-        _config(train_vlm=train_vlm),
+        config,
         model=model,
         processor=BaseProcessor({}),
         train_loader=[],
@@ -356,6 +363,12 @@ def test_legacy_oracles_restore_name_mapped_optimizer_scheduler_and_model_state(
     assert trainer.scaler.state == expected_scaler
     assert len(trainer.optimizers) == (2 if train_vlm else 1)
     assert len(trainer.schedulers) == len(trainer.optimizers)
+    checkpoint = torch.load(
+        FIXTURES / fixture_name, map_location="cpu", weights_only=False
+    )
+    for index, scheduler in enumerate(trainer.schedulers):
+        assert scheduler.optimizer is trainer.optimizers[index]
+        assert scheduler.state_dict() == checkpoint["schedulers"][index]
     expected_names = [ACTION_NAMES] + ([VLM_NAMES] if train_vlm else [])
     expected_moments = [
         [0.11, 0.22, 0.33, 0.44, 0.55, 0.66, 0.77],
@@ -369,9 +382,7 @@ def test_legacy_oracles_restore_name_mapped_optimizer_scheduler_and_model_state(
             for parameter in parameters
         ] == pytest.approx(expected_moments[index])
 
-    expected_model = torch.load(
-        FIXTURES / fixture_name, map_location="cpu", weights_only=False
-    )["model"]
+    expected_model = checkpoint["model"]
     assert list(model.state_dict()) == list(expected_model)
     for name, value in model.state_dict().items():
         torch.testing.assert_close(value, expected_model[name])
