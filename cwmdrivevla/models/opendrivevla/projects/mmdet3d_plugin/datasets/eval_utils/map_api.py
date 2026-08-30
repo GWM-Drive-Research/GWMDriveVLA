@@ -2116,7 +2116,7 @@ class NuScenesMapExplorer:
         :return: Numpy ndarray line mask.
         """
         if lines.geom_type == 'MultiLineString':
-            for line in lines:
+            for line in lines.geoms:
                 coords = np.asarray(list(line.coords), np.int32)
                 coords = coords.reshape((-1, 2))
                 cv2.polylines(mask, [coords], False, 1, 2)

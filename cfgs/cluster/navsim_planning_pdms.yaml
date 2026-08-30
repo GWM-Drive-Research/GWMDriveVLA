@@ -1,0 +1,12 @@
+DATA:
+  NAME: navsim
+  VERSION: v1
+  SPLIT: navtest
+  ASSETS:
+    METRIC_CACHE: /file_system/goosefsx/whu/users/ruijie.luo/code/CWMDriveVLA/navsim_autovla_official_cot_eval/full_sharded_metric_cache_v2
+EVALUATION:
+  TASKS:
+    - NAME: planning
+      PROTOCOLS:
+        - NAME: pdms
+          VERSION: "1"

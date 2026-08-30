@@ -1,0 +1,8 @@
+# qian.zhou GooseFS paths for full AutoVLA + NAVSIM navtest evaluation.
+SOURCE:
+  PATH: /file_system/goosefsx/whu/users/ruijie.luo/code/CWMDriveVLA/CWMDriveVLA-feat-autovla/third_party/AutoVLA/dataset/nuplan/navtest_nocot
+  SENSOR_ROOT: /file_system/goosefsx/public_data/navsim_test/navsim-main/download/test_sensor_blobs/test
+
+MODEL:
+  WORKING_DIRECTORY: /file_system/goosefsx/whu/users/qian.zhou/code/checkpoints/drivevla/AutoVLA
+  CHECKPOINT: /file_system/goosefsx/whu/users/qian.zhou/code/checkpoints/drivevla/AutoVLA/AutoVLA_PDMS_89.ckpt
