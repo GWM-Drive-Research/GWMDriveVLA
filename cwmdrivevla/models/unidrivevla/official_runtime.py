@@ -7,13 +7,16 @@ from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
+import hashlib
 import importlib
 import importlib.metadata
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
 from types import ModuleType
+from types import MappingProxyType
 from typing import Any
 
 import torch
@@ -687,6 +690,43 @@ def _normalize_checkpoint_keys(
     return normalized
 
 
+def _checkpoint_structural_manifest(
+    state: Mapping[str, torch.Tensor],
+) -> Mapping[str, Any]:
+    """Summarize an already-loaded state dict without retaining tensor values."""
+
+    entries = tuple(
+        MappingProxyType(
+            {
+                "name": name,
+                "shape": tuple(int(size) for size in value.shape),
+                "dtype": str(value.dtype),
+                "numel": int(value.numel()),
+            }
+        )
+        for name, value in sorted(state.items())
+    )
+    encoded_entries = [
+        {"name": entry["name"], "shape": list(entry["shape"]), "dtype": entry["dtype"], "numel": entry["numel"]}
+        for entry in entries
+    ]
+    digest = hashlib.sha256(
+        json.dumps(encoded_entries, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return MappingProxyType(
+        {
+            "entries": entries,
+            "sha256": digest,
+            "counts": MappingProxyType(
+                {
+                    "entries": len(entries),
+                    "numel": sum(entry["numel"] for entry in entries),
+                }
+            ),
+        }
+    )
+
+
 def load_official_checkpoint(
     model: torch.nn.Module,
     path: str | Path,
@@ -746,6 +786,18 @@ def load_official_checkpoint(
             clauses.append(f"Unexpected key(s) in state_dict: {unexpected}")
         raise RuntimeError("Error(s) in loading state_dict for UniDriveVLA: " + "; ".join(clauses))
     result = model.load_state_dict(compatible, strict=False, assign=False)
+    # Preserve small, immutable observability metadata from this *same* load.
+    # The raw checkpoint payload and tensors are deliberately not retained.
+    model._cwmdrivevla_checkpoint_load_report = MappingProxyType(
+        {
+            "role": role,
+            "matched": len(compatible),
+            "missing": len(missing),
+            "unexpected": len(unexpected),
+            "mismatched_shape": len(mismatched),
+            "manifest": _checkpoint_structural_manifest(state),
+        }
+    )
     return type(result)(missing, unexpected)
 
 

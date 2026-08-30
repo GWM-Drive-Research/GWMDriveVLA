@@ -28,11 +28,17 @@ from tools.unidrivevla_strict_parity import (
     build_artifact,
     build_dtype_manifest,
     capture_plain,
+    checkpoint_load_evidence,
     extract_camera_order,
     extract_img_bbox,
     extract_official_identity,
     iter_scene_prefix,
     run_native_forward_with_capture,
+    reset_rng_for_construction,
+    runtime_execution_evidence,
+    file_identity,
+    source_tree_summary,
+    tree_identity,
     validate_ordered_identities,
     write_artifact_bundle,
 )
@@ -53,7 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--qwen-overlay", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--samples", type=int, required=True)
+    parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--scene-token", required=True)
     parser.add_argument("--batch-size", type=int, default=1)
     return parser
@@ -78,8 +84,8 @@ def _require_path(args: argparse.Namespace, name: str, *, directory: bool) -> No
 
 
 def _validate_args(args: argparse.Namespace) -> None:
-    if args.samples <= 0:
-        raise ValueError("--samples must be positive")
+    if args.samples < 2:
+        raise ValueError("strict temporal parity requires --samples at least 2")
     if args.batch_size != 1:
         raise ValueError("strict parity requires --batch-size exactly 1")
     _repository, project_root = _resolve_upstream_layout(args.upstream_root)
@@ -246,11 +252,7 @@ def _validate_actual_batch_size(native_batch: Mapping[str, Any]) -> int:
 
 
 def _backend_flags(model: Any, config: Any, device: torch.device) -> dict[str, Any]:
-    planning = _value(_value(config, "model"), "planning_head")
-    configured_dtype = _value(planning, "dtype")
-    execution_dtype = (
-        f"torch.{configured_dtype}" if configured_dtype else str(next(model.parameters()).dtype)
-    )
+    execution_dtype = str(next(model.parameters()).dtype)
     return {
         "device_type": device.type,
         "cuda_available": torch.cuda.is_available(),
@@ -261,6 +263,65 @@ def _backend_flags(model: Any, config: Any, device: torch.device) -> dict[str, A
         "cudnn_deterministic": bool(torch.backends.cudnn.deterministic),
         "cudnn_allow_tf32": bool(getattr(torch.backends.cudnn, "allow_tf32", False)),
         "cuda_matmul_allow_tf32": bool(getattr(torch.backends.cuda.matmul, "allow_tf32", False)),
+        "matmul_precision": str(torch.get_float32_matmul_precision()),
+        "torch_version": str(torch.__version__),
+        "cuda_version": torch.version.cuda,
+        "cudnn_version": torch.backends.cudnn.version(),
+    }
+
+
+def _checkpoint_state(payload: Any) -> Mapping[str, torch.Tensor]:
+    if not isinstance(payload, Mapping):
+        raise ValueError("official checkpoint loader returned a non-mapping payload")
+    for key in ("state_dict", "module"):
+        value = payload.get(key)
+        if isinstance(value, Mapping):
+            return value
+    if all(isinstance(name, str) and isinstance(value, torch.Tensor) for name, value in payload.items()):
+        return payload
+    raise ValueError("official checkpoint payload has no tensor state mapping")
+
+
+def _official_temporal_record(dataset: Any, data_info: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Resolve native-info temporal links from the authoritative nuScenes record.
+
+    Published native ``data_infos`` intentionally omit prev/next; VAD records
+    sometimes carry them, but the nuScenes SDK sample is the canonical fallback.
+    """
+
+    token = data_info.get("token", data_info.get("sample_token"))
+    if not isinstance(token, str) or not token:
+        raise ValueError("official data_infos record has no sample token")
+    nusc = getattr(dataset, "nusc", None)
+    getter = getattr(nusc, "get", None)
+    if callable(getter):
+        record = getter("sample", token)
+        if isinstance(record, Mapping):
+            return record
+    vad_records = getattr(dataset, "vad_infos_map", None)
+    if isinstance(vad_records, Mapping) and isinstance(vad_records.get(token), Mapping):
+        return vad_records[token]
+    raise ValueError(
+        "official dataset must expose nuScenes sample records or VAD temporal records "
+        "for strict temporal parity"
+    )
+
+
+def _asset_provenance(args: argparse.Namespace, config_path: Path, project_root: Path) -> dict[str, Any]:
+    return {
+        "stage3_checkpoint": file_identity(args.checkpoint),
+        "occvae": file_identity(args.occvae),
+        "native_infos": file_identity(args.native_infos_dir / "nuscenes_infos_val.pkl"),
+        "vad_infos": file_identity(args.vad_infos_dir / "vad_nuscenes_infos_temporal_val.pkl"),
+        "anchors": {
+            "detection": file_identity(args.kmeans_root / "kmeans_det_900.npy"),
+            "map": file_identity(args.kmeans_root / "kmeans_map_100.npy"),
+            "motion": file_identity(args.kmeans_root / "kmeans_motion_6.npy"),
+        },
+        "stage1_vlm": tree_identity(args.stage1_vlm_dir),
+        "qwen_overlay": tree_identity(args.qwen_overlay),
+        "native_config": file_identity(config_path),
+        "native_source_tree": tree_identity(project_root / "projects" / "mmdet3d_plugin"),
     }
 
 
@@ -298,8 +359,9 @@ def main(argv: list[str] | None = None) -> int:
                 shuffle=False,
                 nonshuffler_sampler=config.data.get("nonshuffler_sampler"),
             )
+            reset_rng_for_construction(args.seed)
             model = build_model(config.model, test_cfg=config.get("test_cfg"))
-            load_checkpoint(model, str(args.checkpoint.resolve()), map_location="cpu")
+            checkpoint_payload = load_checkpoint(model, str(args.checkpoint.resolve()), map_location="cpu")
             device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
             model.to(device)
             model.eval()
@@ -312,7 +374,8 @@ def main(argv: list[str] | None = None) -> int:
                         f"official dataset has no data_infos record for loader index {loader_index}"
                     ) from exc
                 return extract_official_identity(
-                    data_info, _unwrap_data_containers(raw_batch)
+                    data_info, _unwrap_data_containers(raw_batch),
+                    temporal_record=_official_temporal_record(dataset, data_info),
                 )
             for selected_index, (loader_index, raw_batch, identity) in enumerate(
                 iter_scene_prefix(
@@ -325,22 +388,37 @@ def main(argv: list[str] | None = None) -> int:
                 forward_batch = scatter(raw_batch, [device])[0] if device.type == "cuda" else raw_batch
                 capture_batch = _unwrap_data_containers(forward_batch)
                 _validate_actual_batch_size(capture_batch)
-                identity = extract_official_identity(
-                    dataset.data_infos[loader_index], capture_batch
+                data_info = dataset.data_infos[loader_index]
+                checked_identity = extract_official_identity(
+                    data_info, capture_batch,
+                    temporal_record=_official_temporal_record(dataset, data_info),
                 )
-                inputs, seed, native_result = run_native_forward_with_capture(
+                if checked_identity != identity:
+                    raise ValueError("official selected identity changed before forward")
+                def forward():
+                    with torch.no_grad():
+                        execution = runtime_execution_evidence(
+                            device=device,
+                            model_execution_dtype=str(next(model.parameters()).dtype),
+                        )
+                        return model(return_loss=False, rescale=True, **forward_batch), execution
+
+                inputs, seed, forward_result = run_native_forward_with_capture(
                     capture_batch,
                     base_seed=args.seed,
                     index=selected_index,
-                    forward=lambda: model(return_loss=False, rescale=True, **forward_batch),
+                    forward=forward,
                 )
+                native_result, execution = forward_result
                 samples.append({
-                    "identity": identity,
+                    "identity": checked_identity,
                     "seed": seed,
-                    "raw_timestamp": dataset.data_infos[loader_index].get("timestamp"),
+                    "raw_timestamp": data_info.get("timestamp"),
                     "camera_order": extract_camera_order(
-                        capture_batch, dataset.data_infos[loader_index]
+                        capture_batch, data_info
                     ),
+                    "temporal_state": "reset" if selected_index == 0 else "carry",
+                    "execution": execution,
                     "inputs": inputs,
                     "outputs": {"img_bbox": capture_plain(extract_img_bbox(native_result), path="outputs.img_bbox")},
                 })
@@ -360,10 +438,17 @@ def main(argv: list[str] | None = None) -> int:
                     "kmeans_root": str(args.kmeans_root.resolve()),
                     "qwen_overlay": str(args.qwen_overlay.resolve()),
                     "model_type": type(model).__qualname__,
+                    "assets": _asset_provenance(args, config_path, project_root),
+                    "source": source_tree_summary(project_root / "projects" / "mmdet3d_plugin"),
                 },
-                seed_policy={"base_seed": args.seed, "per_sample": "base_seed + sample_index", "resets": ["python", "numpy", "torch_cpu", "torch_cuda_all"]},
+                seed_policy={"base_seed": args.seed, "per_sample": "base_seed + sample_index", "resets": ["python", "numpy", "torch_cpu", "torch_cuda_all"], "event_order": ["before_model_construction", "before_sample_forward"]},
                 backend_flags=_backend_flags(model, config, device),
                 dtype_manifest=build_dtype_manifest(model),
+                checkpoint_load=checkpoint_load_evidence(
+                    model, _checkpoint_state(checkpoint_payload),
+                    source=file_identity(args.checkpoint),
+                ),
+                temporal_policy={"initial_state": "fresh_model_before_first_forward", "first_frame": "reset", "subsequent_frames": "carry", "interval_seconds": 0.5},
                 samples=samples,
             )
     tensor_path, json_path = write_artifact_bundle(args.output, artifact)

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import hashlib
 import importlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -579,6 +581,48 @@ def test_official_overlay_is_atomic_and_requires_meaningful_shape_compatible_mat
     )
     torch.testing.assert_close(native.planning_head.weight, target)
     assert "planning_head.bias" in incompatible.missing_keys
+
+
+def test_official_checkpoint_load_retains_one_pass_structural_report(tmp_path, monkeypatch):
+    """Parity evidence must reuse the one checkpoint load, not read it again."""
+
+    runtime = _runtime()
+    native = _Built()
+    checkpoint = tmp_path / "overlay.pt"
+    state = {"module.planning_head.weight": torch.full_like(native.planning_head.weight, 3.0)}
+    calls = []
+
+    def load_once(path, *, map_location, **kwargs):
+        calls.append((Path(path), map_location, kwargs))
+        return {"module": state}
+
+    monkeypatch.setattr(runtime.torch, "load", load_once)
+
+    incompatible = runtime.load_official_checkpoint(
+        native, checkpoint, role="released_stage3_overlay", strict=False
+    )
+
+    assert len(calls) == 1
+    assert incompatible.missing_keys == ["planning_head.bias"]
+    report = native._cwmdrivevla_checkpoint_load_report
+    entries = [
+        {
+            "name": "planning_head.weight", "shape": [2, 2],
+            "dtype": "torch.float32", "numel": 4,
+        }
+    ]
+    assert dict(report) == {
+        "role": "released_stage3_overlay", "matched": 1, "missing": 1,
+        "unexpected": 0, "mismatched_shape": 0,
+        "manifest": report["manifest"],
+    }
+    assert [dict(entry) for entry in report["manifest"]["entries"]] == [
+        {**entries[0], "shape": (2, 2)}
+    ]
+    assert report["manifest"]["sha256"] == hashlib.sha256(
+        json.dumps(entries, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    assert dict(report["manifest"]["counts"]) == {"entries": 1, "numel": 4}
 
 
 def test_official_loader_rejects_framework_resume_envelope_before_mutation(tmp_path):

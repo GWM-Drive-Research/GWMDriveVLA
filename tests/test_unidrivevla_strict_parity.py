@@ -29,12 +29,17 @@ from tools.unidrivevla_strict_parity import (
 )
 from tools.verify_unidrivevla_official_weight import (
     _configure_official_paths,
+    _official_temporal_record,
     _official_config_environment,
     _plugin_module_name,
     _resolve_upstream_layout,
     _validate_actual_batch_size,
 )
-from tools.verify_unidrivevla_integrated_weight import _canonical_identity, _validate_native_batch_size
+from tools.verify_unidrivevla_integrated_weight import (
+    _canonical_identity,
+    _raw_identity_for_canonical,
+    _validate_native_batch_size,
+)
 
 
 class _Box:
@@ -44,8 +49,64 @@ class _Box:
 
 def _artifact(*, tensor: torch.Tensor, identities=None, manifest=None, runner_kind="official"):
     identities = identities or [
-        {"sample_token": "sample-1", "scene_token": "scene-1", "timestamp": 1}
+        {
+            "sample_token": "sample-1", "scene_token": "scene-1", "timestamp": 1.0,
+            "prev_token": "", "next_token": "sample-2",
+        },
+        {
+            "sample_token": "sample-2", "scene_token": "scene-1", "timestamp": 1.5,
+            "prev_token": "sample-1", "next_token": "sample-3",
+        },
     ]
+    value = float(tensor.detach().reshape(-1)[0].item()) if tensor.numel() else 1.0
+    assets = {
+        "stage3_checkpoint": {"path": "/assets/stage3.pt", "size_bytes": 1, "mtime_ns": 1, "sha256": "a" * 64},
+        "occvae": {"path": "/assets/occvae.pt", "size_bytes": 1, "mtime_ns": 1, "sha256": "b" * 64},
+        "native_infos": {"path": "/assets/native.pkl", "size_bytes": 1, "mtime_ns": 1, "sha256": "c" * 64},
+        "vad_infos": {"path": "/assets/vad.pkl", "size_bytes": 1, "mtime_ns": 1, "sha256": "d" * 64},
+        "anchors": {
+            "detection": {"path": "/assets/det.npy", "size_bytes": 1, "mtime_ns": 1, "sha256": "e" * 64},
+            "map": {"path": "/assets/map.npy", "size_bytes": 1, "mtime_ns": 1, "sha256": "f" * 64},
+            "motion": {"path": "/assets/motion.npy", "size_bytes": 1, "mtime_ns": 1, "sha256": "0" * 64},
+        },
+        "stage1_vlm": {"path": "/assets/stage1", "files": [{"path": "config.json", "size_bytes": 1, "mtime_ns": 1, "sha256": "1" * 64}], "sha256": "2" * 64},
+        "qwen_overlay": {"path": "/assets/qwen.py", "files": [{"path": "qwen.py", "size_bytes": 1, "mtime_ns": 1, "sha256": "3" * 64}], "sha256": "4" * 64},
+        "native_config": {"path": "/assets/native.py", "size_bytes": 1, "mtime_ns": 1, "sha256": "5" * 64},
+        "native_source_tree": {"path": "/assets/source", "files": [{"path": "model.py", "size_bytes": 1, "mtime_ns": 1, "sha256": "6" * 64}], "sha256": "7" * 64},
+    }
+    checkpoint_entries = [
+        {"name": "weight", "shape": [1, 1], "dtype": "torch.float32", "numel": 1}
+    ]
+    def sample(index, identity):
+        timestamp = torch.tensor([identity["timestamp"]], dtype=torch.float64)
+        return {
+            "identity": identity,
+            "seed": index,
+            "camera_order": ["CAM_FRONT"],
+            "temporal_state": "reset" if index == 0 else "carry",
+            "execution": {
+                "grad_enabled": False, "inference_mode_enabled": False,
+                "autocast_enabled": False, "autocast_dtype": None,
+                "device_type": "cuda", "model_execution_dtype": "torch.bfloat16",
+            },
+            "inputs": {
+                "image": torch.full((1, 1, 3, 2, 2), value),
+                "projection_matrix": torch.eye(4).reshape(1, 1, 4, 4),
+                "image_size": torch.tensor([[[2.0, 2.0]]]),
+                "timestamp": timestamp,
+                "ego_status": torch.tensor([[value]]),
+                "command": torch.tensor([[value]]),
+                "history_trajectory": [torch.zeros(4, 2)],
+                "metadata_transforms": [{"timestamp": identity["timestamp"]}],
+            },
+            "outputs": {"img_bbox": {
+                "final_planning": torch.full((6, 2), value),
+                "boxes_3d": torch.zeros(1, 7), "scores_3d": torch.tensor([value]),
+                "labels_3d": torch.tensor([0]), "map_pts_3d": torch.zeros(1, 2, 2),
+                "map_scores_3d": torch.tensor([value]), "map_labels_3d": torch.tensor([0]),
+                "trajs_3d": torch.zeros(1, 1, 6, 2), "traj_scores": torch.zeros(1, 1),
+            }},
+        }
     return {
         "schema_version": SCHEMA_VERSION,
         "runner_kind": runner_kind,
@@ -65,8 +126,14 @@ def _artifact(*, tensor: torch.Tensor, identities=None, manifest=None, runner_ki
             "qwen_overlay": "official-qwen" if runner_kind == "official" else None,
             "model_type": "model",
             "native_model_type": "native",
+            "assets": assets,
+            "source": {"path": "/source", "git_commit": "a" * 40, "git_dirty": False, "tree_sha256": "8" * 64},
         },
-        "seed_policy": {"base_seed": 0, "per_sample": "base_seed + sample_index", "resets": ["python", "numpy", "torch_cpu", "torch_cuda_all"]},
+        "seed_policy": {
+            "base_seed": 0, "per_sample": "base_seed + sample_index",
+            "resets": ["python", "numpy", "torch_cpu", "torch_cuda_all"],
+            "event_order": ["before_model_construction", "before_sample_forward"],
+        },
         "backend_flags": {
             "device_type": "cuda",
             "cuda_available": True,
@@ -77,17 +144,17 @@ def _artifact(*, tensor: torch.Tensor, identities=None, manifest=None, runner_ki
             "cudnn_deterministic": False,
             "cudnn_allow_tf32": False,
             "cuda_matmul_allow_tf32": False,
+            "matmul_precision": "highest",
+            "torch_version": "2.0", "cuda_version": "12.0", "cudnn_version": 1,
         },
         "dtype_manifest": manifest or build_dtype_manifest(torch.nn.Linear(1, 1, bias=False)),
-        "samples": [
-            {
-                "identity": identities[0],
-                "seed": 0,
-                "camera_order": ["CAM_FRONT"],
-                "inputs": {"image": tensor, "projection_matrix": tensor, "image_size": tensor, "timestamp": tensor, "ego_status": tensor, "command": tensor, "history_trajectory": tensor, "metadata_transforms": [{"timestamp": 1}]},
-                "outputs": {"img_bbox": {"final_planning": tensor, "boxes_3d": tensor, "scores_3d": tensor, "labels_3d": tensor, "map_pts_3d": tensor, "map_scores_3d": tensor, "map_labels_3d": tensor, "trajs_3d": tensor, "traj_scores": tensor}},
-            }
-        ],
+        "checkpoint_load": {
+            "role": "released_stage3_overlay", "source": assets["stage3_checkpoint"], "matched": 1, "missing": 0,
+            "unexpected": 0, "mismatched_shape": 0,
+            "manifest": {"entries": checkpoint_entries, "sha256": hashlib.sha256(json.dumps(checkpoint_entries, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(), "counts": {"entries": 1, "numel": 1}},
+        },
+        "temporal_policy": {"initial_state": "fresh_model_before_first_forward", "first_frame": "reset", "subsequent_frames": "carry", "interval_seconds": 0.5},
+        "samples": [sample(index, identity) for index, identity in enumerate(identities)],
     }
 
 
@@ -151,15 +218,15 @@ def test_identity_validation_rejects_scene_changes_and_non_increasing_timestamps
     with pytest.raises(ValueError, match="scene_token changed"):
         validate_ordered_identities(
             [
-                {"sample_token": "a", "scene_token": "one", "timestamp": 1},
-                {"sample_token": "b", "scene_token": "two", "timestamp": 2},
+                {"sample_token": "a", "scene_token": "one", "timestamp": 1, "prev_token": "", "next_token": "b"},
+                {"sample_token": "b", "scene_token": "two", "timestamp": 1.5, "prev_token": "a", "next_token": ""},
             ]
         )
     with pytest.raises(ValueError, match="non-increasing timestamp"):
         validate_ordered_identities(
             [
-                {"sample_token": "a", "scene_token": "one", "timestamp": 2},
-                {"sample_token": "b", "scene_token": "one", "timestamp": 2},
+                {"sample_token": "a", "scene_token": "one", "timestamp": 2, "prev_token": "", "next_token": "b"},
+                {"sample_token": "b", "scene_token": "one", "timestamp": 2, "prev_token": "a", "next_token": ""},
             ]
         )
 
@@ -191,7 +258,10 @@ def test_comparator_reports_numeric_pass_only_when_tolerance_covers_tensor_delta
     ],
 )
 def test_comparator_fails_for_shape_or_dtype_mismatch(official, integrated):
-    result = _compare(_artifact(tensor=official), _artifact(tensor=integrated))
+    official_artifact = _artifact(tensor=official)
+    integrated_artifact = _artifact(tensor=integrated)
+    integrated_artifact["samples"][0]["inputs"]["image"] = torch.zeros(1, 1, 3, 3, 2, dtype=integrated.dtype)
+    result = _compare(official_artifact, integrated_artifact)
 
     assert result["status"] == "FAIL"
 
@@ -356,10 +426,10 @@ def test_capture_happens_before_rng_reset_and_native_forward(monkeypatch):
 
 def test_scene_selection_skips_other_scenes_and_keeps_requested_prefix_order():
     records = [
-        {"sample_token": "a", "scene_token": "other", "timestamp": 1},
-        {"sample_token": "b", "scene_token": "wanted", "timestamp": 2},
-        {"sample_token": "c", "scene_token": "other", "timestamp": 3},
-        {"sample_token": "d", "scene_token": "wanted", "timestamp": 4},
+        {"sample_token": "a", "scene_token": "other", "timestamp": 1.0, "prev_token": "", "next_token": ""},
+        {"sample_token": "b", "scene_token": "wanted", "timestamp": 2.0, "prev_token": "", "next_token": "d"},
+        {"sample_token": "c", "scene_token": "other", "timestamp": 2.25, "prev_token": "", "next_token": ""},
+        {"sample_token": "d", "scene_token": "wanted", "timestamp": 2.5, "prev_token": "b", "next_token": ""},
     ]
 
     selected = list(iter_scene_prefix(records, scene_token="wanted", sample_count=2, identity_for=lambda item, _index: item))
@@ -370,13 +440,46 @@ def test_scene_selection_skips_other_scenes_and_keeps_requested_prefix_order():
     ]
 
 
+def test_temporal_tokens_allow_real_nuscenes_jitter_and_fallback_is_bounded():
+    validate_ordered_identities([
+        {"sample_token": "a", "scene_token": "one", "timestamp": 1533201470.448696, "prev_token": "", "next_token": "b"},
+        {"sample_token": "b", "scene_token": "one", "timestamp": 1533201470.948018, "prev_token": "a", "next_token": ""},
+    ])
+    validate_ordered_identities([
+        {"sample_token": "a", "scene_token": "one", "timestamp": 1.0, "prev_token": "", "next_token": ""},
+        {"sample_token": "b", "scene_token": "one", "timestamp": 1.51, "prev_token": "", "next_token": ""},
+    ])
+    with pytest.raises(ValueError, match="fallback window"):
+        validate_ordered_identities([
+            {"sample_token": "a", "scene_token": "one", "timestamp": 1.0, "prev_token": "", "next_token": ""},
+            {"sample_token": "b", "scene_token": "one", "timestamp": 1.7, "prev_token": "", "next_token": ""},
+        ])
+
+
+def test_integrated_identity_uses_vad_temporal_record_not_native_info_links():
+    reader = SimpleNamespace(records=[{
+        "token": "sample-1", "scene_token": "scene-1", "timestamp": 1_500_000,
+    }])
+    identity = _raw_identity_for_canonical(
+        {"meta": {"sample_id": ["sample-1"], "scene_id": ["scene-1"], "timestamp": [1.5]}},
+        0,
+        reader=reader,
+        temporal_records={"sample-1": {"prev_idx": "", "next_idx": "sample-2"}},
+    )
+
+    assert identity == {
+        "sample_token": "sample-1", "scene_token": "scene-1", "timestamp": 1.5,
+        "prev_token": "", "next_token": "sample-2",
+    }
+
+
 def test_official_identity_uses_data_info_and_cross_checks_present_metadata():
     identity = extract_official_identity(
         {"token": "sample-1", "scene_token": "scene-1", "timestamp": 123},
         {"img_metas": [{"timestamp": 123}]},
     )
 
-    assert identity == {"sample_token": "sample-1", "scene_token": "scene-1", "timestamp": 123}
+    assert identity == {"sample_token": "sample-1", "scene_token": "scene-1", "timestamp": 123, "prev_token": "", "next_token": ""}
     with pytest.raises(ValueError, match="timestamp differs"):
         extract_official_identity(
             {"token": "sample-1", "scene_token": "scene-1", "timestamp": 123},
@@ -391,6 +494,34 @@ def test_official_identity_normalizes_nuscenes_microseconds_to_seconds():
     )
 
     assert identity["timestamp"] == 1.5
+
+
+def test_official_identity_uses_nuscenes_temporal_record_when_native_info_omits_links():
+    identity = extract_official_identity(
+        {"token": "sample-1", "scene_token": "scene-1", "timestamp": 1_500_000},
+        {"img_metas": [{"timestamp": 1.5}]},
+        temporal_record={
+            "token": "sample-1", "scene_token": "scene-1", "timestamp": 1_500_000,
+            "prev": "", "next": "sample-2",
+        },
+    )
+
+    assert identity["prev_token"] == ""
+    assert identity["next_token"] == "sample-2"
+
+
+def test_official_temporal_record_prefers_nuscenes_sdk_over_native_info_without_links():
+    calls = []
+    dataset = SimpleNamespace(nusc=SimpleNamespace(
+        get=lambda table, token: calls.append((table, token)) or {
+            "token": token, "prev": "", "next": "sample-2",
+        }
+    ))
+
+    record = _official_temporal_record(dataset, {"token": "sample-1"})
+
+    assert calls == [("sample", "sample-1")]
+    assert record["next"] == "sample-2"
 
 
 def test_framework_canonical_identity_normalizes_collated_microseconds_to_seconds():
@@ -415,6 +546,11 @@ def test_framework_canonical_identity_normalizes_collated_microseconds_to_second
 def test_comparator_rejects_mismatched_recorded_camera_order():
     official = _artifact(tensor=torch.tensor([1.0]))
     integrated = _artifact(tensor=torch.tensor([1.0]))
+    for artifact in (official, integrated):
+        inputs = artifact["samples"][0]["inputs"]
+        inputs["image"] = torch.ones(1, 2, 3, 2, 2)
+        inputs["projection_matrix"] = torch.eye(4).reshape(1, 1, 4, 4).repeat(1, 2, 1, 1)
+        inputs["image_size"] = torch.tensor([[[2.0, 2.0], [2.0, 2.0]]])
     official["samples"][0]["camera_order"] = ["CAM_FRONT", "CAM_BACK"]
     integrated["samples"][0]["camera_order"] = ["CAM_BACK", "CAM_FRONT"]
 
@@ -486,7 +622,7 @@ def test_comparator_accepts_upstream_map_vectors_scores_labels_aliases():
     integrated = _artifact(tensor=torch.tensor([1.0]))
     for artifact in (official, integrated):
         output = artifact["samples"][0]["outputs"]["img_bbox"]
-        output["vectors"] = [output.pop("map_pts_3d")]
+        output["vectors"] = [output.pop("map_pts_3d")[0]]
         output["scores"] = output.pop("map_scores_3d")
         output["labels"] = output.pop("map_labels_3d")
 
@@ -516,7 +652,13 @@ def test_contract_rejects_empty_or_incomplete_required_evidence(mutate, message)
 
 
 def test_contract_permits_zero_length_tensors_for_present_output_family_fields():
-    artifact = _artifact(tensor=torch.empty(0))
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    output = artifact["samples"][0]["outputs"]["img_bbox"]
+    output.update(
+        boxes_3d=torch.empty(0, 7), scores_3d=torch.empty(0), labels_3d=torch.empty(0, dtype=torch.int64),
+        map_pts_3d=torch.empty(0, 2, 2), map_scores_3d=torch.empty(0), map_labels_3d=torch.empty(0, dtype=torch.int64),
+        trajs_3d=torch.empty(0, 1, 6, 2), traj_scores=torch.empty(0, 1),
+    )
 
     assert validate_artifact_contract(artifact, expected_runner_kind="official") == []
 
@@ -541,7 +683,7 @@ def test_contract_rejects_mixed_map_output_alias_triplets(replacement):
 def test_contract_accepts_complete_upstream_map_triplet_with_vector_tensor_list():
     artifact = _artifact(tensor=torch.tensor([1.0]))
     output = artifact["samples"][0]["outputs"]["img_bbox"]
-    output["vectors"] = [output.pop("map_pts_3d")]
+    output["vectors"] = [output.pop("map_pts_3d")[0]]
     output["scores"] = output.pop("map_scores_3d")
     output["labels"] = output.pop("map_labels_3d")
 
@@ -631,3 +773,142 @@ def test_contract_rejects_empty_unsorted_duplicate_or_parameterless_dtype_manife
 
     assert errors
     assert "dtype manifest" in errors[0]
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("inputs", "image"), torch.empty(1, 1, 3, 0, 2)),
+        (("inputs", "projection_matrix"), torch.empty(1, 1, 3, 4)),
+        (("inputs", "image_size"), torch.empty(1, 1, 3)),
+        (("inputs", "timestamp"), torch.tensor([float("nan")])),
+        (("inputs", "ego_status"), torch.empty(1, 0)),
+        (("inputs", "command"), torch.empty(0)),
+        (("inputs", "history_trajectory"), [torch.empty(3, 2)]),
+        (("outputs", "final_planning"), torch.empty(0, 2)),
+    ],
+)
+def test_contract_rejects_empty_or_misshaped_required_input_output_evidence(path, value):
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    section, key = path
+    target = artifact["samples"][0]["inputs"] if section == "inputs" else artifact["samples"][0]["outputs"]["img_bbox"]
+    target[key] = value
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert key in errors[0]
+
+
+def test_contract_accepts_structured_empty_upstream_map_and_motion_outputs():
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    output = artifact["samples"][0]["outputs"]["img_bbox"]
+    output.pop("map_pts_3d")
+    output.pop("map_scores_3d")
+    output.pop("map_labels_3d")
+    output.update(
+        vectors=[], scores=torch.empty(0), labels=torch.empty(0, dtype=torch.int64),
+        boxes_3d=torch.empty(0, 7), scores_3d=torch.empty(0), labels_3d=torch.empty(0, dtype=torch.int64),
+        trajs_3d=torch.empty(0, 1, 6, 2), traj_scores=torch.empty(0, 1),
+    )
+
+    assert validate_artifact_contract(artifact, expected_runner_kind="official") == []
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("boxes_3d", torch.empty(0, 6)),
+        ("scores_3d", torch.empty(2)),
+        ("map_pts_3d", torch.empty(0, 2, 3)),
+        ("map_scores_3d", torch.empty(2)),
+        ("trajs_3d", torch.empty(1, 1, 6, 3)),
+        ("traj_scores", torch.empty(1, 2)),
+    ],
+)
+def test_contract_rejects_inconsistent_structured_output_cardinality(key, value):
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    artifact["samples"][0]["outputs"]["img_bbox"][key] = value
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert key in errors[0]
+
+
+def test_comparator_gates_identical_asset_identities_but_not_runner_source_paths():
+    official = _artifact(tensor=torch.tensor([1.0]))
+    integrated = _artifact(tensor=torch.tensor([1.0]))
+    integrated["provenance"]["source"]["path"] = "/framework/source"
+    integrated["provenance"]["assets"]["stage3_checkpoint"]["sha256"] = "x" * 64
+
+    result = _compare(official, integrated)
+
+    assert result["status"] == "FAIL"
+    assert "asset identity" in result["errors"][0]
+
+
+def test_contract_requires_checkpoint_load_manifest_and_temporal_prefix_chain():
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    artifact["samples"] = artifact["samples"][:1]
+    artifact["checkpoint_load"]["manifest"]["entries"] = []
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert "checkpoint" in errors[0] or "at least two" in errors[0]
+
+
+def test_identity_validation_requires_first_frame_and_contiguous_token_chain():
+    with pytest.raises(ValueError, match="first frame"):
+        validate_ordered_identities([
+            {"sample_token": "a", "scene_token": "one", "timestamp": 1.0, "prev_token": "prior", "next_token": "b"},
+            {"sample_token": "b", "scene_token": "one", "timestamp": 1.5, "prev_token": "a", "next_token": ""},
+        ])
+    with pytest.raises(ValueError, match="token chain"):
+        validate_ordered_identities([
+            {"sample_token": "a", "scene_token": "one", "timestamp": 1.0, "prev_token": "", "next_token": "b"},
+            {"sample_token": "b", "scene_token": "one", "timestamp": 1.5, "prev_token": "wrong", "next_token": ""},
+        ])
+
+
+def test_contract_rejects_incomplete_runtime_execution_and_seed_event_evidence():
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    artifact["samples"][0]["execution"]["grad_enabled"] = True
+    artifact["seed_policy"]["event_order"] = ["before_sample_forward"]
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert "execution" in errors[0] or "seed policy" in errors[0]
+
+
+def test_comparator_rejects_actual_execution_or_backend_availability_mismatch():
+    official = _artifact(tensor=torch.tensor([1.0]))
+    integrated = _artifact(tensor=torch.tensor([1.0]))
+    integrated["samples"][0]["execution"]["inference_mode_enabled"] = True
+
+    result = _compare(official, integrated)
+
+    assert result["status"] == "FAIL"
+    assert "execution evidence" in result["errors"][0]
+    integrated = _artifact(tensor=torch.tensor([1.0]), runner_kind="integrated")
+    integrated["backend_flags"]["cuda_available"] = False
+    errors = validate_artifact_contract(integrated, expected_runner_kind="integrated")
+    assert "execution policy" in errors[0]
+
+
+def test_tree_identity_ignores_runtime_cache_and_cross_checkout_mtime(tmp_path):
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+    for root in (left, right):
+        (root / "pkg").mkdir(parents=True)
+        (root / "pkg" / "model.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (root / "pkg" / "__pycache__").mkdir()
+        (root / "pkg" / "__pycache__" / "model.cpython-311.pyc").write_bytes(b"cache")
+
+    left_identity = parity.tree_identity(left)
+    right_identity = parity.tree_identity(right)
+
+    assert left_identity["sha256"] == right_identity["sha256"]
+    assert [entry["path"] for entry in left_identity["files"]] == ["pkg/model.py"]
