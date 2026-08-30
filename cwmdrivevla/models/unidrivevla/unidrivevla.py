@@ -295,7 +295,7 @@ class UniDriveVLAModel(BaseModel):
         ]
 
     def get_trainer_defaults(self) -> Mapping[str, Any]:
-        defaults: dict[str, Any] = {"MOVE_MODEL_TO_DEVICE": False}
+        defaults: dict[str, Any] = {}
         runner = _value(self.official_config, "runner", {})
         max_iters = _value(runner, "max_iters")
         if max_iters is not None:

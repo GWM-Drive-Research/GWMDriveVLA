@@ -13,7 +13,7 @@ import pytest
 import torch
 import yaml
 
-from cwmdrivevla.engine import DistributedContext
+from cwmdrivevla.engine import BaseProcessor, BaseTrainer, DistributedContext
 import cwmdrivevla.models as models_package
 from cwmdrivevla.utils.config import ModelConfigError
 
@@ -172,7 +172,6 @@ def test_forward_loss_defaults_and_native_state_proxy_are_exact():
         "MAX_STEPS": 37,
         "MAX_GRAD_NORM": 5.0,
         "GRAD_NORM_TYPE": 2.0,
-        "MOVE_MODEL_TO_DEVICE": False,
     }
     destination = OrderedDict()
     assert model.state_dict(destination=destination, prefix="wrapped.", keep_vars=True) is destination
@@ -186,6 +185,26 @@ def test_forward_loss_defaults_and_native_state_proxy_are_exact():
     assert incompatible.unexpected_keys == []
     torch.testing.assert_close(native.weight, replacement["weight"])
     torch.testing.assert_close(native.scale, replacement["scale"])
+
+
+def test_base_trainer_owns_unidrivevla_distributed_device_placement():
+    model = _model()
+    config = _config()
+    config["TRAINER"]["BROADCAST_MODEL_ON_INIT"] = False
+    distributed = DistributedContext(
+        True, 0, 2, 0, torch.device("meta"), "gloo"
+    )
+    trainer = BaseTrainer(
+        config,
+        model=model,
+        processor=BaseProcessor({}),
+        eval_loader=[],
+        distributed=distributed,
+    )
+
+    assert trainer.model is model
+    assert {value.device.type for value in model.parameters()} == {"meta"}
+    assert {value.device.type for value in model.buffers()} == {"meta"}
 
 
 def test_model_rejects_unsupported_inference_task_sets_before_native_forward():
@@ -258,6 +277,7 @@ def test_six_training_recipes_and_two_final_recipes_encode_published_stage_roles
         assert "STAGE1_CHECKPOINT" not in model.get("CONFIG_ENV", {})
         assert "DEEPSPEED_CONFIG" not in model.get("CONFIG_ENV", {})
         assert "NUM_GPUS" not in model.get("CONFIG_ENV", {})
+        assert "MOVE_MODEL_TO_DEVICE" not in config["TRAINER"]
         assert model["CONFIG_ENV"]["VLM_PRETRAINED_PATH"].endswith(stage1_directory)
         assert stage1_repo in config_text
         assert stage3_repo in config_text

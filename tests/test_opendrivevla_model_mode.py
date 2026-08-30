@@ -18,7 +18,7 @@ def test_training_modes_keep_official_vision_train_path(config):
     assert not vision_tower_test_mode(config)
 
 
-def test_tracked_inference_config_locks_the_measured_parity_gate():
+def test_tracked_inference_config_defaults_to_full_validation():
     config = load_config(
         Path(__file__).parents[1] / "cfgs/opendrivevla/nuscenes_inference.yaml"
     )
@@ -26,7 +26,6 @@ def test_tracked_inference_config_locks_the_measured_parity_gate():
     assert config["DATALOADER"] == {
         "BATCH_SIZE": 1,
         "NUM_WORKERS": 0,
-        "MAX_SAMPLES": 100,
         "SHUFFLE": False,
         "EVAL_SAMPLER": "scene_contiguous",
     }
