@@ -36,7 +36,7 @@ def _script(name: str) -> str:
 
 
 class ClusterEvaluationScriptTests(unittest.TestCase):
-    def test_autovla_uses_reference_cluster_prefix_and_v1_environment(self) -> None:
+    def test_autovla_uses_reference_cluster_prefix_and_target_checkout(self) -> None:
         text = _script("eval_autovla_navsim.sh")
 
         self.assertTrue(
@@ -44,7 +44,7 @@ class ClusterEvaluationScriptTests(unittest.TestCase):
         )
         self.assertIn("conda activate cwm-navsim-autovla\nset -u\n", text)
         self.assertIn(
-            "REPO=/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLAv1",
+            "REPO=${REPO:-/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLA}",
             text,
         )
         self.assertNotIn("CUDA_VISIBLE_DEVICES", text)
@@ -61,7 +61,7 @@ class ClusterEvaluationScriptTests(unittest.TestCase):
         self.assertIn('if [ "${NODE_RANK}" = "0" ]; then', text)
         self.assertNotIn("MAX_SAMPLES", text)
 
-    def test_opendrivevla_uses_reference_cluster_prefix_and_v1_environment(self) -> None:
+    def test_opendrivevla_uses_reference_cluster_prefix_and_target_checkout(self) -> None:
         text = _script("eval_opendrivevla_nuscenes.sh")
 
         self.assertTrue(
@@ -69,7 +69,7 @@ class ClusterEvaluationScriptTests(unittest.TestCase):
         )
         self.assertIn("conda activate cwm-navsim-opendrivevla\nset -u\n", text)
         self.assertIn(
-            "REPO=/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLAv1",
+            "REPO=${REPO:-/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLA}",
             text,
         )
         self.assertNotIn("CUDA_VISIBLE_DEVICES", text)

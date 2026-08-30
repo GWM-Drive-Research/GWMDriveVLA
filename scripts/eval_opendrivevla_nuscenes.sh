@@ -23,7 +23,7 @@ source /file_system/goosefsx/whu/users/qian.zhou/miniconda3/bin/activate
 conda activate cwm-navsim-opendrivevla
 set -u
 
-REPO=/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLAv1
+REPO=${REPO:-/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLA}
 RUN_TAG=${RUN_TAG:-${JOB_ID:-full}}
 OUTPUT=${OUTPUT:-$REPO/output/opendrivevla_nuscenes_${RUN_TAG}}
 PREDICTIONS=$OUTPUT/predictions.jsonl
