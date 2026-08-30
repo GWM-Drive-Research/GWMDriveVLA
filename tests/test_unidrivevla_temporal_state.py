@@ -163,4 +163,3 @@ def test_temporal_state_is_process_local_across_two_real_gloo_ranks():
         mp.spawn(_gloo_worker, args=(init_file, queue), nprocs=2, join=True)
         results = sorted(queue.get() for _ in range(2))
     assert results == [(0, (1, 1, 1), 2), (1, (1, 1, 1), 2)]
-
