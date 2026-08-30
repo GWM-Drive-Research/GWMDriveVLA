@@ -134,6 +134,7 @@ UNIDRIVEVLA_ENV=/path/to/verified/unidrivevla/environment
 "$AUTOVLA_ENV/bin/torchrun" --standalone --nproc_per_node=2 tools/inference.py \
   --config cfgs/autovla/navsim_inference.yaml \
   --config cfgs/cluster/autovla_navsim_eval.yaml \
+  --config /path/to/autovla_navsim_smoke.yaml \
   --output-dir output/refactor_autovla_navsim_smoke
 
 # AutoVLA + nuScenes SFT open-loop
