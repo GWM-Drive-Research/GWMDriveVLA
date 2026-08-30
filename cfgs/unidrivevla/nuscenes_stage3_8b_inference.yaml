@@ -32,9 +32,12 @@ MODEL:
   OFFICIAL_CONFIG_FILE: projects/configs/UniDriveVLA/unidrivevla_stage2_8b.py
   # This root must contain data/kmeans/{kmeans_det_900,kmeans_map_100,kmeans_motion_6}.npy.
   WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/nuscenes
-  CHECKPOINT: /path/to/UniDriveVLA_Stage3_Nuscenes_8B.pt
+  # Official planning_head.* overlay: owl10/UniDriveVLA_Nusc_Large_Stage3,
+  # file UniDriveVLA_Stage3_Nuscenes_8B_no_ema.pt.
+  CHECKPOINT: /path/to/UniDriveVLA_Stage3_Nuscenes_8B_no_ema.pt
   CONFIG_ENV:
-    VLM_PRETRAINED_PATH: /path/to/Qwen3-VL-8B-Instruct
+    # Local snapshot of the released owl10/UniDriveVLA_Nusc_Large_Stage1 repo.
+    VLM_PRETRAINED_PATH: /path/to/UniDriveVLA_Nusc_Large_Stage1
     OCCWORLD_VAE_PATH: /path/to/occvae_latest.pth
     DATA_INFOS_ROOT: /path/to/data/infos
   INTERVAL_SECONDS: 0.5

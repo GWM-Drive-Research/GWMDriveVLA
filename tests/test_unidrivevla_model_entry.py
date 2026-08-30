@@ -215,10 +215,29 @@ def test_six_training_recipes_and_two_final_recipes_encode_published_stage_roles
         ) == values
         assert model["OFFICIAL_DISTRIBUTED_TRAINING_PARITY"] is False
 
-    for size in ("2b", "8b"):
-        config = yaml.safe_load(
-            (root / f"nuscenes_stage3_{size}_inference.yaml").read_text(encoding="utf-8")
-        )
+    final_assets = {
+        "2b": (
+            "UniDriveVLA_Nusc_Base_Stage1",
+            "owl10/UniDriveVLA_Nusc_Base_Stage1",
+            "owl10/UniDriveVLA_Nusc_Base_Stage3",
+            "UniDriveVLA_Stage3_Nuscenes_2B.pt",
+        ),
+        "8b": (
+            "UniDriveVLA_Nusc_Large_Stage1",
+            "owl10/UniDriveVLA_Nusc_Large_Stage1",
+            "owl10/UniDriveVLA_Nusc_Large_Stage3",
+            "UniDriveVLA_Stage3_Nuscenes_8B_no_ema.pt",
+        ),
+    }
+    for size, (
+        stage1_directory,
+        stage1_repo,
+        stage3_repo,
+        stage3_filename,
+    ) in final_assets.items():
+        config_path = root / f"nuscenes_stage3_{size}_inference.yaml"
+        config_text = config_path.read_text(encoding="utf-8")
+        config = yaml.safe_load(config_text)
         model = config["MODEL"]
         assert (
             model["PUBLISHED_STAGE"],
@@ -239,3 +258,7 @@ def test_six_training_recipes_and_two_final_recipes_encode_published_stage_roles
         assert "STAGE1_CHECKPOINT" not in model.get("CONFIG_ENV", {})
         assert "DEEPSPEED_CONFIG" not in model.get("CONFIG_ENV", {})
         assert "NUM_GPUS" not in model.get("CONFIG_ENV", {})
+        assert model["CONFIG_ENV"]["VLM_PRETRAINED_PATH"].endswith(stage1_directory)
+        assert stage1_repo in config_text
+        assert stage3_repo in config_text
+        assert model["CHECKPOINT"].endswith(stage3_filename)

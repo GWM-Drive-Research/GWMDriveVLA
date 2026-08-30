@@ -18,11 +18,13 @@ their native model networks.
 
 ## Overall
 
-GWM-Drive-VLA follows the OpenStereo design: datasets and training utilities
-are shared, while each VLA integration owns its model source, configuration,
-processor, and trainer. Readers decode physical storage, Tasks construct
-supervision, dataset transforms operate on canonical samples, and Processors
-adapt those samples to the native model interface. See the
+GWM-Drive-VLA follows the OpenStereo design: datasets and the full execution
+lifecycle are shared. A normal integration adds one same-name `Model`, one
+complete experiment YAML, and only an optional `Processor` when native input
+conversion is needed. A method-specific `Trainer` is rare and is limited to
+optimizer/scheduler policy hooks. Readers decode physical storage, Tasks
+construct supervision, dataset transforms operate on canonical samples, and
+the Model owns native forward, loss, and prediction payload semantics. See the
 [architecture guide](docs/6.architecture.md) for the complete data flow and
 component boundaries.
 
@@ -40,23 +42,28 @@ model package. Runtime code does not depend on a repository-level
 - **Multiple dataset routes**: Included Readers cover raw nuScenes, NAVSIM,
   Bench2Drive, Waymo, generated feature caches, and multimodal conversation
   exports.
-- **Unified training and inference**: The shared Trainer owns device movement,
-  AMP, optimization, gradient accumulation and clipping, checkpointing,
-  train/predict loops, and canonical prediction export.
+- **Unified training and inference**: The shared `BaseTrainer` owns construction,
+  distributed/device lifecycle, AMP, optimization, gradient accumulation and
+  clipping, checkpointing,
+  train/predict loops, and sample-ID-to-prediction-record binding.
 - **Protocol-aware evaluation**: Metrics are selected by
   `(dataset, task, protocol, version)` rather than by model name.
 - **One public experiment file**: A YAML under `cfgs/<model>/` describes the
-  complete dataset-reader-task-model-trainer route. Machine-specific paths can
-  be supplied separately through an untracked local override.
+  complete dataset-reader-task-model-BaseTrainer route. Machine-specific paths
+  can be supplied separately through an untracked local override.
 
 ## Supported Integrations
 
 | Method | Reproduced route | Public experiments |
 |---|---|---|
-| [AutoVLA](https://github.com/ucla-mobility/AutoVLA) | NAVSIM/nuPlan training and nuScenes open-loop inference | [`cfgs/autovla`](cfgs/autovla) |
+| [AutoVLA](https://github.com/ucla-mobility/AutoVLA) | NAVSIM/nuPlan SFT, NAVSIM GRPO, and nuScenes SFT open-loop | [`cfgs/autovla`](cfgs/autovla) |
 | [DriveMoE](https://github.com/Thinklab-SJTU/DriveMoE) | Bench2Drive stage-1/stage-2 training and open-loop action/router inference | [`cfgs/drivemoe`](cfgs/drivemoe) |
 | [OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA) | nuScenes online raw/temporal inference with optional UniAD caches, plus NAVSIM feature caches | [`cfgs/opendrivevla`](cfgs/opendrivevla) |
-| [UniDriveVLA](https://github.com/xiaomi-research/unidrivevla) | nuScenes and Bench2Drive unified perception/planning | [`cfgs/unidrivevla`](cfgs/unidrivevla) |
+| [UniDriveVLA](https://github.com/xiaomi-research/unidrivevla) | released Stage-3 nuScenes open-loop; Bench2Drive paper results remain official CARLA closed-loop runs | [`cfgs/unidrivevla`](cfgs/unidrivevla) |
+
+The OpenDriveVLA 100-sample gate is migration/parity evidence, not proof of a
+full-validation official metric on a route that upstream does not expose in
+the same form. The model zoo states every route's exact claim boundary.
 
 See the [model zoo](docs/1.model_zoo.md) and
 [dataset guide](docs/2.prepare_dataset.md) for the exact support boundaries,
@@ -103,6 +110,13 @@ python tools/eval.py \
   --output output/drivemoe_open_loop/metrics.json
 ```
 
+Inference and evaluation are deliberately separate: the first command writes
+reusable canonical records, and the second applies one named benchmark
+protocol. A cluster script may invoke them sequentially. `--checkpoint` on
+inference and `--resume` on training load framework resume envelopes; official
+pretrained weights are configured under `MODEL` and loaded during Model
+construction. They are not interchangeable checkpoint formats.
+
 Please see the [getting-started guide](docs/0.get_started.md) for path
 overrides, environment boundaries, checkpoint usage, and the complete
 workflow. Additional tutorials include:
@@ -126,9 +140,9 @@ GWM-Drive-VLA/
 |   `-- evaluation/        # one dataset/task/protocol per YAML
 |-- cwmdrivevla/
 |   |-- datasets/          # datasets, Readers, Tasks, and transforms
-|   |-- engine/            # shared Trainer and Processor contracts
+|   |-- engine/            # shared BaseTrainer and Processor contracts
 |   |-- evaluation/        # evaluator registry and protocol metrics
-|   |-- models/            # native model source and private official configs
+|   |-- models/            # same-name Model entries and private native source
 |   |-- utils/             # framework utilities
 |   `-- vendor/            # pinned shared dependencies
 |-- docs/                  # user and developer guides
