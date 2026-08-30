@@ -48,6 +48,36 @@ def _touch(path: Path, *, directory: bool = False):
     return path
 
 
+def test_snapshot_package_namespaces_uses_a_stable_modules_snapshot(monkeypatch):
+    runtime = _runtime()
+    package = ModuleType("transformers")
+    package.__path__ = []
+    ordinary = ModuleType("ordinary")
+
+    class ModulesMutatedDuringIteration(dict):
+        def items(self):
+            iterator = iter(super().items())
+            first = next(iterator)
+            self["late_import"] = ModuleType("late_import")
+            yield first
+            yield from iterator
+
+        def copy(self):
+            snapshot = super().copy()
+            self["late_import"] = ModuleType("late_import")
+            return snapshot
+
+    modules = ModulesMutatedDuringIteration(
+        {"transformers": package, "ordinary": ordinary}
+    )
+    monkeypatch.setattr(runtime, "sys", SimpleNamespace(modules=modules))
+
+    snapshots = runtime._snapshot_package_namespaces()
+
+    assert [module for module, _namespace in snapshots] == [package]
+    assert "late_import" in modules
+
+
 def test_preflight_resolves_selected_nuscenes_assets_without_process_mutation(tmp_path):
     runtime = _runtime()
     package_root, _project_root, _config_file, _overlay, work = _make_runtime_tree(tmp_path)

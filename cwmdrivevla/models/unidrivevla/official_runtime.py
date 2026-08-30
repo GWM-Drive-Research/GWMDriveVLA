@@ -135,7 +135,7 @@ def _snapshot_package_namespaces() -> tuple[tuple[ModuleType, dict[str, Any]], .
     snapshots: list[tuple[ModuleType, dict[str, Any]]] = []
     seen: set[int] = set()
     mutable_roots = ("transformers", "mmcv", "projects", "mmdet3d", __package__)
-    for module_name, module in sys.modules.items():
+    for module_name, module in sys.modules.copy().items():
         if (
             isinstance(module, ModuleType)
             and (
