@@ -21,6 +21,7 @@ from tools.unidrivevla_strict_parity import (
     iter_scene_prefix,
     reset_rng_for_sample,
     run_native_forward_with_capture,
+    validate_artifact_contract,
     validate_ordered_identities,
     write_tensor_artifact,
 )
@@ -31,7 +32,7 @@ from tools.verify_unidrivevla_official_weight import (
     _resolve_upstream_layout,
     _validate_actual_batch_size,
 )
-from tools.verify_unidrivevla_integrated_weight import _canonical_identity
+from tools.verify_unidrivevla_integrated_weight import _canonical_identity, _validate_native_batch_size
 
 
 class _Box:
@@ -68,8 +69,7 @@ def _artifact(*, tensor: torch.Tensor, identities=None, manifest=None, runner_ki
             "cudnn_allow_tf32": False,
             "cuda_matmul_allow_tf32": False,
         },
-        "dtype_manifest": manifest
-        or {"entries": [], "sha256": "empty", "counts": {"parameters": 0, "buffers": 0}},
+        "dtype_manifest": manifest or build_dtype_manifest(torch.nn.Linear(1, 1, bias=False)),
         "samples": [
             {
                 "identity": identities[0],
@@ -463,3 +463,50 @@ def test_comparator_gates_extended_execution_policy_schema():
 
     assert result["status"] == "FAIL"
     assert "execution policy" in result["errors"][0]
+
+
+def test_native_batch_validation_uses_native_img_not_canonical_meta_contract():
+    assert _validate_native_batch_size({"img": torch.zeros(1, 6, 3, 2, 2)}) == 1
+    assert _validate_native_batch_size({"img": [torch.zeros(1, 6, 3, 2, 2)]}) == 1
+    with pytest.raises(ValueError, match="native img"):
+        _validate_native_batch_size({"img": torch.zeros(2, 6, 3, 2, 2)})
+
+
+def test_comparator_accepts_upstream_map_vectors_scores_labels_aliases():
+    official = _artifact(tensor=torch.tensor([1.0]))
+    integrated = _artifact(tensor=torch.tensor([1.0]))
+    for artifact in (official, integrated):
+        output = artifact["samples"][0]["outputs"]["img_bbox"]
+        output["vectors"] = output.pop("map_pts_3d")
+        output["scores"] = output.pop("map_scores_3d")
+        output["labels"] = output.pop("map_labels_3d")
+
+    assert _compare(official, integrated)["status"] == "EXACT_PASS"
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda artifact: artifact["samples"][0]["inputs"].update(command=None), "required native input"),
+        (lambda artifact: artifact["samples"][0]["inputs"].update(metadata_transforms=[]), "required native input"),
+        (lambda artifact: artifact["samples"][0]["outputs"]["img_bbox"].update(final_planning=None), "required output"),
+        (lambda artifact: artifact["provenance"].update(upstream_repository_root=[""]), "provenance"),
+        (lambda artifact: artifact["seed_policy"].update(resets=["python"]), "seed policy"),
+        (lambda artifact: artifact["backend_flags"].update(autocast_enabled=True, autocast_dtype=None), "execution policy"),
+        (lambda artifact: artifact["dtype_manifest"].update(sha256="bad"), "dtype manifest"),
+    ],
+)
+def test_contract_rejects_empty_or_incomplete_required_evidence(mutate, message):
+    artifact = _artifact(tensor=torch.tensor([1.0]))
+    mutate(artifact)
+
+    errors = validate_artifact_contract(artifact, expected_runner_kind="official")
+
+    assert errors
+    assert message in errors[0]
+
+
+def test_contract_permits_zero_length_tensors_for_present_output_family_fields():
+    artifact = _artifact(tensor=torch.empty(0))
+
+    assert validate_artifact_contract(artifact, expected_runner_kind="official") == []

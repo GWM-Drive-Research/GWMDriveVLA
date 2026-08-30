@@ -34,7 +34,7 @@ _REQUIRED_NATIVE_INPUTS = (
 _REQUIRED_OUTPUT_FAMILIES = {
     "planning": (("final_planning", "planning"),),
     "detection": (("boxes_3d",), ("scores_3d",), ("labels_3d",)),
-    "map": (("map_pts_3d",), ("map_scores_3d",), ("map_labels_3d",)),
+    "map": (("map_pts_3d", "vectors"), ("map_scores_3d", "scores"), ("map_labels_3d", "labels")),
     "motion": (("trajs_3d",), ("traj_scores", "trajs_score")),
 }
 
@@ -460,14 +460,66 @@ def validate_artifact_contract(
         else ("config_paths", "model_type", "native_model_type")
     )
     for key in required_provenance:
-        if provenance.get(key) in (None, "", [], {}):
+        value = provenance.get(key)
+        valid = (
+            isinstance(value, str) and bool(value)
+            or isinstance(value, list) and bool(value) and all(isinstance(item, str) and item for item in value)
+        )
+        if not valid:
             errors.append(f"required provenance field {key!r} is missing or empty")
     backend = artifact.get("backend_flags")
     if not isinstance(backend, Mapping) or any(key not in backend for key in _EXECUTION_POLICY_KEYS):
         errors.append("execution policy backend_flags schema is incomplete")
+    elif (
+        not isinstance(backend["device_type"], str) or not backend["device_type"]
+        or not isinstance(backend["cuda_available"], bool)
+        or not isinstance(backend["autocast_enabled"], bool)
+        or not isinstance(backend["model_execution_dtype"], str) or not backend["model_execution_dtype"]
+        or any(not isinstance(backend[key], bool) for key in _EXECUTION_POLICY_KEYS[5:])
+        or (backend["autocast_enabled"] and not isinstance(backend["autocast_dtype"], str))
+        or (not backend["autocast_enabled"] and backend["autocast_dtype"] is not None)
+    ):
+        errors.append("execution policy backend_flags values are inconsistent")
     seed_policy = artifact.get("seed_policy")
-    if not isinstance(seed_policy, Mapping) or "base_seed" not in seed_policy:
-        errors.append("seed policy requires base_seed")
+    expected_resets = ["python", "numpy", "torch_cpu", "torch_cuda_all"]
+    if (
+        not isinstance(seed_policy, Mapping)
+        or not isinstance(seed_policy.get("base_seed"), int)
+        or isinstance(seed_policy.get("base_seed"), bool)
+        or seed_policy.get("per_sample") != "base_seed + sample_index"
+        or seed_policy.get("resets") != expected_resets
+    ):
+        errors.append("seed policy is incomplete or non-deterministic")
+        return errors
+    manifest = artifact.get("dtype_manifest")
+    if not isinstance(manifest, Mapping):
+        errors.append("dtype manifest must be a mapping")
+        return errors
+    entries = manifest.get("entries")
+    counts = manifest.get("counts")
+    if (
+        not isinstance(entries, list)
+        or not isinstance(manifest.get("sha256"), str)
+        or not isinstance(counts, Mapping)
+        or set(counts) != {"parameters", "buffers"}
+        or not all(isinstance(counts[key], int) and counts[key] >= 0 for key in counts)
+        or any(
+            not isinstance(entry, Mapping)
+            or set(entry) != {"name", "shape", "dtype", "kind"}
+            or not isinstance(entry["name"], str)
+            or not isinstance(entry["shape"], list)
+            or not all(isinstance(size, int) and size >= 0 for size in entry["shape"])
+            or not isinstance(entry["dtype"], str)
+            or entry["kind"] not in {"parameter", "buffer"}
+            for entry in entries
+        )
+        or counts["parameters"] != sum(entry["kind"] == "parameter" for entry in entries)
+        or counts["buffers"] != sum(entry["kind"] == "buffer" for entry in entries)
+        or manifest["sha256"] != hashlib.sha256(
+            json.dumps(entries, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+    ):
+        errors.append("dtype manifest entries, counts, or hash are incomplete")
         return errors
     samples = artifact.get("samples")
     if not isinstance(samples, list) or not samples:
@@ -487,7 +539,7 @@ def validate_artifact_contract(
             errors.append(f"sample[{index}] inputs must be a mapping")
         else:
             for key in _REQUIRED_NATIVE_INPUTS:
-                if key not in inputs:
+                if key not in inputs or not _has_evidence(inputs.get(key)):
                     errors.append(f"sample[{index}] required native input {key!r} is missing")
         outputs = sample.get("outputs")
         img_bbox = outputs.get("img_bbox") if isinstance(outputs, Mapping) else None
@@ -496,11 +548,25 @@ def validate_artifact_contract(
         else:
             for family, groups in _REQUIRED_OUTPUT_FAMILIES.items():
                 for keys in groups:
-                    if not any(key in img_bbox for key in keys):
+                    if not any(key in img_bbox and _has_evidence(img_bbox[key]) for key in keys):
                         errors.append(
                             f"sample[{index}] required output {family} field {keys!r} is missing"
                         )
     return errors
+
+
+def _has_evidence(value: Any) -> bool:
+    """Require a real captured value while preserving valid empty tensor outputs."""
+
+    if isinstance(value, torch.Tensor):
+        return True
+    if value is None:
+        return False
+    if isinstance(value, Mapping):
+        return bool(value) and all(_has_evidence(item) for item in value.values())
+    if isinstance(value, list):
+        return bool(value) and all(_has_evidence(item) for item in value)
+    return True
 
 
 def write_tensor_artifact(destination: str | Path, artifact: Mapping[str, Any]) -> Path:

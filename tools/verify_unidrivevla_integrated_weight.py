@@ -128,6 +128,22 @@ def _canonical_identity(canonical_batch: dict[str, Any], _index: int) -> dict[st
     }
 
 
+def _validate_native_batch_size(native_batch: dict[str, Any]) -> int:
+    image = native_batch.get("img")
+    while isinstance(image, (list, tuple)) and len(image) == 1:
+        image = image[0]
+    shape = getattr(image, "shape", ())
+    if not shape:
+        raise ValueError("strict parity requires native img with a batch dimension")
+    batch_size = int(shape[0])
+    if batch_size != 1:
+        raise ValueError(
+            "strict parity requires native img batch size exactly 1; "
+            f"received {batch_size}"
+        )
+    return batch_size
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     _validate_args(args)
@@ -152,14 +168,15 @@ def main(argv: list[str] | None = None) -> int:
             identity_for=_canonical_identity,
         )
     ):
+        canonical_batch_size = infer_batch_size(canonical_batch)
+        if canonical_batch_size != 1:
+            raise ValueError(
+                "strict parity requires canonical DataLoader batch size exactly 1; "
+                f"received {canonical_batch_size}"
+            )
         native_batch = trainer.prepare_batch(canonical_batch, training=False)
         native_batch = move_to_device(native_batch, trainer.native_device)
-        actual_batch_size = infer_batch_size(native_batch)
-        if actual_batch_size != 1:
-            raise ValueError(
-                "strict parity requires actual DataLoader batch size exactly 1; "
-                f"received {actual_batch_size}"
-            )
+        _validate_native_batch_size(native_batch)
         identity = extract_identity(native_batch)
         if identity != selected_identity:
             raise ValueError(
