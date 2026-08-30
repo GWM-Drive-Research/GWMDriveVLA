@@ -21,13 +21,18 @@ DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
 MODEL:
   NAME: UniDriveVLA
   FLAVOR: bench2drive
+  PUBLISHED_STAGE: stage3
+  NATIVE_CONFIG_STAGE: stage2
+  CHECKPOINT_ROLE: released_stage2_initializer
+  OFFICIAL_DISTRIBUTED_TRAINING_PARITY: false
   OFFICIAL_CONFIG_FILE: projects/configs/unidrivevla_b2d_stage2_unified_2b.py
   WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/bench2drive
   CHECKPOINT: ""
   CONFIG_ENV:
     PROJECT_DIR: /path/to/unidrivevla/Bench2Drive
     VLM_PRETRAINED_PATH: /path/to/Qwen3-VL-2B-Instruct
-    STAGE1_CHECKPOINT: /path/to/stage1/checkpoint.pt
+    # Released-Stage-2/native-stage1 initializer required by native stage2 training.
+    STAGE1_CHECKPOINT: /path/to/released_stage2/checkpoint.pt
     DEEPSPEED_CONFIG: /path/to/zero_configs/adam_zero1_bf16.json
     NUM_GPUS: 64
   INTERVAL_SECONDS: 0.5

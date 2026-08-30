@@ -188,7 +188,9 @@ class UniDriveVLAOutputAdapter:
     ) -> dict[str, dict[str, Any]]:
         if not isinstance(item, Mapping):
             raise TypeError("UniDriveVLA sample output must be a mapping")
-        value = item.get("img_bbox", item)
+        if "img_bbox" not in item:
+            raise TypeError("UniDriveVLA sample output requires native img_bbox nesting")
+        value = item["img_bbox"]
         if not isinstance(value, Mapping):
             raise TypeError("UniDriveVLA img_bbox output must be a mapping")
         sample_id = str(sample.get("meta", {}).get("sample_id", "<unknown>"))

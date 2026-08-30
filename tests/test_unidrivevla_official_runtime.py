@@ -1,0 +1,663 @@
+from __future__ import annotations
+
+from copy import deepcopy
+import importlib
+import os
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+import torch
+
+from cwmdrivevla.engine import DistributedContext
+from cwmdrivevla.utils.config import ModelConfigError
+
+
+def _runtime():
+    try:
+        return importlib.import_module("cwmdrivevla.models.unidrivevla.official_runtime")
+    except ModuleNotFoundError as exc:
+        pytest.fail(f"Task7 official runtime is missing: {exc}")
+
+
+def _single():
+    return DistributedContext(False, 0, 1, 0, torch.device("cpu"), None)
+
+
+def _make_runtime_tree(tmp_path: Path, *, flavor: str = "nuscenes"):
+    package_root = tmp_path / "unidrivevla"
+    project_root = package_root / flavor
+    config_file = project_root / "projects" / "configs" / "official.py"
+    overlay = package_root / "qwenvl3" / "transformers_replace" / "models" / "qwen3_vl" / "modeling_qwen3_vl.py"
+    config_file.parent.mkdir(parents=True)
+    overlay.parent.mkdir(parents=True)
+    config_file.write_text("# fake config\n", encoding="utf-8")
+    overlay.write_text("VALUE = 1\n", encoding="utf-8")
+    work = tmp_path / "artifacts"
+    work.mkdir()
+    return package_root, project_root, config_file, overlay, work
+
+
+def _touch(path: Path, *, directory: bool = False):
+    if directory:
+        path.mkdir(parents=True, exist_ok=True)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"asset")
+    return path
+
+
+def test_preflight_resolves_selected_nuscenes_assets_without_process_mutation(tmp_path):
+    runtime = _runtime()
+    package_root, _project_root, _config_file, _overlay, work = _make_runtime_tree(tmp_path)
+    vlm = _touch(work / "Qwen3-VL-2B", directory=True)
+    _touch(vlm / "model-00001-of-00001.safetensors")
+    _touch(vlm / "config.json")
+    _touch(vlm / "preprocessor_config.json")
+    _touch(vlm / "tokenizer_config.json")
+    _touch(vlm / "tokenizer.json")
+    occ = _touch(work / "occvae.pth")
+    initializer = _touch(work / "stage2.pth")
+    det = _touch(work / "data" / "kmeans" / "det.npy")
+    map_anchor = _touch(work / "data" / "kmeans" / "map.npy")
+    motion = _touch(work / "data" / "kmeans" / "motion.npy")
+    official = {
+        "model": {
+            "planning_head": {
+                "pretrained_path": "Qwen3-VL-2B",
+                "occworld_vae_path": "occvae.pth",
+                "unified_decoder_cfg": {
+                    "det_instance_bank": {"anchor": "data/kmeans/det.npy"},
+                    "map_instance_bank": {"anchor": "data/kmeans/map.npy"},
+                    "motion_anchor": "data/kmeans/motion.npy",
+                    "task_select": ["det", "map", "ego", "motion"],
+                },
+            }
+        },
+        "load_from": "stage2.pth",
+        "runner": {"max_iters": 10},
+    }
+    original = deepcopy(official)
+    before = (Path.cwd(), os.environ.copy(), tuple(sys.path), dict(sys.modules))
+    plan = runtime.preflight_runtime(
+        {
+            "RUN": {"MODE": "train"},
+            "MODEL": {
+                "NAME": "UniDriveVLA",
+                "FLAVOR": "nuscenes",
+                "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
+                "WORKING_DIRECTORY": str(work),
+                "PUBLISHED_STAGE": "stage3",
+                "NATIVE_CONFIG_STAGE": "stage2",
+                "CHECKPOINT_ROLE": "released_stage2_initializer",
+                "CONFIG_ENV": {
+                    "VLM_PRETRAINED_PATH": str(vlm),
+                    "OCCWORLD_VAE_PATH": str(occ),
+                    "STAGE1_CHECKPOINT": str(initializer),
+                    "DEEPSPEED_CONFIG": str(_touch(work / "zero.json")),
+                },
+            },
+        },
+        distributed=_single(),
+        package_root=package_root,
+        config_loader=lambda _path: official,
+    )
+
+    assert official == original
+    assert plan.config_path.is_absolute()
+    assert plan.working_directory == work.resolve()
+    assert plan.vlm_directory == vlm.resolve()
+    assert plan.checkpoint == initializer.resolve()
+    assert set(plan.required_assets) == {
+        occ.resolve(), det.resolve(), map_anchor.resolve(), motion.resolve()
+    }
+    assert (Path.cwd(), os.environ.copy(), tuple(sys.path), dict(sys.modules)) == before
+
+
+def test_preflight_bench2drive_does_not_require_occvae_or_unused_plan_assets(tmp_path):
+    runtime = _runtime()
+    package_root, _project_root, _config_file, _overlay, work = _make_runtime_tree(
+        tmp_path, flavor="bench2drive"
+    )
+    vlm = _touch(work / "vlm", directory=True)
+    _touch(vlm / "weights.safetensors")
+    _touch(vlm / "config.json")
+    _touch(vlm / "preprocessor_config.json")
+    _touch(vlm / "tokenizer_config.json")
+    _touch(vlm / "tokenizer.json")
+    det = _touch(work / "det.npy")
+    map_anchor = _touch(work / "map.npy")
+    official = {
+        "model": {
+            "planning_head": {
+                "pretrained_path": "vlm",
+                "unified_decoder_cfg": {
+                    "det_instance_bank": {"anchor": "det.npy"},
+                    "map_instance_bank": {"anchor": "map.npy"},
+                    "task_select": ["det", "map", "ego"],
+                },
+            }
+        },
+        "load_from": None,
+    }
+    plan = runtime.preflight_runtime(
+        {
+            "RUN": {"MODE": "train"},
+            "MODEL": {
+                "NAME": "UniDriveVLA",
+                "FLAVOR": "bench2drive",
+                "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
+                "WORKING_DIRECTORY": str(work),
+                "PUBLISHED_STAGE": "stage2",
+                "NATIVE_CONFIG_STAGE": "stage1",
+                "CHECKPOINT_ROLE": "none",
+                "CONFIG_ENV": {"VLM_PRETRAINED_PATH": str(vlm)},
+            },
+        },
+        distributed=_single(),
+        package_root=package_root,
+        config_loader=lambda _path: official,
+    )
+    assert set(plan.required_assets) == {det.resolve(), map_anchor.resolve()}
+
+
+def test_distributed_num_gpus_mismatch_fails_before_config_load(tmp_path):
+    runtime = _runtime()
+    package_root, *_ = _make_runtime_tree(tmp_path)
+    called = False
+
+    def loader(_path):
+        nonlocal called
+        called = True
+        return {}
+
+    distributed = DistributedContext(True, 0, 2, 0, torch.device("cpu"), "gloo")
+    with pytest.raises(ModelConfigError, match="NUM_GPUS.*2"):
+        runtime.preflight_runtime(
+            {
+                "RUN": {"MODE": "inference"},
+                "MODEL": {
+                    "NAME": "UniDriveVLA",
+                    "FLAVOR": "nuscenes",
+                    "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
+                    "WORKING_DIRECTORY": str(tmp_path / "artifacts"),
+                    "PUBLISHED_STAGE": "stage3",
+                    "NATIVE_CONFIG_STAGE": "stage2",
+                    "CHECKPOINT_ROLE": "released_stage3_overlay",
+                    "CHECKPOINT": str(_touch(tmp_path / "final.pt")),
+                    "CONFIG_ENV": {"NUM_GPUS": 8},
+                },
+            },
+            distributed=distributed,
+            package_root=package_root,
+            config_loader=loader,
+        )
+    assert called is False
+
+
+@pytest.mark.parametrize(
+    ("mode", "published", "native", "role"),
+    [
+        ("train", "stage3", "stage1", "none"),
+        ("train", "stage2", "stage2", "none"),
+        ("train", "stage3", "stage2", "none"),
+        ("inference", "stage3", "stage2", "released_stage2_initializer"),
+        ("train", "stage3", "stage2", "released_stage3_overlay"),
+    ],
+)
+def test_stage_role_matrix_is_rejected_before_config_execution(
+    tmp_path, mode, published, native, role
+):
+    runtime = _runtime()
+    package_root, *_ = _make_runtime_tree(tmp_path)
+    called = False
+
+    def loader(_path):
+        nonlocal called
+        called = True
+        return {}
+
+    with pytest.raises(ModelConfigError, match="stage.*role|role.*stage"):
+        runtime.preflight_runtime(
+            {
+                "RUN": {"MODE": mode},
+                "MODEL": {
+                    "NAME": "UniDriveVLA",
+                    "FLAVOR": "nuscenes",
+                    "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
+                    "WORKING_DIRECTORY": str(tmp_path / "artifacts"),
+                    "PUBLISHED_STAGE": published,
+                    "NATIVE_CONFIG_STAGE": native,
+                    "CHECKPOINT_ROLE": role,
+                    "CONFIG_ENV": {},
+                },
+            },
+            distributed=_single(),
+            package_root=package_root,
+            config_loader=loader,
+        )
+    assert called is False
+
+
+def test_transaction_restores_all_mutations_on_overlay_or_body_failure(monkeypatch):
+    runtime = _runtime()
+    baseline_path = list(sys.path)
+    baseline_backend = torch.backends.cudnn.benchmark
+    missing = object()
+    baseline_projects = sys.modules.get("projects", missing)
+    parent = ModuleType("transformers.models.qwen3_vl")
+    previous_overlay = ModuleType("prior.overlay")
+    parent.modeling_qwen3_vl = previous_overlay
+    monkeypatch.setitem(sys.modules, "transformers.models.qwen3_vl", parent)
+    monkeypatch.setitem(sys.modules, "transformers.models.qwen3_vl.modeling_qwen3_vl", previous_overlay)
+    plan = SimpleNamespace(flavor="nuscenes")
+
+    def mutate_then_fail():
+        sys.path.insert(0, "task7-mutated")
+        sys.modules["projects"] = ModuleType("projects")
+        replacement = ModuleType("replacement")
+        sys.modules["transformers.models.qwen3_vl.modeling_qwen3_vl"] = replacement
+        parent.modeling_qwen3_vl = replacement
+        torch.backends.cudnn.benchmark = not baseline_backend
+        raise RuntimeError("overlay failed")
+
+    with pytest.raises(RuntimeError, match="overlay failed"):
+        with runtime.transactional_activation(plan, activate=mutate_then_fail):
+            pass
+    assert sys.path == baseline_path
+    if baseline_projects is missing:
+        assert "projects" not in sys.modules
+    else:
+        assert sys.modules["projects"] is baseline_projects
+    assert sys.modules["transformers.models.qwen3_vl.modeling_qwen3_vl"] is previous_overlay
+    assert parent.modeling_qwen3_vl is previous_overlay
+    assert torch.backends.cudnn.benchmark is baseline_backend
+
+
+def test_transaction_removes_new_child_module_attribute_from_existing_parent(monkeypatch):
+    runtime = _runtime()
+    transformers = ModuleType("transformers")
+    models = ModuleType("transformers.models")
+    transformers.models = models
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+    monkeypatch.setitem(sys.modules, "transformers.models", models)
+    monkeypatch.delitem(sys.modules, "transformers.models.qwen3_vl", raising=False)
+    assert not hasattr(models, "qwen3_vl")
+
+    def partial_import():
+        child = ModuleType("transformers.models.qwen3_vl")
+        sys.modules[child.__name__] = child
+        models.qwen3_vl = child
+        raise RuntimeError("partial child import")
+
+    with pytest.raises(RuntimeError, match="partial child import"):
+        with runtime.transactional_activation(
+            SimpleNamespace(flavor="nuscenes"), activate=partial_import
+        ):
+            pass
+    assert "transformers.models.qwen3_vl" not in sys.modules
+    assert not hasattr(models, "qwen3_vl")
+
+
+def test_successful_activation_is_same_flavor_idempotent_and_switch_rejected(monkeypatch):
+    runtime = _runtime()
+    monkeypatch.setattr(runtime, "_ACTIVE_FLAVOR", None)
+    monkeypatch.setattr(runtime, "_ACTIVE_BINDINGS", None)
+    calls = []
+    plan = SimpleNamespace(flavor="nuscenes")
+    with runtime.transactional_activation(plan, activate=lambda: calls.append("activate")):
+        pass
+    with runtime.transactional_activation(plan, activate=lambda: calls.append("again")):
+        pass
+    assert calls == ["activate"]
+    with pytest.raises(ModelConfigError, match="separate processes"):
+        with runtime.transactional_activation(
+            SimpleNamespace(flavor="bench2drive"),
+            activate=lambda: calls.append("foreign"),
+        ):
+            pass
+    assert calls == ["activate"]
+
+
+def test_same_flavor_activation_rejects_replaced_runtime_binding(monkeypatch):
+    runtime = _runtime()
+    monkeypatch.setattr(runtime, "_ACTIVE_FLAVOR", None)
+    monkeypatch.setattr(runtime, "_ACTIVE_BINDINGS", None, raising=False)
+    owned_projects = ModuleType("projects")
+    monkeypatch.setitem(sys.modules, "projects", owned_projects)
+    plan = SimpleNamespace(flavor="nuscenes")
+
+    with runtime.transactional_activation(plan, activate=lambda: None):
+        pass
+    monkeypatch.setitem(sys.modules, "projects", ModuleType("projects"))
+    called = False
+
+    def should_not_activate():
+        nonlocal called
+        called = True
+
+    with pytest.raises(ModelConfigError, match="binding.*replaced"):
+        with runtime.transactional_activation(plan, activate=should_not_activate):
+            pass
+    assert called is False
+
+
+def test_default_config_loader_leaves_no_new_modules_after_success(
+    tmp_path, monkeypatch
+):
+    runtime = _runtime()
+    package_root, _project_root, _config_file, _overlay, work = _make_runtime_tree(
+        tmp_path
+    )
+    vlm = _touch(work / "vlm", directory=True)
+    _touch(vlm / "weights.safetensors")
+    _touch(vlm / "config.json")
+    _touch(vlm / "preprocessor_config.json")
+    _touch(vlm / "tokenizer_config.json")
+    _touch(vlm / "tokenizer.json")
+    occ = _touch(work / "occ.pth")
+    det = _touch(work / "det.npy")
+    map_anchor = _touch(work / "map.npy")
+    fake_root = tmp_path / "fake-python"
+    mmcv = fake_root / "mmcv"
+    mmcv.mkdir(parents=True)
+    (mmcv / "__init__.py").write_text(
+        "import sys, types\n"
+        "class Config:\n"
+        "    @staticmethod\n"
+        "    def fromfile(path):\n"
+        "        sys.modules['unidrive_preflight_side_effect'] = "
+        "types.ModuleType('unidrive_preflight_side_effect')\n"
+        "        return {'model': {'planning_head': {"
+        f"'pretrained_path': r'{vlm}', 'occworld_vae_path': r'{occ}', "
+        "'unified_decoder_cfg': {"
+        f"'det_instance_bank': {{'anchor': r'{det}'}}, "
+        f"'map_instance_bank': {{'anchor': r'{map_anchor}'}}, "
+        "'task_select': ['det', 'map', 'ego']}}}, "
+        "'load_from': None}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(fake_root))
+    for name in ("mmcv", "unidrive_preflight_side_effect"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+
+    runtime.preflight_runtime(
+        {
+            "RUN": {"MODE": "inference"},
+            "MODEL": {
+                "NAME": "UniDriveVLA",
+                "FLAVOR": "nuscenes",
+                "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
+                "WORKING_DIRECTORY": str(work),
+                "PUBLISHED_STAGE": "stage2",
+                "NATIVE_CONFIG_STAGE": "stage1",
+                "CHECKPOINT_ROLE": "none",
+                "CONFIG_ENV": {
+                    "VLM_PRETRAINED_PATH": str(vlm),
+                    "OCCWORLD_VAE_PATH": str(occ),
+                },
+            },
+        },
+        distributed=_single(),
+        package_root=package_root,
+    )
+    assert "mmcv" not in sys.modules
+    assert "unidrive_preflight_side_effect" not in sys.modules
+
+
+def test_preflight_rejects_incomplete_stage1_tokenizer_assets(tmp_path):
+    runtime = _runtime()
+    package_root, _project_root, _config_file, _overlay, work = _make_runtime_tree(
+        tmp_path
+    )
+    vlm = _touch(work / "vlm", directory=True)
+    _touch(vlm / "weights.safetensors")
+    _touch(vlm / "config.json")
+    _touch(vlm / "preprocessor_config.json")
+    _touch(vlm / "tokenizer_config.json")
+    occ = _touch(work / "occ.pth")
+    official = {
+        "model": {
+            "planning_head": {
+                "pretrained_path": str(vlm),
+                "occworld_vae_path": str(occ),
+                "unified_decoder_cfg": {"task_select": ["ego"]},
+            }
+        }
+    }
+    with pytest.raises(ModelConfigError, match="tokenizer.json|vocab.*merges"):
+        runtime.preflight_runtime(
+            {
+                "RUN": {"MODE": "inference"},
+                "MODEL": {
+                    "NAME": "UniDriveVLA",
+                    "FLAVOR": "nuscenes",
+                    "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
+                    "WORKING_DIRECTORY": str(work),
+                    "PUBLISHED_STAGE": "stage2",
+                    "NATIVE_CONFIG_STAGE": "stage1",
+                    "CHECKPOINT_ROLE": "none",
+                    "CONFIG_ENV": {"VLM_PRETRAINED_PATH": str(vlm)},
+                },
+            },
+            distributed=_single(),
+            package_root=package_root,
+            config_loader=lambda _path: official,
+        )
+
+
+def test_default_config_loader_leaves_no_new_modules_after_failure(
+    tmp_path, monkeypatch
+):
+    runtime = _runtime()
+    package_root, *_ = _make_runtime_tree(tmp_path)
+    side_effect = "unidrive_failed_preflight_side_effect"
+    monkeypatch.delitem(sys.modules, side_effect, raising=False)
+
+    def failing_loader(_path):
+        sys.modules[side_effect] = ModuleType(side_effect)
+        raise RuntimeError("config execution failed")
+
+    monkeypatch.setattr(runtime, "_default_config_loader", failing_loader)
+    with pytest.raises(RuntimeError, match="config execution failed"):
+        runtime.preflight_runtime(
+            {
+                "RUN": {"MODE": "inference"},
+                "MODEL": {
+                    "NAME": "UniDriveVLA",
+                    "FLAVOR": "nuscenes",
+                    "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
+                    "WORKING_DIRECTORY": str(tmp_path / "artifacts"),
+                    "PUBLISHED_STAGE": "stage2",
+                    "NATIVE_CONFIG_STAGE": "stage1",
+                    "CHECKPOINT_ROLE": "none",
+                    "CONFIG_ENV": {},
+                },
+            },
+            distributed=_single(),
+            package_root=package_root,
+        )
+    assert side_effect not in sys.modules
+
+
+class _Built(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.planning_head = torch.nn.Linear(2, 2)
+        self.events = []
+
+    def init_weights(self):
+        self.events.append("init")
+
+
+@pytest.mark.parametrize(
+    ("role", "expected_checkpoint"),
+    [
+        ("none", None),
+        ("released_stage2_initializer", "initializer.pt"),
+        ("released_stage3_overlay", "final.pt"),
+    ],
+)
+def test_construction_initializes_then_loads_exactly_one_role(role, expected_checkpoint):
+    runtime = _runtime()
+    native = _Built()
+    calls = []
+    plan = SimpleNamespace(
+        role=role,
+        checkpoint=None if expected_checkpoint is None else Path(expected_checkpoint),
+        official_config={"model": {"type": "UniDriveVLA"}, "train_cfg": None, "test_cfg": None},
+    )
+    result = runtime.build_native_model(
+        plan,
+        build_detector=lambda *args, **kwargs: native,
+        checkpoint_loader=lambda model, path, **kwargs: calls.append((model, Path(path), kwargs)),
+    )
+    assert result is native
+    assert native.events == ["init"]
+    if expected_checkpoint is None:
+        assert calls == []
+    else:
+        assert calls == [(native, Path(expected_checkpoint), {"role": role, "strict": False})]
+
+
+def test_official_overlay_is_atomic_and_requires_meaningful_shape_compatible_match(tmp_path):
+    runtime = _runtime()
+    native = _Built()
+    before = deepcopy(native.state_dict())
+    bad = tmp_path / "bad.pt"
+    torch.save({"module": {"planning_head.weight": torch.ones(3, 3)}}, bad)
+    with pytest.raises(ModelConfigError, match="shape"):
+        runtime.load_official_checkpoint(
+            native, bad, role="released_stage3_overlay", strict=False
+        )
+    for name, value in before.items():
+        torch.testing.assert_close(native.state_dict()[name], value)
+
+    zero = tmp_path / "zero.pt"
+    torch.save({"module": {"planning_head.unrelated": torch.ones(1)}}, zero)
+    with pytest.raises(ModelConfigError, match="zero meaningful"):
+        runtime.load_official_checkpoint(
+            native, zero, role="released_stage3_overlay", strict=False
+        )
+
+    good = tmp_path / "good.pt"
+    target = torch.full_like(native.planning_head.weight, 7.0)
+    torch.save({"module": {"module.planning_head.weight": target}}, good)
+    incompatible = runtime.load_official_checkpoint(
+        native, good, role="released_stage3_overlay", strict=False
+    )
+    torch.testing.assert_close(native.planning_head.weight, target)
+    assert "planning_head.bias" in incompatible.missing_keys
+
+
+def test_official_loader_rejects_framework_resume_envelope_before_mutation(tmp_path):
+    runtime = _runtime()
+    native = _Built()
+    before = deepcopy(native.state_dict())
+    checkpoint = tmp_path / "framework.pt"
+    torch.save(
+        {"model": native.state_dict(), "optimizers": [], "schedulers": [], "scaler": {}, "global_step": 1},
+        checkpoint,
+    )
+    with pytest.raises(ModelConfigError, match="framework.*resume"):
+        runtime.load_official_checkpoint(
+            native, checkpoint, role="released_stage3_overlay", strict=False
+        )
+    for name, value in before.items():
+        torch.testing.assert_close(native.state_dict()[name], value)
+
+
+def test_mmcv_initializer_state_dict_normalizes_prefix_and_strict_mode(tmp_path):
+    runtime = _runtime()
+    native = _Built()
+    checkpoint = tmp_path / "initializer.pth"
+    target = torch.full_like(native.planning_head.weight, 4.0)
+    torch.save(
+        {"state_dict": {"_orig_mod.planning_head.weight": target}}, checkpoint
+    )
+    incompatible = runtime.load_official_checkpoint(
+        native, checkpoint, role="released_stage2_initializer", strict=False
+    )
+    torch.testing.assert_close(native.planning_head.weight, target)
+    assert incompatible.missing_keys == ["planning_head.bias"]
+
+    native = _Built()
+    before = deepcopy(native.state_dict())
+    with pytest.raises(RuntimeError, match="Missing key"):
+        runtime.load_official_checkpoint(
+            native, checkpoint, role="released_stage2_initializer", strict=True
+        )
+    for name, value in before.items():
+        torch.testing.assert_close(native.state_dict()[name], value)
+
+
+def test_checkpoint_prefix_collision_is_rejected_before_any_write(tmp_path):
+    runtime = _runtime()
+    native = _Built()
+    before = deepcopy(native.state_dict())
+    checkpoint = tmp_path / "collision.pt"
+    torch.save(
+        {
+            "module": {
+                "planning_head.weight": torch.ones_like(native.planning_head.weight),
+                "module.planning_head.weight": torch.zeros_like(native.planning_head.weight),
+            }
+        },
+        checkpoint,
+    )
+    with pytest.raises(ModelConfigError, match="collision"):
+        runtime.load_official_checkpoint(
+            native, checkpoint, role="released_stage3_overlay", strict=False
+        )
+    for name, value in before.items():
+        torch.testing.assert_close(native.state_dict()[name], value)
+
+
+def test_stage3_overlay_rejects_matching_non_planning_keys_before_any_write(tmp_path):
+    runtime = _runtime()
+    native = _Built()
+    native.backbone = torch.nn.Linear(2, 2)
+    before = deepcopy(native.state_dict())
+    checkpoint = tmp_path / "overbroad.pt"
+    torch.save(
+        {
+            "module": {
+                "planning_head.weight": torch.full_like(
+                    native.planning_head.weight, 4.0
+                ),
+                "backbone.weight": torch.full_like(native.backbone.weight, 9.0),
+            }
+        },
+        checkpoint,
+    )
+    with pytest.raises(ModelConfigError, match="planning_head-only"):
+        runtime.load_official_checkpoint(
+            native, checkpoint, role="released_stage3_overlay", strict=False
+        )
+    for name, value in before.items():
+        torch.testing.assert_close(native.state_dict()[name], value)
+
+
+def test_stage3_overlay_rejects_foreign_non_planning_keys_before_any_write(tmp_path):
+    runtime = _runtime()
+    native = _Built()
+    before = deepcopy(native.state_dict())
+    checkpoint = tmp_path / "foreign-key.pt"
+    torch.save(
+        {
+            "module": {
+                "planning_head.weight": torch.full_like(
+                    native.planning_head.weight, 4.0
+                ),
+                "totally_foreign.weight": torch.ones(1),
+            }
+        },
+        checkpoint,
+    )
+    with pytest.raises(ModelConfigError, match="planning_head-only"):
+        runtime.load_official_checkpoint(
+            native, checkpoint, role="released_stage3_overlay", strict=False
+        )
+    for name, value in before.items():
+        torch.testing.assert_close(native.state_dict()[name], value)

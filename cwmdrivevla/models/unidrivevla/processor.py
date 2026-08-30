@@ -11,6 +11,7 @@ import torch
 
 from cwmdrivevla.datasets.transforms.trajectory import convert_trajectory_xy
 from cwmdrivevla.engine import BaseProcessor, unbatch_canonical
+from cwmdrivevla.utils.config import model_config
 
 
 def _required(mapping: Mapping[str, Any], path: str) -> Any:
@@ -54,6 +55,31 @@ def _stack(values: list[Any]) -> Any:
         return torch.stack(tensors)
     except (RuntimeError, TypeError):
         return tensors
+
+
+def _unwrap_official(value: Any) -> Any:
+    """Unwrap MMCV DataContainer transport layers, never Tensor.data."""
+
+    wrapped = False
+    while type(value).__name__ == "DataContainer":
+        value = value.data
+        wrapped = True
+    if wrapped:
+        while isinstance(value, (list, tuple)) and len(value) == 1:
+            value = value[0]
+    return value
+
+
+def _history_offsets(value: Any) -> torch.Tensor:
+    offsets = np.asarray(value, dtype=np.float32)
+    if offsets.ndim != 2 or offsets.shape[1] < 2 or len(offsets) == 0:
+        raise ValueError(
+            "UniDriveVLA ego_history must have shape [N>=1, >=2] raw offsets"
+        )
+    offsets = offsets[:4, :2]
+    positions = np.cumsum(offsets, axis=0)
+    positions -= positions[-1]
+    return torch.as_tensor(positions.copy(), dtype=torch.float32)
 
 
 def _present(mapping: Mapping[str, Any], name: str) -> Any:
@@ -130,6 +156,20 @@ class UniDriveVLAProcessor(BaseProcessor):
         if self.flavor not in {"nuscenes", "bench2drive"}:
             raise ValueError("UniDriveVLA FLAVOR must be nuscenes or bench2drive")
         self.native_transform = native_transform
+        self.checkpoint_role = str(
+            self.config.get("CHECKPOINT_ROLE", "none")
+        ).lower()
+
+    @classmethod
+    def from_model(
+        cls,
+        config: Mapping[str, Any],
+        model: Any,
+    ) -> "UniDriveVLAProcessor":
+        native_config = dict(model_config(config))
+        native_config["FLAVOR"] = str(model.flavor)
+        native_config["CHECKPOINT_ROLE"] = str(model.checkpoint_role)
+        return cls(native_config, native_transform=model.native_transform)
 
     def prepare(self, canonical_batch: Mapping[str, Any], *, training: bool) -> dict[str, Any]:
         samples = unbatch_canonical(canonical_batch)
@@ -143,6 +183,11 @@ class UniDriveVLAProcessor(BaseProcessor):
         for key in keys:
             values = [sample.get(key) for sample in native_samples]
             if any(value is None for value in values):
+                present = sum(value is not None for value in values)
+                if present:
+                    raise ValueError(
+                        f"UniDriveVLA native field {key!r} is not present in every batch slots"
+                    )
                 continue
             result[key] = values if key in list_keys else _stack(values)
         if self.flavor == "bench2drive" and training:
@@ -157,7 +202,10 @@ class UniDriveVLAProcessor(BaseProcessor):
             transformed = self.native_transform(sample, training=training)
             if not isinstance(transformed, Mapping):
                 raise TypeError("UniDriveVLA native transform must return a mapping")
-            output = dict(transformed)
+            output = {
+                str(name): _unwrap_official(value)
+                for name, value in transformed.items()
+            }
             images = _required(sample, "sensors.images")
             if not isinstance(images, Mapping):
                 raise ValueError("UniDriveVLA sensors.images must be a camera mapping")
@@ -214,7 +262,26 @@ class UniDriveVLAProcessor(BaseProcessor):
         command = sample["navigation"].get("command")
         if status is not None:
             output["ego_status"] = torch.as_tensor(status, dtype=torch.float32)
-        if history is not None:
+        if self.flavor == "nuscenes":
+            sample_id = str(sample["meta"].get("sample_id", "<unknown>"))
+            if history is None:
+                if self.checkpoint_role == "released_stage3_overlay" and not training:
+                    raise ValueError(
+                        f"UniDriveVLA sample {sample_id} requires ego_history for final inference"
+                    )
+            else:
+                transformed_history = _history_offsets(history)
+                if (
+                    self.checkpoint_role == "released_stage3_overlay"
+                    and not training
+                    and len(transformed_history) < 4
+                ):
+                    raise ValueError(
+                        f"UniDriveVLA sample {sample_id} requires four history steps "
+                        "for the released Stage-3 native head"
+                    )
+                output["hist_traj"] = transformed_history
+        elif history is not None:
             output["hist_traj"] = torch.as_tensor(history, dtype=torch.float32)
         if command is not None:
             output["gt_ego_fut_cmd"] = torch.as_tensor(command, dtype=torch.float32)

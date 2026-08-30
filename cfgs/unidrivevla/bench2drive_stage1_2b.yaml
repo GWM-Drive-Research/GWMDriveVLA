@@ -20,6 +20,10 @@ DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
 MODEL:
   NAME: UniDriveVLA
   FLAVOR: bench2drive
+  PUBLISHED_STAGE: stage2
+  NATIVE_CONFIG_STAGE: stage1
+  CHECKPOINT_ROLE: none
+  OFFICIAL_DISTRIBUTED_TRAINING_PARITY: false
   OFFICIAL_CONFIG_FILE: projects/configs/unidrivevla_b2d_stage1_unified_2b_no_cotraining.py
   WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/bench2drive
   CHECKPOINT: ""
