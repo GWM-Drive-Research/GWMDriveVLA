@@ -139,6 +139,44 @@ def test_context_overlay_without_field_projection_retains_legacy_behavior(monkey
     assert merged["ego_status"] is context["ego_status"]
 
 
+def test_info_reader_resolves_converter_prefixed_paths_against_raw_root(
+    monkeypatch, tmp_path
+):
+    module = importlib.import_module("cwmdrivevla.datasets.nuscenes.readers.info")
+    (tmp_path / "v1.0-trainval").mkdir()
+    record = {
+        "token": "sample-1",
+        "scene_token": "scene-1",
+        "cams": {
+            "CAM_FRONT": {
+                "data_path": "data/nuscenes/samples/CAM_FRONT/image.jpg",
+                "sensor2lidar_rotation": np.eye(3),
+                "sensor2lidar_translation": np.zeros(3),
+                "cam_intrinsic": np.eye(3),
+            }
+        },
+        "lidar_path": "data/nuscenes/samples/LIDAR_TOP/points.bin",
+    }
+    monkeypatch.setattr(
+        module,
+        "load_records",
+        lambda _path, *, return_metadata: ([record], {}),
+    )
+    reader = module.NuScenesInfoReader(
+        "unidrive_info",
+        {"ANN_FILE": "infos.pkl", "ROOT": str(tmp_path)},
+    )
+
+    fields = reader.get(0, {"images", "lidar"})
+
+    assert fields["images"]["CAM_FRONT"] == (
+        tmp_path / "samples" / "CAM_FRONT" / "image.jpg"
+    ).as_posix()
+    assert fields["lidar"]["path"] == (
+        tmp_path / "samples" / "LIDAR_TOP" / "points.bin"
+    ).as_posix()
+
+
 @pytest.mark.parametrize(
     "context_fields",
     ["gt_ego_his_trajs", [""], [1], ["gt_ego_his_trajs", None]],

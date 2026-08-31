@@ -29,8 +29,18 @@ def _list(value: Any, context: str) -> list:
 
 
 def _metadata(payload: Mapping[str, Any], sample_id: str) -> None:
-    if payload.get("coordinate_system") != "global_nuscenes":
-        raise ValueError(f"sample {sample_id!r} motion requires global_nuscenes")
+    if payload.get("coordinate_system") != "nuscenes_motion_official":
+        raise ValueError(
+            f"sample {sample_id!r} motion requires nuscenes_motion_official"
+        )
+    if payload.get("translation_coordinate_system") != "global_nuscenes":
+        raise ValueError(
+            f"sample {sample_id!r} motion translations require global_nuscenes"
+        )
+    if payload.get("trajectory_coordinate_system") != "nuscenes_lidar":
+        raise ValueError(
+            f"sample {sample_id!r} motion trajectories require nuscenes_lidar"
+        )
     if payload.get("interval_seconds") != 0.5:
         raise ValueError(f"sample {sample_id!r} motion requires 0.5 second interval")
     if payload.get("representation") != "absolute":

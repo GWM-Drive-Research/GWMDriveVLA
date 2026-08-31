@@ -24,7 +24,17 @@ def _canonical_batch(sample_ids: list[str]) -> dict[str, object]:
         "ego": {},
         "navigation": {},
         "features": {},
-        "targets": {},
+        "targets": {
+            "planning": [
+                {
+                    "trajectory": [[float(sample_id.rsplit("-", 1)[1]), 0.0]],
+                    "interval_seconds": 0.5,
+                    "coordinate_system": "x_forward_y_left_z_up",
+                    "representation": "absolute",
+                }
+                for sample_id in sample_ids
+            ]
+        },
     }
 
 
@@ -88,13 +98,20 @@ def _distributed_prediction_worker(
             eval_loader=_DistributedLoader(rank),
             distributed=context,
         )
-        summary = trainer.predict(output_dir=rank_output)
+        summary = trainer.predict(
+            output_dir=rank_output,
+            collect_ground_truth=True,
+        )
         result_queue.put(
             {
                 "rank": rank,
                 "sample_count": summary.sample_count,
                 "path": str(summary.predictions_path),
                 "exists": summary.predictions_path.exists(),
+                "ground_truth_ids": [
+                    sample["meta"]["sample_id"]
+                    for sample in (summary.ground_truth_samples or ())
+                ],
             }
         )
     except Exception as exc:
@@ -139,8 +156,10 @@ def test_two_rank_gloo_gathers_orders_and_only_main_writes(tmp_path):
     assert not [result for result in results if "error" in result]
     assert results[0]["sample_count"] == 4
     assert results[0]["exists"] is True
+    assert results[0]["ground_truth_ids"] == list(_SAMPLE_IDS)
     assert results[1]["sample_count"] == 0
     assert results[1]["exists"] is False
+    assert results[1]["ground_truth_ids"] == []
 
     lines = (tmp_path / "rank-0" / "predictions.jsonl").read_text(
         encoding="utf-8"

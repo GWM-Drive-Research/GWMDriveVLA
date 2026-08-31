@@ -27,6 +27,18 @@ NUSCENES_DETECTION_CLASSES = (
     "motorcycle", "bicycle", "pedestrian", "traffic_cone",
 )
 
+_MOTION_CLASS_MAPPING = {
+    "car": "car",
+    "truck": "car",
+    "construction_vehicle": "car",
+    "bus": "car",
+    "trailer": "car",
+    "motorcycle": "car",
+    "bicycle": "car",
+    "pedestrian": "pedestrian",
+}
+_MOTION_CLASS_RANGES = {"car": 50.0, "pedestrian": 40.0}
+
 def _index_by_token(records):
     return {str(record["token"]): record for record in records}
 
@@ -35,6 +47,23 @@ def _record_id(record):
         if record.get(key) is not None:
             return record[key]
     raise DatasetFormatError(f"nuScenes record has no sample identifier; keys={sorted(record)}")
+
+
+def _resolve_info_data_path(root, value):
+    path = Path(str(value)).expanduser()
+    if path.is_absolute():
+        return path
+    root = Path(root)
+    is_raw_root = any(
+        (root / version).is_dir()
+        for version in ("v1.0-trainval", "v1.0-mini", "v1.0-test")
+    )
+    if is_raw_root:
+        parts = path.parts
+        for anchor in ("samples", "sweeps", "maps"):
+            if anchor in parts:
+                return root / Path(*parts[parts.index(anchor) :])
+    return root / path
 
 def _load_context_by_id(path):
     payload = load_object(path)
@@ -77,6 +106,86 @@ def _info_detection(raw, mask):
     labels_value = first(raw, "gt_labels_3d", "gt_labels")
     labels = array(labels_value, np.int64)[mask] if labels_value is not None and len(mask) else np.asarray([_class_index(str(name)) for name in names], dtype=np.int64)
     return {"boxes": boxes, "labels": labels, "names": [str(name) for name in names], "attributes": first(raw, "gt_attr_labels"), "valid_mask": labels >= 0}
+
+
+def _info_motion_evaluation(raw, mask, *, interval_seconds=0.5):
+    """Build the official motion-evaluation view from released info fields.
+
+    The upstream converter stores per-agent future offsets in the current
+    LiDAR frame. Its evaluator keeps those trajectories in that frame while
+    matching objects by global centers. Reconstructing the same
+    mixed-coordinate view here keeps training targets unchanged and removes
+    the need for a second framework-specific ground-truth cache.
+    """
+
+    detection = _info_detection(raw, mask)
+    boxes = array(detection["boxes"], np.float64)
+    names = [str(value) for value in detection["names"]]
+    future = array(
+        first(raw, "gt_agent_fut_trajs", "agent_future", default=[]),
+        np.float64,
+    )
+    future_mask = array(
+        first(raw, "gt_agent_fut_masks", default=np.ones(future.shape[:-1])),
+        np.bool_,
+    )
+    if future.ndim == 2 and future_mask.ndim == 2 and future.shape[1] == future_mask.shape[1] * 2:
+        future = future.reshape(future.shape[0], future_mask.shape[1], 2)
+    if mask is not None and len(mask) == len(future):
+        future, future_mask = future[mask], future_mask[mask]
+    if future.size == 0:
+        future = future.reshape(0, 0, 2)
+    if future.ndim != 3 or future.shape[-1] != 2:
+        raise DatasetFormatError(
+            f"nuScenes motion trajectories require shape [N, T, 2], got {future.shape}"
+        )
+    if future_mask.shape != future.shape[:2]:
+        raise DatasetFormatError(
+            "nuScenes motion trajectory masks must match the first two trajectory dimensions"
+        )
+    if not (len(boxes) == len(names) == len(future)):
+        raise DatasetFormatError(
+            "nuScenes motion boxes, names, and trajectories have different lengths"
+        )
+
+    lidar_to_ego = pose_matrix(
+        first(raw, "lidar2ego_translation", default=[0.0, 0.0, 0.0]),
+        first(raw, "lidar2ego_rotation", default=[1.0, 0.0, 0.0, 0.0]),
+    )
+    ego_to_global = pose_matrix(
+        first(raw, "ego2global_translation", default=[0.0, 0.0, 0.0]),
+        first(raw, "ego2global_rotation", default=[1.0, 0.0, 0.0, 0.0]),
+    )
+    lidar_to_global = ego_to_global @ lidar_to_ego
+    ego_centers = transform_points(boxes[:, :3], lidar_to_ego)
+    global_centers = transform_points(boxes[:, :3], lidar_to_global)
+
+    selected_centers = []
+    selected_labels = []
+    selected_trajectories = []
+    for box, ego_center, center, name, offsets, valid in zip(
+        boxes, ego_centers, global_centers, names, future, future_mask, strict=True
+    ):
+        label = _MOTION_CLASS_MAPPING.get(name)
+        if (
+            label is None
+            or np.linalg.norm(ego_center[:2]) > _MOTION_CLASS_RANGES[label]
+        ):
+            continue
+        local_trajectory = box[:2] + np.cumsum(offsets, axis=0)
+        selected_centers.append(center)
+        selected_labels.append(label)
+        selected_trajectories.append(local_trajectory[valid])
+    return {
+        "translations": np.asarray(selected_centers, dtype=np.float64).reshape(-1, 3),
+        "labels": selected_labels,
+        "trajectories": selected_trajectories,
+        "interval_seconds": float(interval_seconds),
+        "representation": "absolute",
+        "coordinate_system": "nuscenes_motion_official",
+        "translation_coordinate_system": "global_nuscenes",
+        "trajectory_coordinate_system": "nuscenes_lidar",
+    }
 
 def _info_planning(raw, config):
     key = next((name for name in ("gt_ego_fut_trajs", "sdc_planning", "planning_target", "trajectory") if raw.get(name) is not None), None)

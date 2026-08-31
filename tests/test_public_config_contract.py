@@ -123,3 +123,13 @@ def test_no_tracked_framework_yaml_contains_machine_specific_paths():
 
     assert failures == []
     assert not (REPOSITORY / "cfgs" / "cluster").exists()
+
+
+def test_nuscenes_perception_protocols_do_not_require_framework_gt_cache():
+    for name in ("map_official_v1.yaml", "motion_official_v1.yaml"):
+        path = REPOSITORY / "cfgs" / "evaluation" / "nuscenes" / name
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+
+        assert "GROUND_TRUTH" not in config["DATA"]
+        assert config["DATA"]["GROUND_TRUTH_SOURCE"] == "dataset"
+        assert "perception_ground_truth.pkl" not in path.read_text(encoding="utf-8")

@@ -21,7 +21,7 @@ from cwmdrivevla.engine.manifest import (
 )
 from cwmdrivevla.utils.config import load_config, load_configs
 
-from .ground_truth import AssetGroundTruthProvider
+from .ground_truth import AssetGroundTruthProvider, DatasetGroundTruthProvider
 from .runner import evaluate_records
 
 
@@ -111,6 +111,45 @@ def _ground_truth(config: Mapping[str, Any]):
     return contexts
 
 
+def _dataset_ground_truth_context(
+    config: Mapping[str, Any], provider: Any
+) -> Mapping[str, Any] | None:
+    if provider is None:
+        return None
+    data = _case_get(config, "DATA")
+    if not isinstance(data, Mapping):
+        return None
+    source = _case_get(data, "GROUND_TRUTH_SOURCE")
+    if not isinstance(source, str) or source.lower() != "dataset":
+        return None
+    evaluation = _case_get(config, "EVALUATION", {})
+    tasks = (
+        _case_get(evaluation, "TASKS", [])
+        if isinstance(evaluation, Mapping)
+        else []
+    )
+    contexts = {
+        str(name).lower(): provider
+        for task in tasks
+        if isinstance(task, Mapping)
+        and isinstance((name := _case_get(task, "NAME")), str)
+    }
+    return contexts or None
+
+
+def _requires_dataset_ground_truth(evaluation_paths: Sequence[Path]) -> bool:
+    """Return whether online inference must retain canonical Dataset targets."""
+
+    for config_path in evaluation_paths:
+        config = load_config(config_path)
+        data = _case_get(config, "DATA")
+        if not isinstance(data, Mapping) or _case_get(data, "GROUND_TRUTH"):
+            continue
+        if _dataset_ground_truth_context(config, object()) is not None:
+            return True
+    return False
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -157,18 +196,26 @@ def _score_prediction_file(
     output_dir: Path,
     *,
     legacy_output: Path | None = None,
+    records: Sequence[Mapping[str, Any]] | None = None,
+    ground_truth: Any = None,
 ) -> tuple[Path, list[dict[str, Any]]]:
-    records = _load_records(predictions_path)
+    records = list(records) if records is not None else _load_records(predictions_path)
     metrics_dir = output_dir / "metrics"
     metrics_dir.mkdir(parents=True, exist_ok=True)
     evaluations: list[dict[str, Any]] = []
     for index, config_path in enumerate(evaluation_paths):
         config = load_config(config_path)
         _resolve_data_paths(config, config_path.resolve().parent)
+        configured_ground_truth = _ground_truth(config)
+        dataset_ground_truth = _dataset_ground_truth_context(config, ground_truth)
         result = evaluate_records(
             config,
             records,
-            ground_truth=_ground_truth(config),
+            ground_truth=(
+                configured_ground_truth
+                if configured_ground_truth is not None
+                else dataset_ground_truth
+            ),
         )
         metric_path = (
             legacy_output
@@ -207,8 +254,6 @@ def _validated_modes(args: argparse.Namespace, parser: argparse.ArgumentParser):
     if args.predictions is not None:
         if args.predict_only:
             parser.error("--predict-only cannot be used with --predictions")
-        if experiment_paths and evaluation_paths:
-            parser.error("offline mode does not accept model --config files")
         if not evaluation_paths:
             # Old offline syntax: --config evaluation.yaml --predictions ... --output ...
             evaluation_paths = experiment_paths
@@ -225,6 +270,34 @@ def _validated_modes(args: argparse.Namespace, parser: argparse.ArgumentParser):
     return experiment_paths, evaluation_paths
 
 
+def _dataset_ground_truth(
+    experiment_paths: Sequence[Path],
+    records: Sequence[Mapping[str, Any]],
+) -> DatasetGroundTruthProvider:
+    from cwmdrivevla.datasets import build_ground_truth_dataset
+
+    dataset = build_ground_truth_dataset(load_configs(experiment_paths))
+    sample_ids = getattr(dataset, "sample_ids", None)
+    if callable(sample_ids):
+        sample_ids = sample_ids()
+    if sample_ids is None:
+        raise ValueError("offline Dataset ground truth requires dataset.sample_ids")
+    lookup = {str(sample_id): index for index, sample_id in enumerate(sample_ids)}
+    if len(lookup) != len(sample_ids):
+        raise ValueError("offline Dataset ground truth has duplicate sample IDs")
+    requested = [str(record["sample_id"]) for record in records]
+    missing = [sample_id for sample_id in requested if sample_id not in lookup]
+    if missing:
+        raise ValueError(
+            "offline Dataset ground truth is missing prediction samples: "
+            f"{missing[:5]}"
+        )
+    return DatasetGroundTruthProvider(
+        [dataset[lookup[sample_id]] for sample_id in requested],
+        expected_sample_ids=[str(sample_id) for sample_id in sample_ids],
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -233,12 +306,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     command = list(sys.argv if argv is None else [sys.argv[0], *argv])
 
     if args.predictions is not None:
+        records = _load_records(args.predictions)
+        ground_truth = (
+            _dataset_ground_truth(experiment_paths, records)
+            if experiment_paths
+            and _requires_dataset_ground_truth(evaluation_paths)
+            else None
+        )
         manifest_config = {
+            "EXPERIMENT_CONFIG": (
+                load_configs(experiment_paths) if experiment_paths else None
+            ),
             "EVALUATION_CONFIGS": [load_config(path) for path in evaluation_paths]
         }
         manifest = build_run_manifest(
             manifest_config,
-            config_paths=evaluation_paths,
+            config_paths=[*experiment_paths, *evaluation_paths],
             argv=command,
         )
         write_run_manifest(output_dir, manifest)
@@ -248,6 +331,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 evaluation_paths,
                 output_dir,
                 legacy_output=args.output,
+                records=records,
+                ground_truth=ground_truth,
             )
         except Exception as exc:
             write_run_manifest(
@@ -305,16 +390,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if args.checkpoint:
             trainer.load_checkpoint(args.checkpoint)
-        summary = trainer.predict(output_dir=output_dir)
+        collect_ground_truth = _requires_dataset_ground_truth(evaluation_paths)
+        summary = trainer.predict(
+            output_dir=output_dir,
+            collect_ground_truth=collect_ground_truth,
+        )
         if not context.is_main:
             return 0
         index_path = None
         evaluations: list[dict[str, Any]] = []
         if not args.predict_only:
+            ground_truth = (
+                DatasetGroundTruthProvider(summary.ground_truth_samples)
+                if summary.ground_truth_samples is not None
+                else None
+            )
             index_path, evaluations = _score_prediction_file(
                 summary.predictions_path,
                 evaluation_paths,
                 output_dir,
+                ground_truth=ground_truth,
             )
         run = {
             "mode": "prediction" if args.predict_only else "evaluation",

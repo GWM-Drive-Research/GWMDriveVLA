@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 
 from ..errors import DatasetFormatError
@@ -22,7 +24,7 @@ class MotionTask:
         future_mask = first(source, "future_mask", "mask", "gt_agent_fut_masks")
         if future_mask is None:
             future_mask = np.isfinite(future[..., :2]).all(axis=-1)
-        return {
+        result = {
             "history": None if first(source, "history", "history_trajectories") is None else array(first(source, "history", "history_trajectories"), np.float32),
             "future": future,
             "future_mask": array(future_mask, np.bool_),
@@ -30,3 +32,9 @@ class MotionTask:
             "modes": first(source, "modes", "mode"),
             "coordinate_system": first(source, "coordinate_system", default=fields.get("coordinate_system")),
         }
+        evaluation = source.get("evaluation")
+        if evaluation is not None:
+            if not isinstance(evaluation, Mapping):
+                raise DatasetFormatError("Motion evaluation target must be a mapping")
+            result["evaluation"] = dict(evaluation)
+        return result

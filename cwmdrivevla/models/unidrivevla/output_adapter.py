@@ -24,7 +24,17 @@ DEFAULT_CLASSES = (
 DEFAULT_MAP_CLASSES = ("ped_crossing", "divider", "boundary")
 _TRACKING_EXCLUDED = {"barrier", "traffic_cone", "construction_vehicle"}
 _TRACKING_CLASSES = {"bicycle", "bus", "car", "motorcycle", "pedestrian", "trailer", "truck"}
-_MOTION_CLASSES = {"car", "pedestrian"}
+_MOTION_CLASS_MAPPING = {
+    "car": "car",
+    "truck": "car",
+    "construction_vehicle": "car",
+    "bus": "car",
+    "trailer": "car",
+    "motorcycle": "car",
+    "bicycle": "car",
+    "pedestrian": "pedestrian",
+}
+_MOTION_CLASS_RANGES = {"car": 50.0, "pedestrian": 40.0}
 _CLASS_RANGES = {
     "car": 50.0,
     "truck": 50.0,
@@ -150,14 +160,24 @@ def _range_mask(boxes: np.ndarray, labels: Sequence[str]) -> np.ndarray:
     )
 
 
-def _transform_trajectories(trajectories: np.ndarray, transform: np.ndarray) -> np.ndarray:
-    if trajectories.ndim != 4 or trajectories.shape[-1] != 2:
+def _sample_lidar_to_ego(
+    sample: Mapping[str, Any], *, sample_id: str
+) -> np.ndarray:
+    sensors = sample.get("sensors")
+    lidar = sensors.get("lidar") if isinstance(sensors, Mapping) else None
+    value = lidar.get("lidar_to_ego") if isinstance(lidar, Mapping) else None
+    if value is None:
+        return np.eye(4, dtype=np.float64)
+    transform = _array(
+        value,
+        name=f"sample {sample_id} lidar_to_ego",
+        dtype=np.float64,
+    )
+    if transform.shape != (4, 4):
         raise ValueError(
-            f"trajs_3d must have shape [N, M, T, 2], got {trajectories.shape}"
+            f"sample {sample_id} lidar_to_ego must have shape [4, 4]"
         )
-    rotation = transform[:2, :2]
-    translation = transform[:2, 3]
-    return trajectories @ rotation.T + translation
+    return transform
 
 
 class UniDriveVLAOutputAdapter:
@@ -206,11 +226,17 @@ class UniDriveVLAOutputAdapter:
             self._planning(value, prediction)
         box_state = None
         if decode_all or self.tasks.intersection({"detection", "tracking", "motion"}):
-            box_state = self._perception(value, prediction, transform, sample_id)
+            box_state = self._perception(
+                value,
+                prediction,
+                transform,
+                _sample_lidar_to_ego(sample, sample_id=sample_id),
+                sample_id,
+            )
         if decode_all or "map" in self.tasks:
             self._map(value, prediction, sample_id)
         if decode_all or "motion" in self.tasks:
-            self._motion(value, prediction, transform, box_state, sample_id)
+            self._motion(value, prediction, box_state, sample_id)
         if decode_all or "occupancy" in self.tasks:
             self._occupancy(value, prediction)
         self._validate_requested(prediction, sample_id)
@@ -237,6 +263,7 @@ class UniDriveVLAOutputAdapter:
         value: Mapping[str, Any],
         prediction: dict[str, Any],
         transform: np.ndarray,
+        lidar_to_ego: np.ndarray,
         sample_id: str,
     ) -> tuple[np.ndarray, np.ndarray, list[str], np.ndarray] | None:
         keys = ("boxes_3d", "scores_3d", "labels_3d")
@@ -252,8 +279,9 @@ class UniDriveVLAOutputAdapter:
         labels = _class_names(value["labels_3d"], self.classes, name="labels_3d")
         if not (len(native_boxes) == len(scores) == len(labels)):
             raise ValueError(f"sample {sample_id} detection field lengths must match")
+        ego_boxes = _transform_boxes(native_boxes, lidar_to_ego)
         global_boxes = _transform_boxes(native_boxes, transform)
-        detection_mask = _range_mask(native_boxes, labels)
+        detection_mask = _range_mask(ego_boxes, labels)
         prediction["detection"] = self._box_payload(
             global_boxes[detection_mask],
             scores[detection_mask],
@@ -302,7 +330,7 @@ class UniDriveVLAOutputAdapter:
                 for value in ids[tracking_mask]
             ]
             prediction["tracking"] = tracking
-        return native_boxes, global_boxes, labels, scores
+        return ego_boxes, global_boxes, labels, scores
 
     @staticmethod
     def _box_payload(
@@ -373,7 +401,6 @@ class UniDriveVLAOutputAdapter:
         self,
         value: Mapping[str, Any],
         prediction: dict[str, Any],
-        transform: np.ndarray,
         box_state: tuple[np.ndarray, np.ndarray, list[str], np.ndarray] | None,
         sample_id: str,
     ) -> None:
@@ -381,30 +408,41 @@ class UniDriveVLAOutputAdapter:
             return
         if box_state is None:
             raise ValueError(f"sample {sample_id} motion requires detection boxes")
-        _native_boxes_value, global_boxes, labels, scores = box_state
+        ego_boxes, global_boxes, labels, scores = box_state
         trajectories = _array(
             value["trajs_3d"], name="trajs_3d", dtype=np.float64
         )
         if len(trajectories) != len(labels):
             raise ValueError(f"sample {sample_id} motion agent count must match detection")
-        trajectories = _transform_trajectories(trajectories, transform)
+        if trajectories.ndim != 4 or trajectories.shape[-1] != 2:
+            raise ValueError(
+                f"trajs_3d must have shape [N, M, T, 2], got {trajectories.shape}"
+            )
         mask = np.asarray(
             [
-                score >= self.motion_threshold and label in _MOTION_CLASSES
-                for score, label in zip(scores, labels, strict=True)
+                score >= self.motion_threshold and label in _MOTION_CLASS_MAPPING
+                and np.linalg.norm(box[:2])
+                <= _MOTION_CLASS_RANGES[_MOTION_CLASS_MAPPING[label]]
+                for box, score, label in zip(
+                    ego_boxes, scores, labels, strict=True
+                )
             ],
             dtype=bool,
         )
         motion: dict[str, Any] = {
             "translations": global_boxes[mask, :3],
             "labels": [
-                label for label, keep in zip(labels, mask, strict=True) if keep
+                _MOTION_CLASS_MAPPING[label]
+                for label, keep in zip(labels, mask, strict=True)
+                if keep
             ],
             "trajectories": trajectories[mask],
             "detection_scores": [float(value) for value in scores[mask]],
             "interval_seconds": self.interval_seconds,
             "representation": "absolute",
-            "coordinate_system": "global_nuscenes",
+            "coordinate_system": "nuscenes_motion_official",
+            "translation_coordinate_system": "global_nuscenes",
+            "trajectory_coordinate_system": "nuscenes_lidar",
         }
         if value.get("trajs_score") is not None:
             trajectory_scores = _array(

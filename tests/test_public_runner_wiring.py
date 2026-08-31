@@ -40,7 +40,23 @@ def _canonical_batch() -> dict[str, object]:
         "ego": {},
         "navigation": {},
         "features": {"value": torch.tensor([1.0, 2.0])},
-        "targets": {"target": torch.tensor([2.0, 4.0])},
+        "targets": {
+            "target": torch.tensor([2.0, 4.0]),
+            "action_prediction": [
+                {
+                    "action": [[1.0, 0.0]],
+                    "trajectory": [[1.0, 0.0]],
+                    "camera_route": 0,
+                    "scenario_route": 0,
+                },
+                {
+                    "action": [[2.0, 0.0]],
+                    "trajectory": [[2.0, 0.0]],
+                    "camera_route": 0,
+                    "scenario_route": 0,
+                },
+            ],
+        },
     }
     assert set(batch) == CANONICAL_SECTIONS
     return batch
@@ -51,6 +67,20 @@ class _ToyDataset:
 
     def __len__(self) -> int:
         return len(self.sample_ids)
+
+    def __getitem__(self, index: int):
+        batch = _canonical_batch()
+        return {
+            "meta": {"sample_id": batch["meta"]["sample_id"][index]},
+            "sensors": {},
+            "ego": {},
+            "navigation": {},
+            "features": {"value": batch["features"]["value"][index]},
+            "targets": {
+                "target": batch["targets"]["target"][index],
+                "action_prediction": batch["targets"]["action_prediction"][index],
+            },
+        }
 
 
 class _ToyLoader:
@@ -94,10 +124,14 @@ def toy_public_runtime(monkeypatch):
             loader_calls.append((distributed, training))
             return _ToyLoader()
 
+        def build_dataset(config):
+            return _ToyDataset()
+
         for runner in (train_tool, evaluation_cli):
             monkeypatch.setattr(runner, "initialize_distributed", initialize_distributed)
             monkeypatch.setattr(runner, "finalize_distributed", finalize_distributed)
         monkeypatch.setattr(datasets_package, "build_dataloader", build_dataloader)
+        monkeypatch.setattr(datasets_package, "build_dataset", build_dataset)
 
         yield context, lifecycle, loader_calls
     finally:
@@ -141,6 +175,37 @@ def test_toy_public_runtime_teardown_removes_all_import_state(monkeypatch):
         for module_name in sys.modules
     )
     assert find_spec(prefix) is None
+
+
+def test_ground_truth_dataset_skips_model_input_transforms(monkeypatch):
+    dataset = _ToyDataset()
+    monkeypatch.setattr(datasets_package, "build_dataset", lambda _config: dataset)
+
+    def fail_if_built(*_args, **_kwargs):
+        raise AssertionError("ground-truth loading must not build model input transforms")
+
+    monkeypatch.setattr(
+        datasets_package, "build_dataset_transforms", fail_if_built
+    )
+
+    assert datasets_package.build_ground_truth_dataset(
+        {"DATA": {"NAME": "ToyDataset", "INPUTS": ["images"]}}
+    ) is dataset
+
+
+def test_ground_truth_dataset_respects_experiment_sample_limit(monkeypatch):
+    dataset = _ToyDataset()
+    monkeypatch.setattr(datasets_package, "build_dataset", lambda _config: dataset)
+
+    limited = datasets_package.build_ground_truth_dataset(
+        {
+            "DATA": {"NAME": "ToyDataset", "INPUTS": ["images"]},
+            "DATALOADER": {"MAX_SAMPLES": 1},
+        }
+    )
+
+    assert len(limited) == 1
+    assert limited.sample_ids == ("toy-1",)
 
 
 def test_public_runners_keep_training_and_evaluation_configs_independent(

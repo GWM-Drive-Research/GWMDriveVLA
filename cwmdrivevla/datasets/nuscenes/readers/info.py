@@ -18,10 +18,12 @@ from ._shared import (
     NUSCENES_DETECTION_CLASSES,
     _index_by_token,
     _record_id,
+    _resolve_info_data_path,
     _load_context_by_id,
     _ego_pose_from_info,
     _detection_mask,
     _info_detection,
+    _info_motion_evaluation,
     _info_planning,
     _configured_image_size,
     _load_lidar_points,
@@ -148,9 +150,18 @@ class NuScenesInfoReader:
                 future = future.reshape(future.shape[0], future_mask.shape[1], 2)
             if mask is not None and len(mask) == len(future):
                 future, future_mask = future[mask], future_mask[mask]
-            result["motion_annotation"] = {"future": future, "future_mask": future_mask}
+            result["motion_annotation"] = {
+                "future": future,
+                "future_mask": future_mask,
+                "evaluation": _info_motion_evaluation(
+                    raw,
+                    mask,
+                    interval_seconds=float(self.config.get("INTERVAL_SECONDS", 0.5)),
+                ),
+            }
         if "map_annotation" in required:
             result["map_annotation"] = _flatten_map(first(raw, "map_annos", "map_geoms", "map_infos", default=[]))
+            result["map_annotation"]["coordinate_system"] = "ego_x_forward_y_left"
         if "occupancy_annotation" in required:
             result["occupancy_annotation"] = {
                 "occupancy": first(raw, "gt_occ_dense", "gt_segmentation", "occupancy"),
@@ -205,14 +216,14 @@ class NuScenesInfoReader:
         result = {}
         lidar_path = first(raw, "lidar_path", "pts_filename")
         if lidar_path is not None and not Path(str(lidar_path)).is_absolute():
-            lidar_path = (self.root / str(lidar_path)).as_posix()
+            lidar_path = _resolve_info_data_path(self.root, lidar_path).as_posix()
         images, projections, calibrations, image_sizes = {}, {}, {}, {}
         cams = raw.get("cams", {})
         if isinstance(cams, Mapping) and cams:
             for name, camera in cams.items():
                 path = first(camera, "data_path", "img_path", "filename")
                 if path is not None and not Path(str(path)).is_absolute():
-                    path = (self.root / str(path)).as_posix()
+                    path = _resolve_info_data_path(self.root, path).as_posix()
                 images[str(name)] = path
                 rotation = np.asarray(first(camera, "sensor2lidar_rotation", default=np.eye(3)), dtype=np.float64)
                 translation = np.asarray(first(camera, "sensor2lidar_translation", default=np.zeros(3)), dtype=np.float64)

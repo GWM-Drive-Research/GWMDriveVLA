@@ -47,6 +47,7 @@ class EvaluationSummary:
     sample_count: int
     predictions_path: Path
     metrics: Mapping[str, Any] | None = None
+    ground_truth_samples: tuple[Mapping[str, Any], ...] | None = None
 
 
 class BaseTrainer:
@@ -528,11 +529,14 @@ class BaseTrainer:
         return None, int(configured_epochs) if configured_epochs is not None else 1
 
     @torch.no_grad()
-    def _prediction_records(self) -> list[dict[str, Any]]:
+    def _prediction_pass(
+        self, *, collect_ground_truth: bool
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         if self.eval_loader is None:
             raise ValueError("Prediction requires an eval_loader")
         self.model.eval()
         records: list[dict[str, Any]] = []
+        ground_truth_samples: list[dict[str, Any]] = []
         for canonical_batch in self.eval_loader:
             with torch.autocast(
                 device_type=self.device.type,
@@ -541,10 +545,23 @@ class BaseTrainer:
             ):
                 predictions = self.prediction_step(canonical_batch)
             samples = unbatch_canonical(canonical_batch)
+            cpu_samples = detach_to_cpu(samples)
             records.extend(
-                build_prediction_records(detach_to_cpu(samples), detach_to_cpu(predictions))
+                build_prediction_records(cpu_samples, detach_to_cpu(predictions))
             )
+            if collect_ground_truth:
+                ground_truth_samples.extend(
+                    {
+                        "meta": {"sample_id": sample["meta"]["sample_id"]},
+                        "targets": sample["targets"],
+                    }
+                    for sample in cpu_samples
+                )
         records = gather_records(records, self.distributed)
+        if collect_ground_truth:
+            ground_truth_samples = gather_records(
+                ground_truth_samples, self.distributed
+            )
         error = None
         if self.distributed.is_main:
             try:
@@ -552,11 +569,21 @@ class BaseTrainer:
                     raise ValueError("Evaluation loader produced no batches")
                 self._validate_dataset_pass(records)
                 records = self._order_dataset_records(records)
+                if collect_ground_truth:
+                    ground_truth_samples = self._order_sample_records(
+                        ground_truth_samples
+                    )
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
         error = broadcast_error(error, self.distributed)
         if error is not None:
             raise ValueError(f"prediction validation failed: {error}")
+        return records, ground_truth_samples
+
+    def _prediction_records(self) -> list[dict[str, Any]]:
+        records, _ground_truth_samples = self._prediction_pass(
+            collect_ground_truth=False
+        )
         return records
 
     def _validate_dataset_pass(self, records: Sequence[Mapping[str, Any]]) -> None:
@@ -613,6 +640,33 @@ class BaseTrainer:
         lookup = {str(record["sample_id"]): record for record in records}
         return [lookup[str(sample_id)] for sample_id in expected_values]
 
+    def _order_sample_records(
+        self, samples: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        lookup = {
+            str(sample["meta"]["sample_id"]): sample
+            for sample in samples
+        }
+        if len(lookup) != len(samples):
+            raise ValueError("ground-truth collection has duplicate sample IDs")
+        dataset = getattr(self.eval_loader, "dataset", None)
+        expected_values = getattr(dataset, "sample_ids", None)
+        if callable(expected_values):
+            expected_values = expected_values()
+        if expected_values is None:
+            return samples
+        missing = [
+            str(sample_id)
+            for sample_id in expected_values
+            if str(sample_id) not in lookup
+        ]
+        if missing:
+            raise ValueError(
+                "ground-truth collection is missing dataset samples: "
+                f"{missing[:5]}"
+            )
+        return [lookup[str(sample_id)] for sample_id in expected_values]
+
     @staticmethod
     def _write_predictions(records: list[dict[str, Any]], output_dir: str | Path) -> Path:
         destination = Path(output_dir)
@@ -627,14 +681,24 @@ class BaseTrainer:
         )
         return predictions_path
 
-    def predict(self, *, output_dir: str | Path) -> EvaluationSummary:
-        records = self._prediction_records()
+    def predict(
+        self,
+        *,
+        output_dir: str | Path,
+        collect_ground_truth: bool = False,
+    ) -> EvaluationSummary:
+        records, ground_truth_samples = self._prediction_pass(
+            collect_ground_truth=collect_ground_truth
+        )
         if not self.distributed.is_main:
             return EvaluationSummary(
                 0, Path(output_dir) / "predictions.jsonl", None
             )
         return EvaluationSummary(
-            len(records), self._write_predictions(records, output_dir), None
+            len(records),
+            self._write_predictions(records, output_dir),
+            None,
+            tuple(ground_truth_samples) if collect_ground_truth else None,
         )
 
     def save_checkpoint(self, path: str | Path) -> Path:

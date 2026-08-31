@@ -23,7 +23,12 @@ class GroundTruthProvider(ABC):
 class DatasetGroundTruthProvider(GroundTruthProvider):
     """Index targets already produced by canonical Dataset Tasks."""
 
-    def __init__(self, samples: Sequence[Mapping[str, Any]]) -> None:
+    def __init__(
+        self,
+        samples: Sequence[Mapping[str, Any]],
+        *,
+        expected_sample_ids: Sequence[str] | None = None,
+    ) -> None:
         self._records: dict[str, Mapping[str, Any]] = {}
         for index, sample in enumerate(samples):
             meta = sample.get("meta") if isinstance(sample, Mapping) else None
@@ -36,6 +41,19 @@ class DatasetGroundTruthProvider(GroundTruthProvider):
             if sample_id in self._records:
                 raise ValueError(f"duplicate ground-truth sample_id: {sample_id}")
             self._records[sample_id] = targets
+        if expected_sample_ids is None:
+            self._expected_sample_ids = frozenset(self._records)
+        else:
+            values = [str(value) for value in expected_sample_ids]
+            self._expected_sample_ids = frozenset(values)
+            if len(self._expected_sample_ids) != len(values):
+                raise ValueError("expected ground-truth sample IDs contain duplicates")
+            extra = set(self._records) - self._expected_sample_ids
+            if extra:
+                raise ValueError(
+                    "loaded ground-truth samples are outside the expected split: "
+                    f"{sorted(extra)[:5]}"
+                )
 
     def get(self, sample_id: str, task: str) -> Mapping[str, Any]:
         try:
@@ -50,10 +68,17 @@ class DatasetGroundTruthProvider(GroundTruthProvider):
             ) from exc
         if not isinstance(target, Mapping):
             raise ValueError(f"ground truth {sample_id!r}/{task} must be a mapping")
+        evaluation = target.get("evaluation")
+        if evaluation is not None:
+            if not isinstance(evaluation, Mapping):
+                raise ValueError(
+                    f"ground truth {sample_id!r}/{task}.evaluation must be a mapping"
+                )
+            return evaluation
         return target
 
     def sample_ids(self) -> frozenset[str]:
-        return frozenset(self._records)
+        return self._expected_sample_ids
 
 
 class AssetGroundTruthProvider(GroundTruthProvider):

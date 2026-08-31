@@ -40,6 +40,49 @@ def build_dataset(config):
     return constructor(value)
 
 
+def _limit_dataset(dataset, loader_config):
+    max_samples = loader_config.get("MAX_SAMPLES")
+    if max_samples is None:
+        return dataset
+    max_samples = int(max_samples)
+    if max_samples <= 0:
+        raise DatasetConfigError("DATALOADER.MAX_SAMPLES must be positive")
+    if max_samples >= len(dataset):
+        return dataset
+    try:
+        from torch.utils.data import Subset
+    except ImportError as exc:
+        raise MissingDependencyError(
+            "PyTorch is required to apply DATALOADER.MAX_SAMPLES"
+        ) from exc
+    original = dataset
+    dataset = Subset(original, range(max_samples))
+    for name in ("sample_ids", "scene_ids"):
+        values = getattr(original, name, None)
+        if callable(values):
+            values = values()
+        if values is not None:
+            setattr(
+                dataset,
+                name,
+                tuple(str(value) for value in values[:max_samples]),
+            )
+    return dataset
+
+
+def build_ground_truth_dataset(config):
+    """Build the configured Dataset without requesting model input fields."""
+
+    value = normalized_config(config)
+    data_config = experiment_data_config(value)
+    data_config["INPUTS"] = []
+    value["DATA"] = data_config
+    loader_config = value.get("DATALOADER", {})
+    if not isinstance(loader_config, dict):
+        raise DatasetConfigError("DATALOADER configuration must be a mapping")
+    return _limit_dataset(build_dataset(value), loader_config)
+
+
 def build_dataloader(
     config,
     *,
@@ -47,7 +90,7 @@ def build_dataloader(
     training=False,
 ):
     try:
-        from torch.utils.data import DataLoader, DistributedSampler, Subset
+        from torch.utils.data import DataLoader, DistributedSampler
         from cwmdrivevla.engine.distributed import (
             ContinuousSceneDistributedEvalSampler,
             DistributedEvalSampler,
@@ -60,29 +103,7 @@ def build_dataloader(
     loader_config = value.get("DATALOADER", {})
     if not isinstance(loader_config, dict):
         raise DatasetConfigError("DATALOADER configuration must be a mapping")
-    dataset = build_dataset(value)
-    max_samples = loader_config.get("MAX_SAMPLES")
-    if max_samples is not None:
-        max_samples = int(max_samples)
-        if max_samples <= 0:
-            raise DatasetConfigError("DATALOADER.MAX_SAMPLES must be positive")
-        if max_samples < len(dataset):
-            original = dataset
-            dataset = Subset(original, range(max_samples))
-            sample_ids = getattr(original, "sample_ids", None)
-            if callable(sample_ids):
-                sample_ids = sample_ids()
-            if sample_ids is not None:
-                dataset.sample_ids = tuple(
-                    str(sample_id) for sample_id in sample_ids[:max_samples]
-                )
-            scene_ids = getattr(original, "scene_ids", None)
-            if callable(scene_ids):
-                scene_ids = scene_ids()
-            if scene_ids is not None:
-                dataset.scene_ids = tuple(
-                    str(scene_id) for scene_id in scene_ids[:max_samples]
-                )
+    dataset = _limit_dataset(build_dataset(value), loader_config)
     transform = build_dataset_transforms(
         experiment_data_config(value), training=training
     )
@@ -140,6 +161,7 @@ __all__ = [
     "DATASETS",
     "available_datasets",
     "build_dataset",
+    "build_ground_truth_dataset",
     "build_dataloader",
     "TransformedDataset",
 ]

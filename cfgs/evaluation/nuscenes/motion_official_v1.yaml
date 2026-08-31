@@ -2,7 +2,7 @@ DATA:
   NAME: nuscenes
   VERSION: v1.0-trainval
   SPLIT: val
-  GROUND_TRUTH: ../../../data/nuscenes/evaluation/perception_ground_truth.pkl
+  GROUND_TRUTH_SOURCE: dataset
 EVALUATION:
   TASKS:
     - NAME: motion

@@ -91,9 +91,11 @@ def _group(payload: Mapping[str, Any], sample_id: str, *, prediction: bool):
 def _average_precision(outcomes: list[tuple[float, bool]], count: int) -> float:
     if count == 0 or not outcomes:
         return 0.0
-    ordered = sorted(outcomes, key=lambda value: value[0], reverse=True)
-    true_positive = np.cumsum([match for _score, match in ordered], dtype=np.float64)
-    false_positive = np.cumsum([not match for _score, match in ordered], dtype=np.float64)
+    scores = np.asarray([score for score, _match in outcomes], dtype=np.float64)
+    matches = np.asarray([match for _score, match in outcomes], dtype=np.bool_)
+    order = np.argsort(-scores)
+    true_positive = np.cumsum(matches[order], dtype=np.float64)
+    false_positive = np.cumsum(~matches[order], dtype=np.float64)
     recall = true_positive / count
     precision = true_positive / np.maximum(true_positive + false_positive, 1.0)
     # Exact area-under-PR interpolation used by UniDriveVLA's mean_ap.py.
@@ -131,10 +133,14 @@ class NuScenesMapEvaluator(ProtocolEvaluator):
                 for sample_id, target in targets.items():
                     target_lines = target[class_name]
                     covered = np.zeros(len(target_lines), dtype=bool)
-                    sample_predictions = sorted(
-                        predictions[sample_id][class_name], key=lambda value: value[1], reverse=True
+                    sample_predictions = predictions[sample_id][class_name]
+                    scores = np.asarray(
+                        [score for _line, score in sample_predictions],
+                        dtype=np.float64,
                     )
-                    for line, score in sample_predictions:
+                    matches = np.zeros(len(sample_predictions), dtype=np.bool_)
+                    for prediction_index in np.argsort(-scores):
+                        line, _score = sample_predictions[prediction_index]
                         distances = np.asarray(
                             [symmetric_chamfer_distance(line, item) for item in target_lines]
                         )
@@ -149,7 +155,11 @@ class NuScenesMapEvaluator(ProtocolEvaluator):
                             match = None
                         if match is not None:
                             covered[match] = True
-                        outcomes.append((score, match is not None))
+                            matches[prediction_index] = True
+                    outcomes.extend(
+                        (float(score), bool(match))
+                        for score, match in zip(scores, matches, strict=True)
+                    )
                 threshold_ap.append(_average_precision(outcomes, count))
             class_ap[class_name] = float(np.mean(threshold_ap))
         return {
