@@ -4,6 +4,9 @@ This is a heavy executable, intentionally separate from
 ``tools.unidrivevla_strict_parity``.  Run it only in the dedicated framework
 environment with official assets available; it writes all evidence below the
 user-selected output directory.
+
+This is a controlled local evidence producer. Retain its complete output
+bundle and record the tensor payload SHA-256 in the experiment archive.
 """
 
 from __future__ import annotations
@@ -22,20 +25,32 @@ if __package__ in (None, ""):
 import torch
 
 from tools.unidrivevla_strict_parity import (
+    active_mmdet3d_identity,
+    active_native_extension_identity,
     build_artifact,
     build_dtype_manifest,
+    capture_forward_stage2,
     capture_plain,
     checkpoint_load_evidence_from_report,
+    dependency_versions,
     extract_camera_order,
     extract_identity,
     extract_img_bbox,
     file_identity,
     iter_scene_prefix,
+    model_state_manifest,
+    observe_integrated_wrapper_decision,
+    observe_native_invocation,
+    observe_temporal_banks,
     reset_rng_for_construction,
     run_native_forward_with_capture,
     runtime_execution_evidence,
+    runtime_hardware_evidence,
     source_tree_summary,
+    normalized_effective_config_sha256,
     tree_identity,
+    temporal_banks_from_model,
+    stage2_decoder_from_model,
     validate_ordered_identities,
     write_artifact_bundle,
 )
@@ -79,6 +94,8 @@ def _backend_flags(trainer: Any) -> dict[str, Any]:
         "torch_version": str(torch.__version__),
         "cuda_version": torch.version.cuda,
         "cudnn_version": torch.backends.cudnn.version(),
+        **runtime_hardware_evidence(trainer.device),
+        **dependency_versions(),
     }
 
 
@@ -135,8 +152,13 @@ def _canonical_identity(canonical_batch: dict[str, Any], _index: int) -> dict[st
         timestamp = float(timestamp)
     except (TypeError, ValueError) as exc:
         raise ValueError("canonical meta.timestamp must be numeric") from exc
-    if abs(timestamp) > 1e4:
-        timestamp /= 1e6
+    if not np.isfinite(timestamp):
+        raise ValueError("canonical meta.timestamp must be finite")
+    # The framework canonical batch is built directly from
+    # NuScenesInfoReader records, whose timestamp is raw microseconds.  The
+    # processor later produces native img_metas in seconds, so this is the
+    # canonical-side conversion boundary and must happen exactly once.
+    timestamp /= 1_000_000.0
 
     return {
         "sample_token": scalar("sample_id"),
@@ -172,13 +194,20 @@ def _raw_reader(dataset: Any) -> Any:
 
 
 def _normalized_timestamp(value: Any) -> float:
+    """Normalize a raw NuScenesInfoReader record timestamp once.
+
+    ``reader.records`` comes straight from the native nuScenes info pickle and
+    therefore uses microseconds.  Canonical batches and processor metadata
+    have already been converted to Unix seconds and must never enter here.
+    """
+
     try:
         timestamp = float(value)
     except (TypeError, ValueError) as exc:
         raise ValueError("raw dataset timestamp must be numeric") from exc
-    if abs(timestamp) > 1e4:
-        timestamp /= 1e6
-    return timestamp
+    if not np.isfinite(timestamp):
+        raise ValueError("raw dataset timestamp must be finite")
+    return timestamp / 1_000_000.0
 
 
 def _temporal_records(reader: Any) -> Mapping[str, Mapping[str, Any]]:
@@ -222,7 +251,9 @@ def _raw_identity_for_canonical(
         raise ValueError(f"raw dataset record is missing for canonical sample {sample_id!r}")
     raw_scene = raw.get("scene_token", raw.get("scene_id"))
     raw_timestamp = _normalized_timestamp(raw.get("timestamp"))
-    if str(raw_scene) != str(canonical["scene_token"]) or not np.isclose(raw_timestamp, canonical["timestamp"]):
+    if str(raw_scene) != str(canonical["scene_token"]) or not np.isclose(
+        raw_timestamp, canonical["timestamp"], rtol=0.0, atol=1e-6
+    ):
         raise ValueError("canonical identity differs from raw dataset record")
     temporal = temporal_records.get(sample_id, raw)
     return {
@@ -272,6 +303,25 @@ def _assets_from_runtime_plan(config: Any, plan: Any) -> dict[str, Any]:
     }
 
 
+def _runner_source_summary(runtime_plan: Any, active_mmdet3d: Mapping[str, Any]) -> dict[str, Any]:
+    summary = source_tree_summary(runtime_plan.project_root / "projects" / "mmdet3d_plugin")
+    repository = Path(__file__).resolve().parents[1]
+    summary["content"] = {
+        "runner": file_identity(Path(__file__)),
+        "helper": file_identity(repository / "tools" / "unidrivevla_strict_parity.py"),
+        "deformable_aggregation_ext": active_native_extension_identity(
+            runtime_plan.project_root / "projects" / "mmdet3d_plugin"
+        ),
+        "reader": file_identity(repository / "cwmdrivevla" / "datasets" / "nuscenes" / "readers" / "info.py"),
+        "processor": file_identity(repository / "cwmdrivevla" / "models" / "unidrivevla" / "processor.py"),
+        "adapter": file_identity(repository / "cwmdrivevla" / "models" / "unidrivevla" / "output_adapter.py"),
+        "runtime": file_identity(repository / "cwmdrivevla" / "models" / "unidrivevla" / "official_runtime.py"),
+        "wrapper": file_identity(repository / "cwmdrivevla" / "models" / "unidrivevla" / "unidrivevla.py"),
+    }
+    summary["active_mmdet3d"] = dict(active_mmdet3d)
+    return summary
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     _validate_args(args)
@@ -289,13 +339,20 @@ def main(argv: list[str] | None = None) -> int:
     reset_rng_for_construction(args.seed)
     trainer = build_trainer(config, eval_loader=loader)
     trainer.model.eval()
+    backend_flags = _backend_flags(trainer)
+    loaded_native_model_state = model_state_manifest(trainer.model.native_model)
     runtime_plan = official_runtime.preflight_runtime(config, distributed=trainer.distributed)
+    active_mmdet3d = sys.modules.get("mmdet3d")
+    if active_mmdet3d is None:
+        raise ValueError("integrated runtime did not import an active mmdet3d module")
     assets = _assets_from_runtime_plan(config, runtime_plan)
     checkpoint_report = getattr(
         trainer.model.native_model, "_cwmdrivevla_checkpoint_load_report", None
     )
     if checkpoint_report is None:
         raise ValueError("native model did not retain first-load checkpoint evidence")
+    temporal_banks = temporal_banks_from_model(trainer.model)
+    stage2_decoder = stage2_decoder_from_model(trainer.model)
     reader = _raw_reader(loader.dataset)
     temporal_records = _temporal_records(reader)
     samples: list[dict[str, Any]] = []
@@ -324,36 +381,60 @@ def main(argv: list[str] | None = None) -> int:
                 "framework canonical identity differs from native adapter identity: "
                 f"{selected_identity!r} != {identity!r}"
             )
+        wrapper_observation = observe_integrated_wrapper_decision(
+            trainer.model, native_batch
+        )
         inputs, seed, forward_result = run_native_forward_with_capture(
             native_batch,
             base_seed=args.seed,
             index=selected_index,
-            forward=lambda: _forward_with_trainer_semantics(trainer, native_batch),
+            forward=lambda: observe_native_invocation(
+                trainer.model.native_model,
+                lambda: capture_forward_stage2(
+                    stage2_decoder,
+                    lambda: observe_temporal_banks(
+                        temporal_banks,
+                        lambda: _forward_with_trainer_semantics(
+                            trainer, native_batch
+                        ),
+                    ),
+                ),
+            ),
         )
-        native_result, execution = forward_result
+        captured_forward, invocation = forward_result
+        ((native_result, execution), temporal_observation), raw_outputs = captured_forward
+        temporal_observation["wrapper"] = wrapper_observation
         samples.append(
             {
                 "identity": identity,
                 "seed": seed,
                 "camera_order": extract_camera_order(native_batch),
                 "temporal_state": "reset" if selected_index == 0 else "carry",
+                "temporal_observation": temporal_observation,
+                "invocation": invocation,
                 "execution": execution,
                 "inputs": inputs,
                 "outputs": {"img_bbox": capture_plain(extract_img_bbox(native_result), path="outputs.img_bbox")},
+                "raw_outputs": raw_outputs,
             }
         )
     artifact = build_artifact(
         runner_kind="integrated",
         provenance={
-            "config_paths": [str(path.resolve()) for path in args.config],
-            "model_type": type(trainer.model).__qualname__,
-            "native_model_type": type(trainer.model.native_model).__qualname__,
+            "config_paths": [file_identity(path) for path in args.config],
+            "effective_config_sha256": normalized_effective_config_sha256(config),
+            "wrapper_model_type": f"{type(trainer.model).__module__}.{type(trainer.model).__qualname__}",
+            "model_type": f"{type(trainer.model).__module__}.{type(trainer.model).__qualname__}",
+            "native_model_type": f"{type(trainer.model.native_model).__module__}.{type(trainer.model.native_model).__qualname__}",
             "assets": assets,
-            "source": source_tree_summary(runtime_plan.project_root / "projects" / "mmdet3d_plugin"),
+            "source": _runner_source_summary(
+                runtime_plan, active_mmdet3d_identity(active_mmdet3d)
+            ),
         },
         seed_policy={"base_seed": args.seed, "per_sample": "base_seed + sample_index", "resets": ["python", "numpy", "torch_cpu", "torch_cuda_all"], "event_order": ["before_model_construction", "before_sample_forward"]},
-        backend_flags=_backend_flags(trainer),
+        backend_flags=backend_flags,
         dtype_manifest=build_dtype_manifest(trainer.model.native_model),
+        native_model_state=loaded_native_model_state,
         checkpoint_load=checkpoint_load_evidence_from_report(
             checkpoint_report, source=assets["stage3_checkpoint"]
         ),

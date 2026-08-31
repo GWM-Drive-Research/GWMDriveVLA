@@ -4,6 +4,9 @@
 subdirectory contains the upstream MMDetection project. Every released asset
 that the published Stage-2 config otherwise defaults to ``/path/to`` is an
 explicit argument. No framework model code is imported here.
+
+This is a controlled local evidence producer. Retain its complete output
+bundle and record the tensor payload SHA-256 in the experiment archive.
 """
 
 from __future__ import annotations
@@ -25,20 +28,30 @@ if __package__ in (None, ""):
 import torch
 
 from tools.unidrivevla_strict_parity import (
+    active_mmdet3d_identity,
+    active_native_extension_identity,
     build_artifact,
     build_dtype_manifest,
+    capture_forward_stage2,
     capture_plain,
     checkpoint_load_evidence,
+    dependency_versions,
     extract_camera_order,
     extract_img_bbox,
     extract_official_identity,
     iter_scene_prefix,
+    model_state_manifest,
+    observe_native_invocation,
+    observe_temporal_banks,
     run_native_forward_with_capture,
+    stage2_decoder_from_model,
     reset_rng_for_construction,
     runtime_execution_evidence,
+    runtime_hardware_evidence,
     file_identity,
     source_tree_summary,
     tree_identity,
+    temporal_banks_from_model,
     validate_ordered_identities,
     write_artifact_bundle,
 )
@@ -120,6 +133,17 @@ def _official_config_environment(args: argparse.Namespace) -> dict[str, str]:
         "PROJECT_DIR": str(args.working_dir.resolve()),
         "NUM_GPUS": "1",
     }
+
+
+def _official_runtime_cwd(project_root: Path, _working_dir: Path) -> Path:
+    """Return the cwd used by the published nuScenes test entry.
+
+    Native info files contain paths relative to ``nuScenes`` (for example
+    ``data/nuscenes/samples/...``). ``working_dir`` is an output/config asset
+    exposed through ``PROJECT_DIR``; it is not the process working directory.
+    """
+
+    return project_root.resolve()
 
 
 @contextmanager
@@ -206,6 +230,12 @@ def _value(target: Any, key: str) -> Any:
 def _configure_official_paths(config: Any, args: argparse.Namespace) -> None:
     test = _value(_value(config, "data"), "test")
     for dataset in test if isinstance(test, (list, tuple)) else (test,):
+        # Match the published tools/test.py boundary: samples_per_gpu is a
+        # DataLoader option and must never reach the dataset constructor.
+        if isinstance(dataset, Mapping):
+            dataset.pop("samples_per_gpu", None)
+        elif hasattr(dataset, "samples_per_gpu"):
+            delattr(dataset, "samples_per_gpu")
         _assign(dataset, "data_root", str(args.data_root.resolve()))
         _assign(dataset, "ann_file", str((args.native_infos_dir / "nuscenes_infos_val.pkl").resolve()))
         _assign(dataset, "vad_ann_file", str((args.vad_infos_dir / "vad_nuscenes_infos_temporal_val.pkl").resolve()))
@@ -214,8 +244,6 @@ def _configure_official_paths(config: Any, args: argparse.Namespace) -> None:
         _assign(evaluation, "vad_ann_file", str((args.vad_infos_dir / "vad_nuscenes_infos_temporal_val.pkl").resolve()))
     data = _value(config, "data")
     _assign(data, "samples_per_gpu", 1)
-    if not isinstance(test, (list, tuple)):
-        _assign(test, "samples_per_gpu", 1)
     decoder = _value(_value(_value(config, "model"), "planning_head"), "unified_decoder_cfg")
     _assign(_value(decoder, "det_instance_bank"), "anchor", str((args.kmeans_root / "kmeans_det_900.npy").resolve()))
     _assign(_value(decoder, "map_instance_bank"), "anchor", str((args.kmeans_root / "kmeans_map_100.npy").resolve()))
@@ -251,6 +279,14 @@ def _validate_actual_batch_size(native_batch: Mapping[str, Any]) -> int:
     return batch_size
 
 
+def _mmcv_scatter_target(device: torch.device) -> int:
+    """Translate a concrete CUDA device to MMCV 1.x's integer API."""
+
+    if device.type != "cuda" or device.index is None:
+        raise ValueError(f"MMCV scatter requires an indexed CUDA device, got {device}")
+    return int(device.index)
+
+
 def _backend_flags(model: Any, config: Any, device: torch.device) -> dict[str, Any]:
     execution_dtype = str(next(model.parameters()).dtype)
     return {
@@ -267,6 +303,8 @@ def _backend_flags(model: Any, config: Any, device: torch.device) -> dict[str, A
         "torch_version": str(torch.__version__),
         "cuda_version": torch.version.cuda,
         "cudnn_version": torch.backends.cudnn.version(),
+        **runtime_hardware_evidence(device),
+        **dependency_versions(),
     }
 
 
@@ -325,13 +363,30 @@ def _asset_provenance(args: argparse.Namespace, config_path: Path, project_root:
     }
 
 
+def _runner_source_summary(project_root: Path, active_mmdet3d: Mapping[str, Any]) -> dict[str, Any]:
+    summary = source_tree_summary(project_root / "projects" / "mmdet3d_plugin")
+    repository = Path(__file__).resolve().parents[1]
+    summary["content"] = {
+        "runner": file_identity(Path(__file__)),
+        "helper": file_identity(repository / "tools" / "unidrivevla_strict_parity.py"),
+        "deformable_aggregation_ext": active_native_extension_identity(
+            project_root / "projects" / "mmdet3d_plugin"
+        ),
+    }
+    summary["active_mmdet3d"] = dict(active_mmdet3d)
+    return summary
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     _validate_args(args)
     repository, project_root = _resolve_upstream_layout(args.upstream_root)
     config_path = args.config.resolve()
     environment = _official_config_environment(args)
-    with _upstream_import_path(project_root), _scoped_environment(args.working_dir.resolve(), environment):
+    with _upstream_import_path(project_root), _scoped_environment(
+        _official_runtime_cwd(project_root, args.working_dir), environment
+    ):
+        import mmdet3d
         from mmcv import Config
         from mmcv.parallel import scatter
         from mmcv.runner import load_checkpoint
@@ -362,9 +417,15 @@ def main(argv: list[str] | None = None) -> int:
             reset_rng_for_construction(args.seed)
             model = build_model(config.model, test_cfg=config.get("test_cfg"))
             checkpoint_payload = load_checkpoint(model, str(args.checkpoint.resolve()), map_location="cpu")
-            device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+            if not torch.cuda.is_available():
+                raise RuntimeError("strict parity official runner requires CUDA")
+            device = torch.device("cuda:0")
             model.to(device)
             model.eval()
+            backend_flags = _backend_flags(model, config, device)
+            loaded_native_model_state = model_state_manifest(model)
+            temporal_banks = temporal_banks_from_model(model)
+            stage2_decoder = stage2_decoder_from_model(model)
             samples: list[dict[str, Any]] = []
             def identity_for(raw_batch: Any, loader_index: int) -> dict[str, Any]:
                 try:
@@ -385,7 +446,11 @@ def main(argv: list[str] | None = None) -> int:
                     identity_for=identity_for,
                 )
             ):
-                forward_batch = scatter(raw_batch, [device])[0] if device.type == "cuda" else raw_batch
+                forward_batch = (
+                    scatter(raw_batch, [_mmcv_scatter_target(device)])[0]
+                    if device.type == "cuda"
+                    else raw_batch
+                )
                 capture_batch = _unwrap_data_containers(forward_batch)
                 _validate_actual_batch_size(capture_batch)
                 data_info = dataset.data_infos[loader_index]
@@ -401,7 +466,30 @@ def main(argv: list[str] | None = None) -> int:
                             device=device,
                             model_execution_dtype=str(next(model.parameters()).dtype),
                         )
-                        return model(return_loss=False, rescale=True, **forward_batch), execution
+                        captured_forward, invocation = observe_native_invocation(
+                            model,
+                            lambda: capture_forward_stage2(
+                                stage2_decoder,
+                                lambda: observe_temporal_banks(
+                                    temporal_banks,
+                                    lambda: model(
+                                        return_loss=False,
+                                        rescale=True,
+                                        **forward_batch,
+                                    ),
+                                ),
+                            ),
+                        )
+                        (native_result, temporal_observation), raw_outputs = (
+                            captured_forward
+                        )
+                        return (
+                            native_result,
+                            execution,
+                            temporal_observation,
+                            raw_outputs,
+                            invocation,
+                        )
 
                 inputs, seed, forward_result = run_native_forward_with_capture(
                     capture_batch,
@@ -409,7 +497,13 @@ def main(argv: list[str] | None = None) -> int:
                     index=selected_index,
                     forward=forward,
                 )
-                native_result, execution = forward_result
+                (
+                    native_result,
+                    execution,
+                    temporal_observation,
+                    raw_outputs,
+                    invocation,
+                ) = forward_result
                 samples.append({
                     "identity": checked_identity,
                     "seed": seed,
@@ -418,9 +512,12 @@ def main(argv: list[str] | None = None) -> int:
                         capture_batch, data_info
                     ),
                     "temporal_state": "reset" if selected_index == 0 else "carry",
+                    "temporal_observation": temporal_observation,
+                    "invocation": invocation,
                     "execution": execution,
                     "inputs": inputs,
                     "outputs": {"img_bbox": capture_plain(extract_img_bbox(native_result), path="outputs.img_bbox")},
+                    "raw_outputs": raw_outputs,
                 })
             artifact = build_artifact(
                 runner_kind="official",
@@ -437,13 +534,16 @@ def main(argv: list[str] | None = None) -> int:
                     "working_dir": str(args.working_dir.resolve()),
                     "kmeans_root": str(args.kmeans_root.resolve()),
                     "qwen_overlay": str(args.qwen_overlay.resolve()),
-                    "model_type": type(model).__qualname__,
+                    "model_type": f"{type(model).__module__}.{type(model).__qualname__}",
                     "assets": _asset_provenance(args, config_path, project_root),
-                    "source": source_tree_summary(project_root / "projects" / "mmdet3d_plugin"),
+                    "source": _runner_source_summary(
+                        project_root, active_mmdet3d_identity(mmdet3d)
+                    ),
                 },
                 seed_policy={"base_seed": args.seed, "per_sample": "base_seed + sample_index", "resets": ["python", "numpy", "torch_cpu", "torch_cuda_all"], "event_order": ["before_model_construction", "before_sample_forward"]},
-                backend_flags=_backend_flags(model, config, device),
+                backend_flags=backend_flags,
                 dtype_manifest=build_dtype_manifest(model),
+                native_model_state=loaded_native_model_state,
                 checkpoint_load=checkpoint_load_evidence(
                     model, _checkpoint_state(checkpoint_payload),
                     source=file_identity(args.checkpoint),
