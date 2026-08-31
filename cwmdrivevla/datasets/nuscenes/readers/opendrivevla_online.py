@@ -31,6 +31,39 @@ _REQUIRED_NATIVE_KEYS = frozenset(
         "command",
     }
 )
+_ONLINE_RECIPES = {
+    "uniad_stage1_track_map": (
+        "projects/configs/stage1_track_map/base_track_map.py"
+    )
+}
+
+
+def resolve_online_recipe(config: Mapping[str, Any]) -> Path:
+    """Resolve the immutable official UniAD source graph by stable name."""
+
+    if "ONLINE_CONFIG_FILE" in config:
+        raise DatasetConfigError(
+            "OpenDriveVLA SOURCE.ONLINE_CONFIG_FILE is no longer supported; "
+            "select SOURCE.RECIPE instead"
+        )
+    name = str(config.get("RECIPE", "")).lower()
+    relative = _ONLINE_RECIPES.get(name)
+    if relative is None:
+        raise DatasetConfigError(
+            f"Unknown OpenDriveVLA SOURCE.RECIPE {name!r}; "
+            f"choose one of {sorted(_ONLINE_RECIPES)}"
+        )
+    path = (
+        Path(__file__).resolve().parents[3]
+        / "models"
+        / "opendrivevla"
+        / relative
+    )
+    if not path.is_file():
+        raise MissingDataError(
+            f"OpenDriveVLA bundled source recipe does not exist: {path}"
+        )
+    return path
 
 
 class OpenDriveVLANuScenesOnlineSource:
@@ -149,23 +182,7 @@ def _build_official_runtime(config: Mapping[str, Any]):
             "stack and the OpenDriveVLA environment"
         ) from exc
 
-    config_path = config.get("ONLINE_CONFIG_FILE")
-    if config_path:
-        config_path = Path(str(config_path)).expanduser()
-    else:
-        config_path = (
-            Path(__file__).resolve().parents[3]
-            / "models"
-            / "opendrivevla"
-            / "projects"
-            / "configs"
-            / "stage1_track_map"
-            / "base_track_map.py"
-        )
-    if not config_path.is_file():
-        raise MissingDataError(
-            f"OpenDriveVLA online UniAD config does not exist: {config_path}"
-        )
+    config_path = resolve_online_recipe(config)
 
     root_value = config.get("ROOT")
     annotation_value = config.get("ANN_FILE") or config.get("PATH")
@@ -261,4 +278,4 @@ def _resolve_sensor_path(root: Path, value: Any) -> str:
     return path.as_posix() if path.is_absolute() else root.joinpath(path).as_posix()
 
 
-__all__ = ["OpenDriveVLANuScenesOnlineSource"]
+__all__ = ["OpenDriveVLANuScenesOnlineSource", "resolve_online_recipe"]

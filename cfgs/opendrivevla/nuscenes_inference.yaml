@@ -1,33 +1,27 @@
 # OpenDriveVLA nuScenes open-loop inference with the official online UniAD path.
-RUN:
-  MODE: inference
-
-DATASET: NuScenesDataset
-ROOT: /path/to/nuscenes
-SPLIT: val
-SOURCE:
-  TYPE: opendrivevla
-  FEATURE_MODE: online
-  ANN_FILE: /path/to/nuscenes_infos_temporal_val.pkl
-  CONTEXT_CACHE: /path/to/cached_nuscenes_info_val.pkl
-INPUTS: [images, lidar, calibration, ego_status, ego_history, navigation, uniad_feature]
+RUN: {MODE: inference}
+DATA:
+  NAME: NuScenesDataset
+  ROOT: data/nuscenes
+  SPLIT: val
+  SOURCE:
+    TYPE: opendrivevla
+    FEATURE_MODE: online
+    RECIPE: uniad_stage1_track_map
+    ANN_FILE: data/infos/nuscenes_infos_temporal_val.pkl
+    CONTEXT_CACHE: data/infos/cached_nuscenes_info_val.pkl
+  INPUTS: [images, lidar, calibration, ego_status, ego_history, navigation, uniad_feature]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
 TASKS:
-  planning:
-    FUTURE_STEPS: 6
-    INTERVAL_SECONDS: 0.5
-TRANSFORMS:
-  TRAIN: []
-  EVAL: []
+  planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
 DATALOADER:
   BATCH_SIZE: 1
   NUM_WORKERS: 0
   SHUFFLE: false
-  # OpenDriveVLA carries prev-BEV/tracking state across frames in each scene.
   EVAL_SAMPLER: scene_contiguous
-
 MODEL:
   NAME: OpenDriveVLA
-  MODEL_PATH: /path/to/OpenDriveVLA-checkpoint
+  MODEL_PATH: weights/opendrivevla/OpenDriveVLA-checkpoint
   FUTURE_STEPS: 6
   INTERVAL_SECONDS: 0.5
   MAX_NEW_TOKENS: 512

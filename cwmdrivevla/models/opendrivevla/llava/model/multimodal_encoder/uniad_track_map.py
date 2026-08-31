@@ -94,23 +94,19 @@ class UniadTrackMapVisionTower(nn.Module):
     def __init__(self, vision_tower, vision_tower_cfg, delay_load=False):
         super().__init__()
 
-        config_path = getattr(vision_tower_cfg, "uniad_config", None)
-        if config_path is None:
-            config_path = os.environ.get("CWMDRIVEVLA_OPENDRIVEVLA_UNIAD_CONFIG")
-        if config_path is None:
-            config_path = (
-                Path(__file__).resolve().parents[3]
-                / "projects"
-                / "configs"
-                / "stage1_track_map"
-                / "base_track_map.py"
-            )
-        config_path = Path(config_path).expanduser().resolve()
+        # The official checkpoint and online reader must use the same pinned
+        # UniAD graph. Machine-specific paths in a checkpoint config are not
+        # part of the experiment surface.
+        config_path = (
+            Path(__file__).resolve().parents[3]
+            / "projects"
+            / "configs"
+            / "stage1_track_map"
+            / "base_track_map.py"
+        )
         if not config_path.is_file():
             raise FileNotFoundError(
-                "OpenDriveVLA UniAD config not found. Set "
-                "CWMDRIVEVLA_OPENDRIVEVLA_UNIAD_CONFIG or provide "
-                f"vision_tower_cfg.uniad_config: {config_path}"
+                f"OpenDriveVLA bundled UniAD config not found: {config_path}"
             )
         uniad_config_dict = Config.fromfile(str(config_path)).to_dict()
         self.config = UniadTrackMapConfig(uniad_config_dict=uniad_config_dict)
