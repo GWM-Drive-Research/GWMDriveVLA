@@ -149,6 +149,8 @@ class DatasetTemplate(_TorchDataset, ABC):
         sample["meta"].update(
             scene_id=fields.get("scene_id"),
             timestamp=fields.get("timestamp"),
+            prev_token=str(fields.get("prev_token") or ""),
+            next_token=str(fields.get("next_token") or ""),
             scenario_id=fields.get("scenario_id"),
             coordinate_system=fields.get("coordinate_system"),
         )
@@ -186,6 +188,8 @@ def new_sample(dataset: str, split: str, sample_id: str, source: str) -> dict[st
             "scene_id": None,
             "sample_id": str(sample_id),
             "timestamp": None,
+            "prev_token": "",
+            "next_token": "",
             "source": str(source),
             "scenario_id": None,
             "coordinate_system": None,

@@ -436,6 +436,7 @@ def test_model_strips_wrapper_temporal_metadata_before_official_forward():
 
     assert native_model.received is not None
     assert native_model.received["return_loss"] is False
+    assert native_model.received["rescale"] is True
     assert set(native_model.received["img_metas"][0]) == {
         "T_global", "T_global_inv", "timestamp"
     }

@@ -54,7 +54,10 @@ class UniDriveVLAModel(BaseModel):
         )
         self._configured_num_gpus = configured_num_gpus
         self._runtime_num_gpus = int(runtime_num_gpus)
-        self._previous_temporal_layout: tuple[tuple[str, float], ...] | None = None
+        self._previous_temporal_layout: (
+            tuple[tuple[str, str, float, str, str], ...] | None
+        ) = None
+        self._native_temporal_state_dirty = False
 
         task_config = self.config.get("TASKS", {})
         if isinstance(task_config, Mapping):
@@ -137,7 +140,9 @@ class UniDriveVLAModel(BaseModel):
         )
 
     @staticmethod
-    def _layout(native_batch: Mapping[str, Any]) -> tuple[tuple[str, float], ...]:
+    def _layout(
+        native_batch: Mapping[str, Any],
+    ) -> tuple[tuple[str, str, float, str, str], ...]:
         metas = native_batch.get("img_metas")
         if isinstance(metas, Mapping):
             metas = [metas]
@@ -151,8 +156,11 @@ class UniDriveVLAModel(BaseModel):
                 raise TypeError(
                     f"UniDriveVLA img_metas[{index}] must be a mapping"
                 )
-            scene = meta.get("scene_token", meta.get("scene_id"))
-            timestamp = meta.get("timestamp")
+            temporal = meta.get("_cwmdrivevla_temporal")
+            identity = temporal if isinstance(temporal, Mapping) else meta
+            scene = identity.get("scene_token", identity.get("scene_id"))
+            token = identity.get("token", identity.get("sample_idx", ""))
+            timestamp = identity.get("timestamp", meta.get("timestamp"))
             if scene in (None, "") or timestamp is None:
                 raise ValueError(
                     f"UniDriveVLA img_metas[{index}] requires scene and timestamp"
@@ -163,28 +171,56 @@ class UniDriveVLAModel(BaseModel):
                 raise ValueError(
                     f"UniDriveVLA img_metas[{index}] timestamp must be numeric"
                 ) from exc
-            layout.append((str(scene), timestamp))
+            layout.append(
+                (
+                    str(scene),
+                    str(token or ""),
+                    timestamp,
+                    str(
+                        identity.get(
+                            "prev_token", meta.get("prev", meta.get("prev_idx", ""))
+                        )
+                        or ""
+                    ),
+                    str(
+                        identity.get(
+                            "next_token", meta.get("next", meta.get("next_idx", ""))
+                        )
+                        or ""
+                    ),
+                )
+            )
         return tuple(layout)
 
     def _is_discontinuous(
-        self, layout: tuple[tuple[str, float], ...]
+        self, layout: tuple[tuple[str, str, float, str, str], ...]
     ) -> bool:
         previous = self._previous_temporal_layout
-        if previous is None or len(previous) != len(layout):
+        if previous is None:
+            return False
+        if len(previous) != len(layout):
             return True
-        for (old_scene, old_time), (scene, timestamp) in zip(
-            previous, layout, strict=True
-        ):
+        for old, current in zip(previous, layout, strict=True):
+            old_scene, old_token, old_time, _old_prev, old_next = old
+            scene, token, timestamp, prev_token, _next_token = current
             delta = timestamp - old_time
             if (
                 scene != old_scene
                 or not math.isfinite(timestamp)
                 or not math.isfinite(old_time)
                 or delta <= 0
-                or not math.isclose(
-                    delta, self.interval_seconds, rel_tol=1e-6, abs_tol=1e-6
-                )
             ):
+                return True
+            link_evidence = bool(old_next or prev_token)
+            if link_evidence:
+                complete = bool(old_token and old_next and token and prev_token)
+                if (
+                    not complete
+                    or old_next != token
+                    or prev_token != old_token
+                ):
+                    return True
+            elif not 0.4 <= delta <= 0.6:
                 return True
         return False
 
@@ -230,13 +266,47 @@ class UniDriveVLAModel(BaseModel):
         if not isinstance(native_batch, Mapping):
             raise TypeError("UniDriveVLA forward expects a native batch mapping")
         layout = None
-        if not self.training:
+        if self.training:
+            # Native training may populate temporal banks even when forward raises.
+            self._native_temporal_state_dirty = True
+        else:
             layout = self._layout(native_batch)
-            if self._is_discontinuous(layout):
+            if (
+                self._native_temporal_state_dirty
+                or self._is_discontinuous(layout)
+            ):
+                self._native_temporal_state_dirty = True
                 self._reset_temporal_state()
-        output = self.native_model(return_loss=self.training, **native_batch)
+                self._previous_temporal_layout = None
+        official_batch = dict(native_batch)
+        metas = official_batch.get("img_metas")
+        if isinstance(metas, Mapping):
+            official_batch["img_metas"] = {
+                key: value
+                for key, value in metas.items()
+                if key != "_cwmdrivevla_temporal"
+            }
+        elif isinstance(metas, (list, tuple)):
+            official_batch["img_metas"] = [
+                {
+                    key: value
+                    for key, value in meta.items()
+                    if key != "_cwmdrivevla_temporal"
+                }
+                if isinstance(meta, Mapping)
+                else meta
+                for meta in metas
+            ]
+        if layout is not None:
+            # Treat an interrupted native forward as dirty until a reset succeeds.
+            self._native_temporal_state_dirty = True
+        invocation = {"return_loss": self.training}
+        if not self.training:
+            invocation["rescale"] = True
+        output = self.native_model(**invocation, **official_batch)
         if layout is not None:
             self._previous_temporal_layout = layout
+            self._native_temporal_state_dirty = False
         return output
 
     def get_loss(self, output: Any, batch: Any) -> LossResult:

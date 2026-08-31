@@ -274,6 +274,9 @@ def test_six_training_recipes_and_two_final_recipes_encode_published_stage_roles
         assert config["SOURCE"]["CONTEXT_CACHE"].endswith(
             "vad_nuscenes_infos_temporal_val.pkl"
         )
+        assert config["SOURCE"]["CONTEXT_FIELDS"] == ["gt_ego_his_trajs"]
+        assert config["TRAINER"]["AMP"] is False
+        assert config["TRAINER"]["MODEL_DTYPE"] is None
         assert "STAGE1_CHECKPOINT" not in model.get("CONFIG_ENV", {})
         assert "DEEPSPEED_CONFIG" not in model.get("CONFIG_ENV", {})
         assert "NUM_GPUS" not in model.get("CONFIG_ENV", {})

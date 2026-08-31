@@ -10,6 +10,7 @@ SOURCE:
   ANN_FILE: /path/to/data/infos/nuscenes_infos_val.pkl
   # Raw gt_ego_his_trajs offsets; the Processor applies the official transform once.
   CONTEXT_CACHE: /path/to/data/infos/vad_nuscenes_infos_temporal_val.pkl
+  CONTEXT_FIELDS: [gt_ego_his_trajs]
 INPUTS: [images, lidar, calibration, ego_status, ego_history, ego_pose, navigation]
 TASKS:
   planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
@@ -45,8 +46,8 @@ MODEL:
 # planing_gt_segmentation_val is required only by ST-P3/UniAD collision scorers,
 # not by model construction.
 TRAINER:
-  AMP: true
+  AMP: false
   AMP_DTYPE: bfloat16
-  MODEL_DTYPE: bfloat16
+  MODEL_DTYPE: null
   BROADCAST_MODEL_ON_INIT: false
   GRADIENT_ACCUMULATION_STEPS: 1

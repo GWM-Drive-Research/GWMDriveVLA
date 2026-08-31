@@ -67,7 +67,7 @@ class OfficialUniDriveImageTransform:
         raw: dict[str, Any] = {
             "img_filename": filenames,
             "lidar2img": [
-                np.asarray(projections[name], dtype=np.float32).copy()
+                np.asarray(projections[name], dtype=np.float64).copy()
                 for name in names
             ],
             "aug_config": self._augmentation(training),
@@ -80,8 +80,8 @@ class OfficialUniDriveImageTransform:
                 if not isinstance(item, Mapping) or item.get("intrinsic") is None:
                     intrinsics = []
                     break
-                intrinsic = np.eye(4, dtype=np.float32)
-                value = np.asarray(item["intrinsic"], dtype=np.float32)
+                intrinsic = np.eye(4, dtype=np.float64)
+                value = np.asarray(item["intrinsic"], dtype=np.float64)
                 intrinsic[: value.shape[0], : value.shape[1]] = value
                 intrinsics.append(intrinsic)
             if intrinsics:
