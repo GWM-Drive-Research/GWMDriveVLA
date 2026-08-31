@@ -99,6 +99,94 @@ def _trajectory_offsets(
     )
 
 
+def _lossless_source_error(sample_id: str, message: str) -> ValueError:
+    return ValueError(
+        f"UniDriveVLA sample {sample_id} lossless planning source {message}"
+    )
+
+
+def _released_stage3_eval_targets(
+    planning: Any,
+    *,
+    sample_id: str,
+    interval_seconds: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    if not isinstance(planning, Mapping):
+        raise _lossless_source_error(sample_id, "is missing its planning target")
+    source = planning.get("source")
+    if not isinstance(source, Mapping):
+        raise _lossless_source_error(sample_id, "is missing")
+    expected_metadata = {
+        "format": "nuscenes_info.gt_ego_fut_trajs",
+        "representation": "offset",
+        "coordinate_system": "x_right_y_forward",
+    }
+    for name, expected in expected_metadata.items():
+        if source.get(name) != expected:
+            raise _lossless_source_error(
+                sample_id, f"has invalid {name}: {source.get(name)!r}"
+            )
+    try:
+        source_interval = float(source.get("interval_seconds"))
+    except (TypeError, ValueError) as exc:
+        raise _lossless_source_error(
+            sample_id, "has a non-numeric interval_seconds"
+        ) from exc
+    if source_interval != float(interval_seconds):
+        raise _lossless_source_error(
+            sample_id,
+            f"has interval_seconds={source_interval}, expected {interval_seconds}",
+        )
+    trajectory = source.get("trajectory")
+    mask = source.get("mask")
+    if not isinstance(trajectory, np.ndarray) or trajectory.dtype != np.float32:
+        raise _lossless_source_error(
+            sample_id, "trajectory must be a NumPy float32 array"
+        )
+    if not isinstance(mask, np.ndarray) or mask.dtype != np.float32:
+        raise _lossless_source_error(sample_id, "mask must be a NumPy float32 array")
+    if trajectory.shape != (6, 2):
+        raise _lossless_source_error(
+            sample_id, f"trajectory must have shape (6, 2), got {trajectory.shape}"
+        )
+    if mask.shape != (6,):
+        raise _lossless_source_error(
+            sample_id, f"mask must have shape (6,), got {mask.shape}"
+        )
+
+    canonical_trajectory = planning.get("trajectory")
+    canonical_mask = planning.get("mask")
+    if (
+        not isinstance(canonical_trajectory, np.ndarray)
+        or canonical_trajectory.dtype != np.float32
+        or canonical_trajectory.shape != (6, 2)
+    ):
+        raise _lossless_source_error(
+            sample_id, "does not match a canonical float32 (6, 2) trajectory"
+        )
+    if (
+        not isinstance(canonical_mask, np.ndarray)
+        or canonical_mask.dtype != np.bool_
+        or canonical_mask.shape != (6,)
+    ):
+        raise _lossless_source_error(
+            sample_id, "does not match a canonical bool (6,) mask"
+        )
+    positions = np.cumsum(trajectory, axis=0)
+    expected_canonical = positions.copy()
+    expected_canonical[:, 0] = positions[:, 1]
+    expected_canonical[:, 1] = -positions[:, 0]
+    if canonical_trajectory.tobytes() != expected_canonical.tobytes():
+        raise _lossless_source_error(sample_id, "is stale relative to trajectory")
+    expected_mask = mask.astype(np.bool_)
+    if canonical_mask.tobytes() != expected_mask.tobytes():
+        raise _lossless_source_error(sample_id, "is stale relative to mask")
+    return (
+        torch.from_numpy(np.array(trajectory, copy=True)),
+        torch.from_numpy(np.array(mask, copy=True)),
+    )
+
+
 def _sample_polyline(value: Any, sample_num: int) -> np.ndarray:
     points = np.asarray(value, dtype=np.float32)
     if points.ndim != 2 or points.shape[0] < 2 or points.shape[1] < 2:
@@ -198,6 +286,11 @@ class UniDriveVLAProcessor(BaseProcessor):
         return result
 
     def _sample(self, sample: Mapping[str, Any], *, training: bool) -> dict[str, Any]:
+        released_stage3_eval = (
+            self.flavor == "nuscenes"
+            and self.checkpoint_role == "released_stage3_overlay"
+            and not training
+        )
         if self.native_transform is not None:
             transformed = self.native_transform(sample, training=training)
             if not isinstance(transformed, Mapping):
@@ -237,26 +330,33 @@ class UniDriveVLAProcessor(BaseProcessor):
         if self.flavor == "nuscenes" and abs(timestamp) > 1e4:
             timestamp /= 1e6
         pose = sample["ego"].get("pose")
-        global_pose = np.eye(4, dtype=np.float32) if pose is None else np.asarray(
-            pose, dtype=np.float32
+        global_pose = np.eye(4, dtype=np.float64) if pose is None else np.asarray(
+            pose, dtype=np.float64
         )
         lidar = sample["sensors"].get("lidar")
         if isinstance(lidar, Mapping) and lidar.get("lidar_to_ego") is not None:
-            global_pose = global_pose @ np.asarray(lidar["lidar_to_ego"], dtype=np.float32)
+            global_pose = global_pose @ np.asarray(lidar["lidar_to_ego"], dtype=np.float64)
         meta = {
-            "sample_idx": sample["meta"].get("sample_id"),
-            "token": sample["meta"].get("sample_id"),
-            "scene_token": sample["meta"].get("scene_id"),
             "timestamp": timestamp,
-            "camera_names": names,
             "T_global": global_pose,
-            "T_global_inv": np.linalg.inv(global_pose).astype(np.float32),
+            "T_global_inv": np.linalg.inv(global_pose),
+            "_cwmdrivevla_temporal": {
+                "scene_token": sample["meta"].get("scene_id"),
+                "token": sample["meta"].get("sample_id"),
+                "prev_token": str(sample["meta"].get("prev_token") or ""),
+                "next_token": str(sample["meta"].get("next_token") or ""),
+                "timestamp": timestamp,
+                "camera_names": names,
+            },
         }
         tracking = sample.get("targets", {}).get("tracking")
         if isinstance(tracking, Mapping) and tracking.get("instance_ids") is not None:
             meta["instance_id"] = np.asarray(tracking["instance_ids"], dtype=np.int64)
         output.setdefault("timestamp", torch.tensor(timestamp, dtype=torch.float64))
-        output.setdefault("img_metas", meta)
+        native_meta = output.get("img_metas")
+        if isinstance(native_meta, Mapping):
+            meta = {**native_meta, **meta}
+        output["img_metas"] = meta
         status = sample["ego"].get("status")
         history = sample["ego"].get("history")
         command = sample["navigation"].get("command")
@@ -285,11 +385,48 @@ class UniDriveVLAProcessor(BaseProcessor):
             output["hist_traj"] = torch.as_tensor(history, dtype=torch.float32)
         if command is not None:
             output["gt_ego_fut_cmd"] = torch.as_tensor(command, dtype=torch.float32)
-        focal = self._focal(sample, names)
-        if focal is not None:
-            output["focal"] = focal
+        if released_stage3_eval:
+            output.pop("focal", None)
+        else:
+            focal = self._focal(sample, names)
+            if focal is not None:
+                output["focal"] = focal
         if training:
             self._targets(output, sample.get("targets", {}))
+        else:
+            planning = _present(sample.get("targets", {}), "planning")
+            if released_stage3_eval:
+                trajectory, mask = _released_stage3_eval_targets(
+                    planning,
+                    sample_id=sample_id,
+                    interval_seconds=float(
+                        self.config.get("INTERVAL_SECONDS", 0.5)
+                    ),
+                )
+                output["gt_ego_fut_trajs"] = trajectory
+                output["gt_ego_fut_masks"] = mask
+                expected = {
+                    "img",
+                    "projection_mat",
+                    "image_wh",
+                    "timestamp",
+                    "img_metas",
+                    "ego_status",
+                    "hist_traj",
+                    "gt_ego_fut_cmd",
+                    "gt_ego_fut_trajs",
+                    "gt_ego_fut_masks",
+                }
+                missing = sorted(expected - set(output))
+                unexpected = sorted(set(output) - expected)
+                if missing or unexpected:
+                    raise ValueError(
+                        f"UniDriveVLA sample {sample_id} released Stage-3 evaluation "
+                        f"native fields differ from the official contract: "
+                        f"missing={missing}, unexpected={unexpected}"
+                    )
+            elif isinstance(planning, Mapping) and planning.get("mask") is not None:
+                output["gt_ego_fut_masks"] = torch.as_tensor(planning["mask"])
         return output
 
     @staticmethod
