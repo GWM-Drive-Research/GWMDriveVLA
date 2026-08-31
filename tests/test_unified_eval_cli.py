@@ -3,6 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import torch
+
+import cwmdrivevla.evaluation.cli as evaluation_cli
+from cwmdrivevla.engine.distributed import DistributedContext
 from tools import eval as eval_tool
 
 from tests.test_public_runner_wiring import (
@@ -129,3 +133,32 @@ def test_eval_scores_existing_predictions_without_building_a_dataset(
         "action_prediction/drivemoe@1/trajectory_l1_loss"
     ] == 0.0
     assert not (output / "predictions.jsonl").exists()
+
+
+def test_non_main_prediction_rank_does_not_write_or_score(
+    tmp_path, toy_public_runtime, monkeypatch
+):
+    _context, lifecycle, _loader_calls = toy_public_runtime
+    worker = DistributedContext(False, 1, 2, 1, torch.device("cpu"), None)
+    monkeypatch.setattr(evaluation_cli, "initialize_distributed", lambda: worker)
+    output = tmp_path / "worker"
+
+    assert eval_tool.main(
+        [
+            "--config",
+            str(TRAIN_CONFIG),
+            "--eval-config",
+            str(EVAL_CONFIG),
+            "--output-dir",
+            str(output),
+        ]
+    ) == 0
+
+    assert not output.exists()
+    assert lifecycle[-1] == ("finalize", worker)
+
+
+def test_tools_directory_exposes_only_train_and_eval_entrypoints():
+    tools_dir = Path(__file__).resolve().parents[1] / "tools"
+
+    assert {path.name for path in tools_dir.glob("*.py")} == {"train.py", "eval.py"}

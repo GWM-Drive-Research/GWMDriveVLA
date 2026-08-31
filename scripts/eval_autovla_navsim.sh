@@ -26,10 +26,16 @@ set -u
 REPO=${REPO:-/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLA}
 RUN_TAG=${RUN_TAG:-${JOB_ID:-full}}
 OUTPUT=${OUTPUT:-$REPO/output/autovla_navsim_${RUN_TAG}}
-PREDICTIONS=$OUTPUT/predictions.jsonl
+LOCAL_CONFIG=${LOCAL_CONFIG:-$REPO/cfgs/local/autovla_navsim_eval.yaml}
+EVAL_CONFIG=${EVAL_CONFIG:-$REPO/cfgs/local/navsim_planning_pdms.yaml}
 
 cd "$REPO"
 mkdir -p "$OUTPUT"
+test -f "$LOCAL_CONFIG"
+test -f "$EVAL_CONFIG"
+
+export NUPLAN_MAPS_ROOT=${NUPLAN_MAPS_ROOT:-/file_system/goosefsx/public_data/dataset/nuplan/dataset/maps}
+export OPENSCENE_DATA_ROOT=${OPENSCENE_DATA_ROOT:-/file_system/goosefsx/public_data/navsim_test/navsim-main/download}
 
 torchrun \
     --nproc_per_node=$GPU_PER_NODE \
@@ -37,17 +43,8 @@ torchrun \
     --node_rank=$NODE_RANK \
     --master_addr=${MASTER_ADDR} \
     --master_port=${MASTER_PORT} \
-    tools/inference.py \
+    tools/eval.py \
     --config cfgs/autovla/navsim_inference.yaml \
-    --config cfgs/cluster/autovla_navsim_eval.yaml \
+    --config "$LOCAL_CONFIG" \
+    --eval-config "$EVAL_CONFIG" \
     --output-dir "$OUTPUT"
-
-# PDMS 只由主节点执行一次。
-if [ "${NODE_RANK}" = "0" ]; then
-    NUPLAN_MAPS_ROOT=/file_system/goosefsx/public_data/dataset/nuplan/dataset/maps \
-    OPENSCENE_DATA_ROOT=/file_system/goosefsx/public_data/navsim_test/navsim-main/download \
-    python tools/eval.py \
-        --config cfgs/cluster/navsim_planning_pdms.yaml \
-        --predictions "$PREDICTIONS" \
-        --output "$OUTPUT/eval_pdms/metrics.json"
-fi

@@ -1,7 +1,7 @@
 """Capture an ordered UniDriveVLA framework prefix before native output adaption.
 
 This is a heavy executable, intentionally separate from
-``tools.unidrivevla_strict_parity``.  Run it only in the dedicated framework
+``scripts.parity.unidrivevla_strict_parity``. Run it only in the dedicated framework
 environment with official assets available; it writes all evidence below the
 user-selected output directory.
 
@@ -24,7 +24,7 @@ if __package__ in (None, ""):
 
 import torch
 
-from tools.unidrivevla_strict_parity import (
+from scripts.parity.unidrivevla_strict_parity import (
     active_mmdet3d_identity,
     active_native_extension_identity,
     build_artifact,

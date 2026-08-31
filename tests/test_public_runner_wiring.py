@@ -10,12 +10,12 @@ import pytest
 import torch
 
 import cwmdrivevla.datasets as datasets_package
+import cwmdrivevla.evaluation.cli as evaluation_cli
 import cwmdrivevla.models as models_package
 from cwmdrivevla.engine.distributed import DistributedContext
 from cwmdrivevla.engine.trainer import BaseTrainer
 from cwmdrivevla.utils.config import load_config
 from tools import eval as eval_tool
-from tools import inference as inference_tool
 from tools import train as train_tool
 
 
@@ -94,7 +94,7 @@ def toy_public_runtime(monkeypatch):
             loader_calls.append((distributed, training))
             return _ToyLoader()
 
-        for runner in (train_tool, inference_tool):
+        for runner in (train_tool, evaluation_cli):
             monkeypatch.setattr(runner, "initialize_distributed", initialize_distributed)
             monkeypatch.setattr(runner, "finalize_distributed", finalize_distributed)
         monkeypatch.setattr(datasets_package, "build_dataloader", build_dataloader)
@@ -143,7 +143,7 @@ def test_toy_public_runtime_teardown_removes_all_import_state(monkeypatch):
     assert find_spec(prefix) is None
 
 
-def test_public_runners_keep_train_inference_and_evaluation_independent(
+def test_public_runners_keep_training_and_evaluation_configs_independent(
     tmp_path,
     toy_public_runtime,
 ):
@@ -176,20 +176,22 @@ def test_public_runners_keep_train_inference_and_evaluation_independent(
         encoding="utf-8",
     )
     assert not hasattr(torch.optim, "OptimizerMustNotBeConstructed")
-    inference_output = tmp_path / "inference"
-    assert inference_tool.main(
+    evaluation_output = tmp_path / "evaluation"
+    assert eval_tool.main(
         [
             "--config",
             str(TRAIN_CONFIG),
             "--config",
             str(inference_override),
+            "--eval-config",
+            str(EVAL_CONFIG),
             "--output-dir",
-            str(inference_output),
+            str(evaluation_output),
             "--checkpoint",
             str(checkpoint_path),
         ]
     ) == 0
-    predictions_path = inference_output / "predictions.jsonl"
+    predictions_path = evaluation_output / "predictions.jsonl"
     records = [
         json.loads(line)
         for line in predictions_path.read_text(encoding="utf-8").splitlines()
@@ -209,19 +211,7 @@ def test_public_runners_keep_train_inference_and_evaluation_independent(
         for record in records
     )
 
-    metrics_path = tmp_path / "offline_eval" / "metrics.json"
-    loader_call_count = len(loader_calls)
-    assert eval_tool.main(
-        [
-            "--config",
-            str(EVAL_CONFIG),
-            "--predictions",
-            str(predictions_path),
-            "--output",
-            str(metrics_path),
-        ]
-    ) == 0
-    assert len(loader_calls) == loader_call_count
+    metrics_path = evaluation_output / "metrics" / "00_toy_eval.json"
     metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
     assert metrics["num_predictions"] == 2
     assert metrics["results"][
@@ -239,7 +229,7 @@ def test_public_runners_keep_train_inference_and_evaluation_independent(
 
 @pytest.mark.parametrize(
     ("runner", "mode"),
-    ((train_tool, "train"), (inference_tool, "inference")),
+    ((train_tool, "train"), (eval_tool, "evaluation")),
 )
 def test_gpu_diagnostics_come_from_trainer_model(
     tmp_path,
@@ -257,6 +247,8 @@ def test_gpu_diagnostics_come_from_trainer_model(
     arguments = ["--config", str(TRAIN_CONFIG), "--output-dir", str(output_dir)]
     if mode == "train":
         arguments.extend(("--max-steps", "1"))
+    else:
+        arguments.append("--predict-only")
 
     assert runner.main(arguments) == 0
 

@@ -3,9 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
-from cwmdrivevla.utils.config import load_config, load_configs
-
-
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 
@@ -49,16 +46,21 @@ class ClusterEvaluationScriptTests(unittest.TestCase):
         )
         self.assertNotIn("CUDA_VISIBLE_DEVICES", text)
 
-    def test_autovla_runs_distributed_inference_then_rank_zero_pdms(self) -> None:
+    def test_autovla_runs_one_distributed_prediction_and_scoring_command(self) -> None:
         text = _script("eval_autovla_navsim.sh")
 
         self.assertIn("--nproc_per_node=$GPU_PER_NODE", text)
         self.assertIn("--nnodes=$NNODES", text)
         self.assertIn("--node_rank=$NODE_RANK", text)
+        self.assertIn("tools/eval.py", text)
         self.assertIn("cfgs/autovla/navsim_inference.yaml", text)
-        self.assertIn("cfgs/cluster/autovla_navsim_eval.yaml", text)
-        self.assertIn("cfgs/cluster/navsim_planning_pdms.yaml", text)
-        self.assertIn('if [ "${NODE_RANK}" = "0" ]; then', text)
+        self.assertIn('LOCAL_CONFIG=${LOCAL_CONFIG:-$REPO/cfgs/local/', text)
+        self.assertIn('EVAL_CONFIG=${EVAL_CONFIG:-$REPO/cfgs/local/', text)
+        self.assertIn('--config "$LOCAL_CONFIG"', text)
+        self.assertIn('--eval-config "$EVAL_CONFIG"', text)
+        self.assertNotIn("tools/inference.py", text)
+        self.assertNotIn("--predictions", text)
+        self.assertNotIn('if [ "${NODE_RANK}" = "0" ]; then', text)
         self.assertNotIn("MAX_SAMPLES", text)
 
     def test_opendrivevla_uses_reference_cluster_prefix_and_target_checkout(self) -> None:
@@ -74,35 +76,23 @@ class ClusterEvaluationScriptTests(unittest.TestCase):
         )
         self.assertNotIn("CUDA_VISIBLE_DEVICES", text)
 
-    def test_opendrivevla_runs_both_metrics_only_on_rank_zero(self) -> None:
+    def test_opendrivevla_runs_one_distributed_command_with_both_metrics(self) -> None:
         text = _script("eval_opendrivevla_nuscenes.sh")
 
         self.assertIn("--nproc_per_node=$GPU_PER_NODE", text)
         self.assertIn("--nnodes=$NNODES", text)
         self.assertIn("--node_rank=$NODE_RANK", text)
+        self.assertIn("tools/eval.py", text)
         self.assertIn("cfgs/opendrivevla/nuscenes_inference.yaml", text)
-        self.assertIn("cfgs/cluster/opendrivevla_nuscenes_eval.yaml", text)
+        self.assertIn('LOCAL_CONFIG=${LOCAL_CONFIG:-$REPO/cfgs/local/', text)
+        self.assertIn('--config "$LOCAL_CONFIG"', text)
         self.assertIn("planning_uniad_v1.yaml", text)
         self.assertIn("planning_stp3_v1.yaml", text)
-        self.assertIn('if [ "${NODE_RANK}" = "0" ]; then', text)
+        self.assertEqual(text.count("--eval-config"), 2)
+        self.assertNotIn("tools/inference.py", text)
+        self.assertNotIn("--predictions", text)
+        self.assertNotIn('if [ "${NODE_RANK}" = "0" ]; then', text)
         self.assertNotIn("MAX_SAMPLES", text)
-
-    def test_opendrivevla_cluster_config_removes_sample_limit(self) -> None:
-        override_path = (
-            ROOT / "cfgs" / "cluster" / "opendrivevla_nuscenes_eval.yaml"
-        )
-        override = load_config(override_path)
-        self.assertIn("MAX_SAMPLES", override["DATALOADER"])
-        self.assertIsNone(override["DATALOADER"]["MAX_SAMPLES"])
-
-        config = load_configs(
-            [
-                ROOT / "cfgs" / "opendrivevla" / "nuscenes_inference.yaml",
-                override_path,
-            ]
-        )
-
-        self.assertIsNone(config["DATALOADER"].get("MAX_SAMPLES"))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Installable command-line implementation for standardized offline evaluation."""
+"""Unified prediction and standardized evaluation command-line implementation."""
 
 from __future__ import annotations
 
@@ -9,13 +9,17 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from cwmdrivevla.engine.distributed import (
+    finalize_distributed,
+    initialize_distributed,
+)
 from cwmdrivevla.engine.manifest import (
     build_run_manifest,
     complete_run_manifest,
     path_metadata,
     write_run_manifest,
 )
-from cwmdrivevla.utils.config import load_config
+from cwmdrivevla.utils.config import load_config, load_configs
 
 from .ground_truth import AssetGroundTruthProvider
 from .runner import evaluate_records
@@ -109,63 +113,247 @@ def _ground_truth(config: Mapping[str, Any]):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True, type=Path)
-    parser.add_argument("--predictions", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument(
+        "--config",
+        action="append",
+        type=Path,
+        help="model experiment YAML; repeat to merge a machine-local override",
+    )
+    parser.add_argument(
+        "--eval-config",
+        action="append",
+        type=Path,
+        help="evaluation protocol YAML; repeat to score multiple protocols",
+    )
+    parser.add_argument(
+        "--predictions",
+        type=Path,
+        help="existing canonical JSON/JSONL; selects offline scoring mode",
+    )
+    parser.add_argument("--output-dir", type=Path, default=Path("output/eval"))
+    parser.add_argument("--checkpoint", type=Path, help="framework checkpoint")
+    parser.add_argument(
+        "--predict-only",
+        action="store_true",
+        help="export predictions without running a scoring protocol",
+    )
+    # Compatibility with the old offline-only entry. New commands should use
+    # --eval-config and --output-dir.
+    parser.add_argument("--output", type=Path, help=argparse.SUPPRESS)
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    config = load_config(args.config)
-    _resolve_data_paths(config, args.config.resolve().parent)
-    command = list(sys.argv if argv is None else [sys.argv[0], *argv])
-    manifest = build_run_manifest(
-        config,
-        config_paths=[args.config],
-        argv=command,
+def _metric_name(index: int, config_path: Path) -> str:
+    safe = "".join(
+        character if character.isalnum() or character in {"-", "_"} else "_"
+        for character in config_path.stem
     )
-    write_run_manifest(args.output.parent, manifest)
-    try:
-        records = _load_records(args.predictions)
+    return f"{index:02d}_{safe or 'evaluation'}.json"
+
+
+def _score_prediction_file(
+    predictions_path: Path,
+    evaluation_paths: Sequence[Path],
+    output_dir: Path,
+    *,
+    legacy_output: Path | None = None,
+) -> tuple[Path, list[dict[str, Any]]]:
+    records = _load_records(predictions_path)
+    metrics_dir = output_dir / "metrics"
+    metrics_dir.mkdir(parents=True, exist_ok=True)
+    evaluations: list[dict[str, Any]] = []
+    for index, config_path in enumerate(evaluation_paths):
+        config = load_config(config_path)
+        _resolve_data_paths(config, config_path.resolve().parent)
         result = evaluate_records(
             config,
             records,
             ground_truth=_ground_truth(config),
         )
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(
+        metric_path = (
+            legacy_output
+            if legacy_output is not None and len(evaluation_paths) == 1
+            else metrics_dir / _metric_name(index, config_path)
+        )
+        metric_path.parent.mkdir(parents=True, exist_ok=True)
+        metric_path.write_text(
             json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-    except Exception as exc:
+        evaluations.append(
+            {
+                **result,
+                "config": str(config_path.resolve()),
+                "metrics": str(metric_path.resolve()),
+            }
+        )
+    index_path = metrics_dir / "index.json"
+    index_value = {
+        "schema_version": 1,
+        "predictions": str(predictions_path.resolve()),
+        "evaluations": evaluations,
+    }
+    index_path.write_text(
+        json.dumps(index_value, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    print(json.dumps(index_value, indent=2, sort_keys=True, ensure_ascii=False))
+    return index_path, evaluations
+
+
+def _validated_modes(args: argparse.Namespace, parser: argparse.ArgumentParser):
+    experiment_paths = list(args.config or [])
+    evaluation_paths = list(args.eval_config or [])
+    if args.predictions is not None:
+        if args.predict_only:
+            parser.error("--predict-only cannot be used with --predictions")
+        if experiment_paths and evaluation_paths:
+            parser.error("offline mode does not accept model --config files")
+        if not evaluation_paths:
+            # Old offline syntax: --config evaluation.yaml --predictions ... --output ...
+            evaluation_paths = experiment_paths
+            experiment_paths = []
+        if not evaluation_paths:
+            parser.error("offline mode requires at least one --eval-config")
+    else:
+        if not experiment_paths:
+            parser.error("model evaluation requires at least one --config")
+        if not args.predict_only and not evaluation_paths:
+            parser.error("model evaluation requires --eval-config or --predict-only")
+    if args.output is not None and args.predictions is None:
+        parser.error("--output is supported only by the legacy offline syntax")
+    return experiment_paths, evaluation_paths
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    experiment_paths, evaluation_paths = _validated_modes(args, parser)
+    output_dir = args.output.parent if args.output is not None else args.output_dir
+    command = list(sys.argv if argv is None else [sys.argv[0], *argv])
+
+    if args.predictions is not None:
+        manifest_config = {
+            "EVALUATION_CONFIGS": [load_config(path) for path in evaluation_paths]
+        }
+        manifest = build_run_manifest(
+            manifest_config,
+            config_paths=evaluation_paths,
+            argv=command,
+        )
+        write_run_manifest(output_dir, manifest)
+        try:
+            index_path, evaluations = _score_prediction_file(
+                args.predictions,
+                evaluation_paths,
+                output_dir,
+                legacy_output=args.output,
+            )
+        except Exception as exc:
+            write_run_manifest(
+                output_dir,
+                complete_run_manifest(
+                    manifest,
+                    status="failed",
+                    error={"type": type(exc).__name__, "message": str(exc)},
+                ),
+            )
+            raise
         write_run_manifest(
-            args.output.parent,
+            output_dir,
             complete_run_manifest(
                 manifest,
-                status="failed",
-                error={"type": type(exc).__name__, "message": str(exc)},
+                run={
+                    "mode": "offline_evaluation",
+                    "evaluation_count": len(evaluations),
+                },
+                inputs={
+                    "predictions": path_metadata(
+                        args.predictions, hash_file=True, required=True
+                    )
+                },
+                outputs={
+                    "metrics_index": path_metadata(
+                        index_path, hash_file=True, required=True
+                    )
+                },
             ),
         )
+        return 0
+
+    context = initialize_distributed()
+    manifest = None
+    try:
+        config = load_configs(experiment_paths)
+        if context.is_main:
+            manifest = build_run_manifest(
+                config,
+                config_paths=[*experiment_paths, *evaluation_paths],
+                checkpoint_path=args.checkpoint,
+                argv=command,
+                distributed=context,
+            )
+            write_run_manifest(output_dir, manifest)
+        from cwmdrivevla.datasets import build_dataloader
+        from cwmdrivevla.models import build_trainer
+
+        loader = build_dataloader(config, distributed=context, training=False)
+        trainer = build_trainer(
+            config,
+            eval_loader=loader,
+            distributed=context,
+        )
+        if args.checkpoint:
+            trainer.load_checkpoint(args.checkpoint)
+        summary = trainer.predict(output_dir=output_dir)
+        if not context.is_main:
+            return 0
+        index_path = None
+        evaluations: list[dict[str, Any]] = []
+        if not args.predict_only:
+            index_path, evaluations = _score_prediction_file(
+                summary.predictions_path,
+                evaluation_paths,
+                output_dir,
+            )
+        run = {
+            "mode": "prediction" if args.predict_only else "evaluation",
+            "sample_count": summary.sample_count,
+            "evaluation_count": len(evaluations),
+        }
+        runtime_num_gpus = getattr(trainer.model, "runtime_num_gpus", None)
+        if isinstance(runtime_num_gpus, int):
+            run["runtime_num_gpus"] = runtime_num_gpus
+            run["configured_num_gpus"] = getattr(
+                trainer.model, "configured_num_gpus", None
+            )
+        outputs = {
+            "predictions": path_metadata(
+                summary.predictions_path, hash_file=True, required=True
+            )
+        }
+        if index_path is not None:
+            outputs["metrics_index"] = path_metadata(
+                index_path, hash_file=True, required=True
+            )
+        write_run_manifest(
+            output_dir,
+            complete_run_manifest(manifest, run=run, outputs=outputs),
+        )
+        return 0
+    except Exception as exc:
+        if context.is_main and manifest is not None:
+            write_run_manifest(
+                output_dir,
+                complete_run_manifest(
+                    manifest,
+                    status="failed",
+                    error={"type": type(exc).__name__, "message": str(exc)},
+                ),
+            )
         raise
-    write_run_manifest(
-        args.output.parent,
-        complete_run_manifest(
-            manifest,
-            run={"mode": "evaluation", "sample_count": len(records)},
-            inputs={
-                "predictions": path_metadata(
-                    args.predictions, hash_file=True, required=True
-                )
-            },
-            outputs={
-                "metrics": path_metadata(
-                    args.output, hash_file=True, required=True
-                )
-            },
-        ),
-    )
-    return 0
+    finally:
+        finalize_distributed(context)
 
 
 __all__ = ["build_parser", "main"]

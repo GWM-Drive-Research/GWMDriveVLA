@@ -8,15 +8,15 @@ import random
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-import tools.unidrivevla_strict_parity as parity
-import tools.verify_unidrivevla_integrated_weight as integrated_runner_module
-import tools.verify_unidrivevla_official_weight as official_runner_module
+import scripts.parity.unidrivevla_strict_parity as parity
+import scripts.parity.verify_unidrivevla_integrated_weight as integrated_runner_module
+import scripts.parity.verify_unidrivevla_official_weight as official_runner_module
 
 import numpy as np
 import pytest
 import torch
 
-from tools.unidrivevla_strict_parity import (
+from scripts.parity.unidrivevla_strict_parity import (
     SCHEMA_VERSION,
     CaptureError,
     build_dtype_manifest,
@@ -32,7 +32,7 @@ from tools.unidrivevla_strict_parity import (
     validate_ordered_identities,
     write_tensor_artifact,
 )
-from tools.verify_unidrivevla_official_weight import (
+from scripts.parity.verify_unidrivevla_official_weight import (
     _configure_official_paths,
     _official_temporal_record,
     _official_config_environment,
@@ -43,7 +43,7 @@ from tools.verify_unidrivevla_official_weight import (
     _runner_source_summary as _official_runner_source_summary,
     _validate_actual_batch_size,
 )
-from tools.verify_unidrivevla_integrated_weight import (
+from scripts.parity.verify_unidrivevla_integrated_weight import (
     _assets_from_runtime_plan,
     _canonical_identity,
     _normalized_timestamp,

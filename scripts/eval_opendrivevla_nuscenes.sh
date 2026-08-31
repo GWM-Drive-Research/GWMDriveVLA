@@ -26,10 +26,15 @@ set -u
 REPO=${REPO:-/file_system/goosefsx/whu/users/qian.zhou/code/GWMDriveVLA}
 RUN_TAG=${RUN_TAG:-${JOB_ID:-full}}
 OUTPUT=${OUTPUT:-$REPO/output/opendrivevla_nuscenes_${RUN_TAG}}
-PREDICTIONS=$OUTPUT/predictions.jsonl
+LOCAL_CONFIG=${LOCAL_CONFIG:-$REPO/cfgs/local/opendrivevla_nuscenes_eval.yaml}
+UNIAD_EVAL_CONFIG=${UNIAD_EVAL_CONFIG:-$REPO/cfgs/evaluation/nuscenes/planning_uniad_v1.yaml}
+STP3_EVAL_CONFIG=${STP3_EVAL_CONFIG:-$REPO/cfgs/evaluation/nuscenes/planning_stp3_v1.yaml}
 
 cd "$REPO"
 mkdir -p "$OUTPUT"
+test -f "$LOCAL_CONFIG"
+test -f "$UNIAD_EVAL_CONFIG"
+test -f "$STP3_EVAL_CONFIG"
 
 torchrun \
     --nproc_per_node=$GPU_PER_NODE \
@@ -37,20 +42,9 @@ torchrun \
     --node_rank=$NODE_RANK \
     --master_addr=${MASTER_ADDR} \
     --master_port=${MASTER_PORT} \
-    tools/inference.py \
+    tools/eval.py \
     --config cfgs/opendrivevla/nuscenes_inference.yaml \
-    --config cfgs/cluster/opendrivevla_nuscenes_eval.yaml \
+    --config "$LOCAL_CONFIG" \
+    --eval-config "$UNIAD_EVAL_CONFIG" \
+    --eval-config "$STP3_EVAL_CONFIG" \
     --output-dir "$OUTPUT"
-
-# UniAD/ST-P3 指标只由主节点执行一次。
-if [ "${NODE_RANK}" = "0" ]; then
-    python tools/eval.py \
-        --config cfgs/evaluation/nuscenes/planning_uniad_v1.yaml \
-        --predictions "$PREDICTIONS" \
-        --output "$OUTPUT/eval_uniad/metrics.json"
-
-    python tools/eval.py \
-        --config cfgs/evaluation/nuscenes/planning_stp3_v1.yaml \
-        --predictions "$PREDICTIONS" \
-        --output "$OUTPUT/eval_stp3/metrics.json"
-fi

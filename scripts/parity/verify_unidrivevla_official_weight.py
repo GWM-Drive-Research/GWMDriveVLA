@@ -27,7 +27,7 @@ if __package__ in (None, ""):
 
 import torch
 
-from tools.unidrivevla_strict_parity import (
+from scripts.parity.unidrivevla_strict_parity import (
     active_mmdet3d_identity,
     active_native_extension_identity,
     build_artifact,

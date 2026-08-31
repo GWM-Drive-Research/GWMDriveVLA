@@ -11,7 +11,6 @@ from typing import Any
 import torch
 
 from cwmdrivevla.evaluation.records import build_prediction_records
-from cwmdrivevla.evaluation.runner import evaluate_records
 from cwmdrivevla.utils.config import deep_merge, model_config, normalized_config
 
 from .batch import detach_to_cpu, move_to_device, unbatch_canonical
@@ -637,23 +636,6 @@ class BaseTrainer:
         return EvaluationSummary(
             len(records), self._write_predictions(records, output_dir), None
         )
-
-    def evaluate(self, *, output_dir: str | Path) -> EvaluationSummary:
-        records = self._prediction_records()
-        if not self.distributed.is_main:
-            return EvaluationSummary(
-                0, Path(output_dir) / "predictions.jsonl", None
-            )
-        predictions_path = self._write_predictions(records, output_dir)
-        destination = Path(output_dir)
-        metrics = None
-        if "EVALUATION" in self.config and "DATA" in self.config:
-            metrics = evaluate_records(self.config, records)
-            (destination / "metrics.json").write_text(
-                json.dumps(metrics, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
-        return EvaluationSummary(len(records), predictions_path, metrics)
 
     def save_checkpoint(self, path: str | Path) -> Path:
         destination = Path(path)

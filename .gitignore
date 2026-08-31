@@ -206,6 +206,9 @@ tempCodeRunnerFile.py
 # Local isolated feature worktrees
 .worktrees/
 
+# Machine-specific dataset, checkpoint, and cluster overrides
+cfgs/local/
+
 # Ruff stuff:
 .ruff_cache/
 
