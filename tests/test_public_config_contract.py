@@ -104,3 +104,17 @@ def test_maintained_model_experiments_have_one_public_schema_and_no_internal_pat
             failures.append(f"{path}: contains a machine-specific placeholder/path")
 
     assert failures == []
+
+
+def test_no_tracked_framework_yaml_contains_machine_specific_paths():
+    config_paths = sorted((REPOSITORY / "cfgs").rglob("*.yaml"))
+    assert config_paths
+
+    failures = []
+    for path in config_paths:
+        text = path.read_text(encoding="utf-8")
+        if "/path/to" in text or "/file_system/" in text:
+            failures.append(str(path))
+
+    assert failures == []
+    assert not (REPOSITORY / "cfgs" / "cluster").exists()

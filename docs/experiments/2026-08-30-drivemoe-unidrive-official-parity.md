@@ -90,8 +90,8 @@ templates, concrete output paths, timing, and hashes are recorded below.
 The comparison used these focused entry points rather than the public
 multi-sample inference runner:
 
-- official native path: `tools/verify_drivemoe_official_weight.py`;
-- integrated native path: `tools/verify_drivemoe_integrated_weight.py`;
+- official native path: `scripts/parity/verify_drivemoe_official_weight.py`;
+- integrated native path: `scripts/parity/verify_drivemoe_integrated_weight.py`;
 - official BF16 selects `--bf16`; official FP32 omits it;
 - both use batch size 1 and seed 42;
 - the integrated path loads
@@ -243,11 +243,11 @@ For all three FP32 windows, `normalized_actions_max_abs` and
 the compact verdict has the same keys and all-exact values for every window.
 
 The official command template was
-`tools/verify_drivemoe_official_weight.py --config <upstream-open-loop.yaml>
+`scripts/parity/verify_drivemoe_official_weight.py --config <upstream-open-loop.yaml>
 --checkpoint <released-checkpoint> --pretrained-model <PaliGemma> --work-dir
 <one-window-root> --statistics <b2d_statistics.json> --output <official-json>
 --split val --seed 42`; the integrated template was
-`tools/verify_drivemoe_integrated_weight.py --config
+`scripts/parity/verify_drivemoe_integrated_weight.py --config
 cfgs/drivemoe/bench2drive_open_loop_eval.yaml --config <window-overlay>
 --output <integrated-json> --seed 42`. Both were run in the same environment
 with `TF_ENABLE_ONEDNN_OPTS=0` and `PYTHONHASHSEED=42`.
@@ -327,7 +327,7 @@ The framework runs used:
 ```bash
 CUDA_VISIBLE_DEVICES=7 PYTHONHASHSEED=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 \
 /file_system/goosefsx/whu/users/qian.zhou/miniconda3/envs/cwmdrivevla-unidrivevla/bin/python \
-  tools/verify_unidrivevla_integrated_weight.py \
+  scripts/parity/verify_unidrivevla_integrated_weight.py \
   --config cfgs/unidrivevla/nuscenes_stage3_2b_inference.yaml \
   --config output/parity/unidrivevla_stage3_2b_20260831/config/paths.yaml \
   --config output/parity/unidrivevla_stage3_2b_20260831/config/fixed_F.yaml \
@@ -335,12 +335,12 @@ CUDA_VISIBLE_DEVICES=7 PYTHONHASHSEED=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 \
   --scene-token e7ef871f77f44331aefdebc24ec034b7 --batch-size 1
 ```
 
-The official runs used `tools/verify_unidrivevla_official_weight.py` with the
+The official runs used `scripts/parity/verify_unidrivevla_official_weight.py` with the
 same CUDA/RNG environment and sample arguments, plus the upstream root, native
 Stage-2 config, released Stage-3 checkpoint, Stage-1 VLM, OccVAE, raw nuScenes,
 the two info files, three-anchor directory, and official Qwen overlay listed in
 the asset table. The zero-tolerance verdict used
-`tools/unidrivevla_strict_parity.py --atol 0 --rtol 0`.
+`scripts/parity/unidrivevla_strict_parity.py --atol 0 --rtol 0`.
 
 ### Integration defects fixed before the final runs
 

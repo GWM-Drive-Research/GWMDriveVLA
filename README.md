@@ -7,7 +7,7 @@
 GWM-Drive-VLA is a flexible, extensible, and source-contained framework for
 reproducing, training, and evaluating vision-language-action (VLA) models for
 autonomous driving. It gives different methods one dataset contract, one
-train/inference lifecycle, and explicit benchmark protocols without rewriting
+train/evaluation lifecycle, and explicit benchmark protocols without rewriting
 their native model networks.
 
 ## What's New
@@ -42,7 +42,7 @@ model package. Runtime code does not depend on a repository-level
 - **Multiple dataset routes**: Included Readers cover raw nuScenes, NAVSIM,
   Bench2Drive, Waymo, generated feature caches, and multimodal conversation
   exports.
-- **Unified training and inference**: The shared `BaseTrainer` owns construction,
+- **Unified training and evaluation**: The shared `BaseTrainer` owns construction,
   distributed/device lifecycle, AMP, optimization, gradient accumulation and
   clipping, checkpointing,
   train/predict loops, and sample-ID-to-prediction-record binding.
@@ -85,7 +85,7 @@ Copy the machine-specific path fields you need into an untracked `local.yaml`,
 then inspect the same experiment that you plan to train or evaluate:
 
 ```bash
-python tools/inspect_dataset.py \
+python scripts/inspect_dataset.py \
   --config cfgs/autovla/navsim_sft_train.yaml \
   --config local.yaml \
   --limit 2
@@ -96,24 +96,20 @@ python tools/train.py \
   --output-dir output/autovla_sft
 ```
 
-Export canonical predictions and score one explicit evaluation protocol:
+Run prediction and one explicit evaluation protocol in a single command:
 
 ```bash
-python tools/inference.py \
+python tools/eval.py \
   --config cfgs/drivemoe/bench2drive_open_loop_eval.yaml \
   --config local.yaml \
+  --eval-config cfgs/evaluation/bench2drive/action_drivemoe_v1.yaml \
   --output-dir output/drivemoe_open_loop
-
-python tools/eval.py \
-  --config cfgs/evaluation/bench2drive/action_drivemoe_v1.yaml \
-  --predictions output/drivemoe_open_loop/predictions.jsonl \
-  --output output/drivemoe_open_loop/metrics.json
 ```
 
-Inference and evaluation are deliberately separate: the first command writes
-reusable canonical records, and the second applies one named benchmark
-protocol. A cluster script may invoke them sequentially. `--checkpoint` on
-inference and `--resume` on training load framework resume envelopes; official
+`tools/eval.py` always writes reusable canonical records before scoring. Use
+`--predict-only` when no metric is wanted, or `--predictions` with one or more
+`--eval-config` arguments to rescore an existing record file. `--checkpoint`
+on evaluation and `--resume` on training load framework resume envelopes; official
 pretrained weights are configured under `MODEL` and loaded during Model
 construction. They are not interchangeable checkpoint formats.
 
@@ -146,7 +142,8 @@ GWM-Drive-VLA/
 |   |-- utils/             # framework utilities
 |   `-- vendor/            # pinned shared dependencies
 |-- docs/                  # user and developer guides
-|-- tools/                 # inspect, train, inference, and evaluation CLIs
+|-- scripts/               # maintainer inspection, parity, and cluster helpers
+|-- tools/                 # exactly two public CLIs: train.py and eval.py
 `-- pyproject.toml
 ```
 
