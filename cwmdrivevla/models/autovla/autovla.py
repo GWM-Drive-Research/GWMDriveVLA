@@ -424,8 +424,14 @@ class AutoVLAModel(BaseModel):
         )
         checkpoint = native_config.get("CHECKPOINT")
         if checkpoint:
+            checkpoint_path = Path(str(checkpoint)).expanduser()
+            if not checkpoint_path.is_absolute():
+                checkpoint_path = (
+                    Path(str(native_config["ASSET_ROOT"])).expanduser()
+                    / checkpoint_path
+                )
             model.checkpoint_report = model.load_official_checkpoint(
-                checkpoint,
+                checkpoint_path,
                 strict=bool(native_config.get("CHECKPOINT_STRICT", False)),
             )
         return model

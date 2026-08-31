@@ -2,38 +2,67 @@
 RUN:
   MODE: train
 
-DATASET: NAVSIMDataset
-SPLIT: train
-SOURCE:
-  TYPE: autovla_json
-  PATH: /path/to/autovla/navsim/trainval
-  SENSOR_ROOT: /path/to/navsim/sensor_blobs/trainval
-INPUTS: [images, ego_status, ego_history, navigation]
-TASKS:
-  planning:
-    FUTURE_STEPS: 10
-    INTERVAL_SECONDS: 0.5
-  language: {}
-TRANSFORMS:
-  TRAIN: []
-  EVAL: []
-DATALOADER:
-  BATCH_SIZE: 1
-  NUM_WORKERS: 1
-  SHUFFLE: true
+DATA:
+  NAME: navsim
+  SPLIT: train
+  SOURCE:
+    TYPE: autovla_json
+    PATH: data/autovla/navsim/trainval
+    SENSOR_ROOT: data/navsim/sensor_blobs/trainval
+  ASSETS:
+    TRAIN_METRIC_CACHE: data/navsim/trainval_metric_cache
+    VAL_METRIC_CACHE: data/navsim/navtest_metric_cache
+  INPUTS: [images, ego_status, ego_history, navigation]
+  TASKS:
+    planning: {FUTURE_STEPS: 10, INTERVAL_SECONDS: 0.5}
+    language: {}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 1, SHUFFLE: true}
 
 MODEL:
   NAME: AutoVLA
   STAGE: grpo
-  OFFICIAL_CONFIG_FILE: official_configs/training/qwen2.5-vl-3B-nuplan-grpo-cot.yaml
-  WORKING_DIRECTORY: /path/to/autovla_artifacts
+  ASSET_ROOT: weights/autovla
   CHECKPOINT: ""
   CHECKPOINT_STRICT: false
   INTERVAL_SECONDS: 0.5
   COORDINATE_SYSTEM: x_forward_y_left_z_up
+  CONFIG:
+    MODEL:
+      USE_COT: true
+      PRETRAINED_MODEL_PATH: Qwen2.5-VL-3B-Instruct
+      SFT_MODEL_PATH: checkpoints/sft.ckpt
+      CODEBOOK_CACHE_PATH: codebook_cache/agent_vocab.pkl
+      TRAIN_VISION_BACKBONE: false
+      TRAIN_LM_BACKBONE: true
+      LORA:
+        USE: true
+        TASK_TYPE: CAUSAL_LM
+        TARGET_MODULES: [q_proj, v_proj, k_proj, o_proj]
+        R: 8
+        ALPHA: 8
+        DROPOUT: 0.1
+        BIAS: none
+      TRAJECTORY: {NUM_POSES: 10, INTERVAL_LENGTH: 0.5, TIME_HORIZON: 5.0}
+      TOKENS: {ACTION_START_ID: 151665, IGNORE_INDEX: -100, ASSISTANT_ID: [151644, 77091]}
+      VIDEO: {MIN_PIXELS: 109760, MAX_PIXELS: 109760}
+    TRAINING:
+      SAMPLE: {MAX_LENGTH: 2048, TEMPERATURE: 0.9, TOP_K: 0.0, TOP_P: 1.0}
+    RL:
+      KL_BETA: 0.04
+      REWARD: {SLIDING_WINDOW_SIZE: 100, SCALE: 10}
+      COT_PENALTY: {COEF: 0.002, CENTER: 400.0, WEIGHT: 0.3}
+    INFERENCE:
+      SAMPLE: {MAX_LENGTH: 2048, TEMPERATURE: 0.01, TOP_K: 0.0, TOP_P: 1.0}
+
+OPTIMIZATION: {NAME: AdamW, LR: 0.00003, WEIGHT_DECAY: 0.01}
 TRAINER:
+  EPOCHS: 1
   AMP: true
   AMP_DTYPE: bfloat16
   MODEL_DTYPE: bfloat16
   MAX_GRAD_NORM: 1.0
+  GRADIENT_ACCUMULATION_STEPS: 1
   GRADIENT_CLIP_ALGORITHM: value
+

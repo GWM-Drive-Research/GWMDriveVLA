@@ -281,10 +281,11 @@ def test_from_config_normalizes_official_config_and_restores_cwd(tmp_path, monke
     model = entry.AutoVLAModel.from_config(
         _config(
             "sft",
-            WORKING_DIRECTORY=str(working),
-            OFFICIAL_CONFIG={
+            ASSET_ROOT=str(working),
+            CONFIG={
                 "MODEL": {"TOKENS": {"ASSISTANT_ID": [7, 8]}},
                 "TRAINING": {"ACCUMULATE_GRAD_BATCHES": 4},
+                "INFERENCE": {},
             },
         ),
         device=torch.device("cpu"),
@@ -296,6 +297,7 @@ def test_from_config_normalizes_official_config_and_restores_cwd(tmp_path, monke
     assert model.official_config == {
         "model": {"tokens": {"assistant_id": [7, 8]}},
         "training": {"accumulate_grad_batches": 4},
+        "inference": {},
     }
 
     def explode(_config):
@@ -307,8 +309,8 @@ def test_from_config_normalizes_official_config_and_restores_cwd(tmp_path, monke
         entry.AutoVLAModel.from_config(
             _config(
                 "sft",
-                WORKING_DIRECTORY=str(working),
-                OFFICIAL_CONFIG={"MODEL": {}},
+                ASSET_ROOT=str(working),
+                CONFIG={"MODEL": {}, "INFERENCE": {}},
             ),
             device=torch.device("cpu"),
             distributed=_single_context(),
@@ -534,7 +536,7 @@ def test_processor_from_model_builds_scoped_objects_without_leaking_them(tmp_pat
     official["model"]["codebook_cache_path"] = "codebook.pkl"
     native = _NativeRecipe()
     model = entry.AutoVLAModel(
-        _config("sft", WORKING_DIRECTORY=str(working)),
+        _config("sft", ASSET_ROOT=str(working)),
         native_module=native,
         inference_core=native.autovla,
         official_config=official,

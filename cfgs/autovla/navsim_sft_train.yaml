@@ -2,38 +2,49 @@
 RUN:
   MODE: train
 
-DATASET: NAVSIMDataset
-SPLIT: train
-SOURCE:
-  TYPE: autovla_json
-  PATH: /path/to/autovla/navsim/trainval
-  SENSOR_ROOT: /path/to/navsim/sensor_blobs/trainval
-INPUTS: [images, ego_status, ego_history, navigation]
-TASKS:
-  planning:
-    FUTURE_STEPS: 10
-    INTERVAL_SECONDS: 0.5
-  language: {}
-TRANSFORMS:
-  TRAIN: []
-  EVAL: []
-DATALOADER:
-  BATCH_SIZE: 1
-  NUM_WORKERS: 4
-  SHUFFLE: true
+DATA:
+  NAME: navsim
+  SPLIT: train
+  SOURCE:
+    TYPE: autovla_json
+    PATH: data/autovla/navsim/trainval
+    SENSOR_ROOT: data/navsim/sensor_blobs/trainval
+  INPUTS: [images, ego_status, ego_history, navigation]
+  TASKS:
+    planning: {FUTURE_STEPS: 10, INTERVAL_SECONDS: 0.5}
+    language: {}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
 
 MODEL:
   NAME: AutoVLA
   STAGE: sft
-  OFFICIAL_CONFIG_FILE: official_configs/training/qwen2.5-vl-3B-mix-sft.yaml
-  WORKING_DIRECTORY: /path/to/autovla_artifacts
+  ASSET_ROOT: weights/autovla
   CHECKPOINT: ""
   CHECKPOINT_STRICT: false
   INTERVAL_SECONDS: 0.5
   COORDINATE_SYSTEM: x_forward_y_left_z_up
+  CONFIG:
+    MODEL:
+      USE_COT: true
+      PRETRAINED_MODEL_PATH: Qwen2.5-VL-3B-Instruct
+      CODEBOOK_CACHE_PATH: codebook_cache/agent_vocab.pkl
+      TRAIN_VISION_BACKBONE: false
+      TRAIN_LM_BACKBONE: true
+      TRAJECTORY: {NUM_POSES: 10, INTERVAL_LENGTH: 0.5, TIME_HORIZON: 5.0}
+      TOKENS: {ACTION_START_ID: 151665, IGNORE_INDEX: -100, ASSISTANT_ID: [151644, 77091]}
+      VIDEO: {MIN_PIXELS: 109760, MAX_PIXELS: 109760}
+    INFERENCE:
+      SAMPLE: {MAX_LENGTH: 2048, TEMPERATURE: 0.01, TOP_K: 0, TOP_P: 1.0}
+
+OPTIMIZATION: {NAME: AdamW, LR: 0.00002, WEIGHT_DECAY: 0.01}
 TRAINER:
+  EPOCHS: 5
   AMP: true
   AMP_DTYPE: bfloat16
   MODEL_DTYPE: bfloat16
   MAX_GRAD_NORM: 1.0
+  GRADIENT_ACCUMULATION_STEPS: 4
   GRADIENT_CLIP_ALGORITHM: value
+
