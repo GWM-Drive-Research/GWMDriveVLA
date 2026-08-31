@@ -40,6 +40,7 @@ class RandomTrajectoryJitter:
         if not isinstance(planning, dict):
             planning = dict(planning)
             targets["planning"] = planning
+        planning.pop("source", None)
         trajectory = planning["trajectory"]
         try:
             import torch
@@ -114,13 +115,26 @@ def convert_trajectory_xy(
         import torch
     except ImportError as exc:
         raise RuntimeError("convert_trajectory_xy requires PyTorch") from exc
-    trajectory = torch.as_tensor(value, dtype=torch.float32)
+    trajectory = torch.as_tensor(value)
     if trajectory.ndim < 2 or trajectory.shape[-1] < 2:
         raise ValueError(
             f"Planning trajectory must have shape (..., T, >=2), got {tuple(trajectory.shape)}"
         )
-    xy = trajectory[..., :2].clone()
     source_representation = str(source_representation or "absolute").lower()
+    source_coordinate_system = str(
+        source_coordinate_system or "x_forward_y_left_z_up"
+    ).lower()
+    target_representation = str(target_representation or "absolute").lower()
+    target_coordinate_system = str(
+        target_coordinate_system or "x_forward_y_left_z_up"
+    ).lower()
+    if (
+        source_representation == target_representation
+        and source_coordinate_system == target_coordinate_system
+    ):
+        return trajectory[..., :2].clone()
+    trajectory = trajectory.to(dtype=torch.float32)
+    xy = trajectory[..., :2].clone()
     if source_representation in _OFFSET:
         xy = torch.cumsum(xy, dim=-2)
     elif source_representation not in _ABSOLUTE:
@@ -128,7 +142,6 @@ def convert_trajectory_xy(
 
     canonical = _to_forward_left(xy, source_coordinate_system)
     target = _from_forward_left(canonical, target_coordinate_system)
-    target_representation = str(target_representation or "absolute").lower()
     if target_representation in _ABSOLUTE:
         return target
     if target_representation in _OFFSET:

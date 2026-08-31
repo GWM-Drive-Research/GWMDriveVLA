@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 import numpy as np
@@ -46,6 +46,22 @@ class NuScenesInfoReader:
             for row in self.records
         )
         self.context_path = config.get("CONTEXT_CACHE")
+        self.context_fields = None
+        if "CONTEXT_FIELDS" in config:
+            context_fields = config["CONTEXT_FIELDS"]
+            if (
+                not isinstance(context_fields, Sequence)
+                or isinstance(context_fields, (str, bytes))
+                or any(
+                    not isinstance(name, str) or not name.strip()
+                    for name in context_fields
+                )
+            ):
+                raise DatasetConfigError(
+                    "nuScenes SOURCE.CONTEXT_FIELDS must be a sequence of "
+                    "non-empty field-name strings"
+                )
+            self.context_fields = tuple(context_fields)
         self._context_by_id = None
         self.feature_root = Path(str(config["FEATURE_ROOT"])).expanduser() if config.get("FEATURE_ROOT") else None
         self.feature_template = str(config.get("FEATURE_TEMPLATE", "{sample_id}.pth"))
@@ -63,6 +79,8 @@ class NuScenesInfoReader:
             "sample_id": sample_id,
             "scene_id": first(raw, "scene_token", "scene_name"),
             "timestamp": int(first(raw, "timestamp", default=0)),
+            "prev_token": str(first(raw, "prev", "prev_idx", default="") or ""),
+            "next_token": str(first(raw, "next", "next_idx", default="") or ""),
             "source": self.source_type,
             "coordinate_system": "x_forward_y_left_z_up",
         }
@@ -175,7 +193,12 @@ class NuScenesInfoReader:
         if context is None:
             return primary
         merged = dict(primary)
-        merged.update(context)
+        if self.context_fields is None:
+            merged.update(context)
+        else:
+            for name in self.context_fields:
+                if name in context:
+                    merged[name] = context[name]
         return merged
 
     def _sensor_fields(self, raw, required):
@@ -201,8 +224,12 @@ class NuScenesInfoReader:
                 intrinsic = np.asarray(first(camera, "cam_intrinsic", "camera_intrinsic", default=np.eye(3)), dtype=np.float64)
                 viewpad = np.eye(4, dtype=np.float64)
                 viewpad[:3, :3] = intrinsic
-                projections[str(name)] = (viewpad @ lidar_to_camera.T).astype(np.float32)
-                calibrations[str(name)] = {"lidar_to_camera": lidar_to_camera.T.astype(np.float32), "intrinsic": intrinsic.astype(np.float32), "projection_frame": "lidar"}
+                projections[str(name)] = viewpad @ lidar_to_camera.T
+                calibrations[str(name)] = {
+                    "lidar_to_camera": lidar_to_camera.T,
+                    "intrinsic": intrinsic,
+                    "projection_frame": "lidar",
+                }
                 size = first(camera, "image_size", "img_size")
                 if size is not None:
                     image_sizes[str(name)] = tuple(int(value) for value in size)
@@ -223,7 +250,7 @@ class NuScenesInfoReader:
             if raw.get("lidar2ego_translation") is not None and raw.get("lidar2ego_rotation") is not None:
                 lidar_to_ego = pose_matrix(
                     raw["lidar2ego_translation"], raw["lidar2ego_rotation"]
-                ).astype(np.float32)
+                )
             result["lidar"] = {
                 "path": None if lidar_path is None else str(lidar_path),
                 "frame": "lidar",

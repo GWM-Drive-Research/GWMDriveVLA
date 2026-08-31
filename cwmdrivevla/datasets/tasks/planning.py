@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 import numpy as np
 
 from ..utils.trajectory import resample_trajectory, trajectory_mask
@@ -27,7 +29,9 @@ class PlanningTask:
         interval = float(first(source, "interval_seconds", "interval", default=config.get("INTERVAL_SECONDS", 0.5)))
         target_steps = config.get("FUTURE_STEPS")
         target_interval = float(config.get("INTERVAL_SECONDS", interval))
+        resampled = False
         if target_steps is not None and (int(target_steps) != len(trajectory) or target_interval != interval):
+            resampled = True
             original_mask = mask
             trajectory, horizon_mask = resample_trajectory(
                 trajectory,
@@ -61,7 +65,7 @@ class PlanningTask:
                 "mask": array(anchor_mask, np.bool_),
                 "representation": first(value, "representation", default="offset"),
             }
-        return {
+        result = {
             "trajectory": trajectory.astype(np.float32, copy=False),
             "mask": mask.astype(np.bool_, copy=False),
             "history": None if history is None else array(history, np.float32),
@@ -74,3 +78,7 @@ class PlanningTask:
             "preference_scores": preference_scores,
             "anchors": anchors,
         }
+        lossless_source = source.get("source")
+        if not resampled and isinstance(lossless_source, dict):
+            result["source"] = deepcopy(lossless_source)
+        return result

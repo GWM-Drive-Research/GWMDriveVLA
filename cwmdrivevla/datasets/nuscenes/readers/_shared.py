@@ -54,7 +54,7 @@ def _ego_pose_from_info(raw):
     rotation = first(raw, "ego2global_rotation", "ego_rotation")
     if translation is None or rotation is None:
         return None
-    return pose_matrix(translation, rotation).astype(np.float32)
+    return pose_matrix(translation, rotation)
 
 def _detection_mask(raw):
     if raw.get("valid_flag") is not None:
@@ -85,6 +85,30 @@ def _info_planning(raw, config):
     trajectory = array(raw[key], np.float32)
     if trajectory.ndim == 3 and trajectory.shape[0] == 1:
         trajectory = trajectory[0]
+    source = None
+    if key == "gt_ego_fut_trajs":
+        source_mask = array(
+            first(
+                raw,
+                "gt_ego_fut_masks",
+                default=np.ones(len(trajectory), dtype=np.float32),
+            ),
+            np.float32,
+        )
+        if (
+            source_mask.ndim == 2
+            and source_mask.shape[0] == 1
+            and source_mask.shape[1] == len(trajectory)
+        ):
+            source_mask = source_mask[0]
+        source = {
+            "format": "nuscenes_info.gt_ego_fut_trajs",
+            "trajectory": trajectory.copy(),
+            "mask": source_mask.copy(),
+            "representation": "offset",
+            "coordinate_system": "x_right_y_forward",
+            "interval_seconds": float(config.get("INTERVAL_SECONDS", 0.5)),
+        }
     representation = str(config.get("INFO_TRAJECTORY_REPRESENTATION", "offset" if key == "gt_ego_fut_trajs" else "absolute")).lower()
     if representation in {"offset", "delta", "deltas"}:
         trajectory = np.cumsum(trajectory, axis=-2)
@@ -104,7 +128,7 @@ def _info_planning(raw, config):
     )
     if mask.ndim == 2 and mask.shape[0] == 1 and mask.shape[1] == len(trajectory):
         mask = mask[0]
-    return {
+    result = {
         "trajectory": trajectory.astype(np.float32, copy=False),
         "mask": mask,
         "command": first(raw, "gt_ego_fut_cmd", "command", "ego_command"),
@@ -116,6 +140,9 @@ def _info_planning(raw, config):
         "preference_scores": first(raw, "preference_scores", "scores"),
         "anchors": first(raw, "anchors", default={}),
     }
+    if source is not None:
+        result["source"] = source
+    return result
 
 def _configured_image_size(value, camera_name):
     if isinstance(value, Mapping):
