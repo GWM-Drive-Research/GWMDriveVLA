@@ -259,7 +259,12 @@ def test_six_training_recipes_and_two_final_recipes_use_public_recipe_names():
             "SHUFFLE": False,
             "EVAL_SAMPLER": "scene_contiguous",
         }
-        assert set(config["TASKS"]) == {"planning", "detection", "map", "motion"}
+        assert set(config["DATA"]["TASKS"]) == {
+            "planning",
+            "detection",
+            "map",
+            "motion",
+        }
         assert "ego_history" in config["DATA"]["INPUTS"]
         assert config["DATA"]["SOURCE"]["CONTEXT_CACHE"].endswith(
             "vad_nuscenes_infos_temporal_val.pkl"

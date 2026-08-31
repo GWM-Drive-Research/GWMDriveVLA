@@ -74,12 +74,12 @@ def _model(*, flavor="nuscenes"):
     model = _entry().UniDriveVLAModel(
         {
             "RUN": {"MODE": "inference"},
+            "DATA": {"NAME": "NuScenesDataset", "TASKS": {"planning": {}}},
             "MODEL": {
                 "NAME": "UniDriveVLA",
                 "FLAVOR": flavor,
                 "INTERVAL_SECONDS": 0.5,
             },
-            "TASKS": {"planning": {}},
         },
         native_model=native,
         official_config={},

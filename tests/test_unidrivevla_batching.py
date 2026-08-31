@@ -406,8 +406,8 @@ def test_model_strips_wrapper_temporal_metadata_before_official_forward():
     model = _entry().UniDriveVLAModel(
         {
             "RUN": {"MODE": "inference"},
+            "DATA": {"NAME": "NuScenesDataset", "TASKS": {"planning": {}}},
             "MODEL": {"NAME": "UniDriveVLA", "FLAVOR": "nuscenes"},
-            "TASKS": {"planning": {}},
         },
         native_model=native_model,
         official_config={},
@@ -447,8 +447,8 @@ def test_prediction_decode_validates_batch_lengths_nesting_and_task_payloads():
     model = _entry().UniDriveVLAModel(
         {
             "RUN": {"MODE": "inference"},
+            "DATA": {"NAME": "NuScenesDataset", "TASKS": {"planning": {}}},
             "MODEL": {"NAME": "UniDriveVLA", "FLAVOR": "nuscenes"},
-            "TASKS": {"planning": {}},
         },
         native_model=native_model,
         official_config={},
