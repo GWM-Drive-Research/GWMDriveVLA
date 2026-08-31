@@ -1,36 +1,30 @@
 # UniDriveVLA nuScenes stage-1 8B (official no-cotraining recipe).
-RUN:
-  MODE: train
-DATASET: NuScenesDataset
-ROOT: /path/to/nuscenes
-SPLIT: train
-SOURCE:
-  TYPE: unidrive_info
-  ANN_FILE: /path/to/data/infos/nuscenes_infos_train.pkl
-INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+RUN: {MODE: train}
+DATA:
+  NAME: NuScenesDataset
+  ROOT: data/nuscenes
+  SPLIT: train
+  SOURCE:
+    TYPE: unidrive_info
+    ANN_FILE: data/infos/nuscenes_infos_train.pkl
+  INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
 TASKS:
   planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
   detection: {}
   tracking: {}
   map: {}
   occupancy: {}
-TRANSFORMS: {TRAIN: [], EVAL: []}
 DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
 MODEL:
   NAME: UniDriveVLA
-  FLAVOR: nuscenes
-  PUBLISHED_STAGE: stage2
-  NATIVE_CONFIG_STAGE: stage1
-  CHECKPOINT_ROLE: none
+  RECIPE: nuscenes_stage1_8b
+  ASSET_ROOT: weights/unidrivevla/nuscenes
+  ASSETS:
+    VLM: Qwen3-VL-8B-Instruct
+    OCCVAE: occvae_latest.pth
+    DATA_INFOS: data/infos
+    DEEPSPEED: zero_configs/adam_zero1_bf16.json
   OFFICIAL_DISTRIBUTED_TRAINING_PARITY: false
-  OFFICIAL_CONFIG_FILE: projects/configs/UniDriveVLA/unidrivevla_stage1_8b_no_cotraining.py
-  WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/nuscenes
-  CHECKPOINT: ""
-  CONFIG_ENV:
-    VLM_PRETRAINED_PATH: /path/to/Qwen3-VL-8B-Instruct
-    OCCWORLD_VAE_PATH: /path/to/occvae_latest.pth
-    DEEPSPEED_CONFIG: /path/to/zero_configs/adam_zero1_bf16.json
-    DATA_INFOS_ROOT: /path/to/data/infos
-    NUM_GPUS: 32
   INTERVAL_SECONDS: 0.5
 TRAINER: {AMP: true, AMP_DTYPE: bfloat16, MODEL_DTYPE: bfloat16, GRADIENT_ACCUMULATION_STEPS: 1}

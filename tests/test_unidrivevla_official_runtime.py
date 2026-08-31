@@ -29,17 +29,46 @@ def _single():
 
 
 def _make_runtime_tree(tmp_path: Path, *, flavor: str = "nuscenes"):
+    from cwmdrivevla.models.unidrivevla.configuration import RECIPES
+
     package_root = tmp_path / "unidrivevla"
     project_root = package_root / flavor
-    config_file = project_root / "projects" / "configs" / "official.py"
+    config_files = [
+        package_root / recipe.config_file
+        for recipe in RECIPES.values()
+        if recipe.flavor == flavor
+    ]
+    config_file = config_files[0]
     overlay = package_root / "qwenvl3" / "transformers_replace" / "models" / "qwen3_vl" / "modeling_qwen3_vl.py"
-    config_file.parent.mkdir(parents=True)
+    for source in config_files:
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("# fake config\n", encoding="utf-8")
     overlay.parent.mkdir(parents=True)
-    config_file.write_text("# fake config\n", encoding="utf-8")
     overlay.write_text("VALUE = 1\n", encoding="utf-8")
     work = tmp_path / "artifacts"
     work.mkdir()
     return package_root, project_root, config_file, overlay, work
+
+
+def _public_model(
+    work: Path,
+    recipe: str,
+    *,
+    assets: dict[str, str | Path] | None = None,
+    checkpoint: str | Path | None = None,
+    overrides: dict | None = None,
+):
+    model = {
+        "NAME": "UniDriveVLA",
+        "RECIPE": recipe,
+        "ASSET_ROOT": str(work),
+        "ASSETS": {name: str(value) for name, value in (assets or {}).items()},
+    }
+    if checkpoint is not None:
+        model["CHECKPOINT"] = str(checkpoint)
+    if overrides is not None:
+        model["NATIVE_OVERRIDES"] = overrides
+    return model
 
 
 def _touch(path: Path, *, directory: bool = False):
@@ -177,21 +206,16 @@ def test_preflight_resolves_selected_nuscenes_assets_without_process_mutation(tm
     plan = runtime.preflight_runtime(
         {
             "RUN": {"MODE": "train"},
-            "MODEL": {
-                "NAME": "UniDriveVLA",
-                "FLAVOR": "nuscenes",
-                "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
-                "WORKING_DIRECTORY": str(work),
-                "PUBLISHED_STAGE": "stage3",
-                "NATIVE_CONFIG_STAGE": "stage2",
-                "CHECKPOINT_ROLE": "released_stage2_initializer",
-                "CONFIG_ENV": {
-                    "VLM_PRETRAINED_PATH": str(vlm),
-                    "OCCWORLD_VAE_PATH": str(occ),
-                    "STAGE1_CHECKPOINT": str(initializer),
-                    "DEEPSPEED_CONFIG": str(_touch(work / "zero.json")),
+            "MODEL": _public_model(
+                work,
+                "nuscenes_stage2_2b",
+                assets={
+                    "VLM": vlm,
+                    "OCCVAE": occ,
+                    "STAGE1_CHECKPOINT": initializer,
+                    "DEEPSPEED": _touch(work / "zero.json"),
                 },
-            },
+            ),
         },
         distributed=_single(),
         package_root=package_root,
@@ -238,16 +262,11 @@ def test_preflight_bench2drive_does_not_require_occvae_or_unused_plan_assets(tmp
     plan = runtime.preflight_runtime(
         {
             "RUN": {"MODE": "train"},
-            "MODEL": {
-                "NAME": "UniDriveVLA",
-                "FLAVOR": "bench2drive",
-                "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
-                "WORKING_DIRECTORY": str(work),
-                "PUBLISHED_STAGE": "stage2",
-                "NATIVE_CONFIG_STAGE": "stage1",
-                "CHECKPOINT_ROLE": "none",
-                "CONFIG_ENV": {"VLM_PRETRAINED_PATH": str(vlm)},
-            },
+            "MODEL": _public_model(
+                work,
+                "bench2drive_stage1_2b",
+                assets={"VLM": vlm},
+            ),
         },
         distributed=_single(),
         package_root=package_root,
@@ -256,7 +275,7 @@ def test_preflight_bench2drive_does_not_require_occvae_or_unused_plan_assets(tmp
     assert set(plan.required_assets) == {det.resolve(), map_anchor.resolve()}
 
 
-def test_distributed_num_gpus_mismatch_fails_before_config_load(tmp_path):
+def test_removed_num_gpus_override_fails_before_config_load(tmp_path):
     runtime = _runtime()
     package_root, *_ = _make_runtime_tree(tmp_path)
     called = False
@@ -266,24 +285,21 @@ def test_distributed_num_gpus_mismatch_fails_before_config_load(tmp_path):
         called = True
         return {}
 
-    distributed = DistributedContext(True, 0, 2, 0, torch.device("cpu"), "gloo")
-    with pytest.raises(ModelConfigError, match="NUM_GPUS.*2"):
+    with pytest.raises(ModelConfigError, match="NUM_GPUS"):
         runtime.preflight_runtime(
             {
                 "RUN": {"MODE": "inference"},
                 "MODEL": {
-                    "NAME": "UniDriveVLA",
-                    "FLAVOR": "nuscenes",
-                    "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
-                    "WORKING_DIRECTORY": str(tmp_path / "artifacts"),
-                    "PUBLISHED_STAGE": "stage3",
-                    "NATIVE_CONFIG_STAGE": "stage2",
-                    "CHECKPOINT_ROLE": "released_stage3_overlay",
-                    "CHECKPOINT": str(_touch(tmp_path / "final.pt")),
-                    "CONFIG_ENV": {"NUM_GPUS": 8},
+                    **_public_model(
+                        tmp_path / "artifacts",
+                        "nuscenes_stage3_2b_inference",
+                    ),
+                    "NUM_GPUS": 8,
                 },
             },
-            distributed=distributed,
+            distributed=DistributedContext(
+                True, 0, 2, 0, torch.device("cpu"), "gloo"
+            ),
             package_root=package_root,
             config_loader=loader,
         )
@@ -291,17 +307,14 @@ def test_distributed_num_gpus_mismatch_fails_before_config_load(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("mode", "published", "native", "role"),
+    ("mode", "recipe"),
     [
-        ("train", "stage3", "stage1", "none"),
-        ("train", "stage2", "stage2", "none"),
-        ("train", "stage3", "stage2", "none"),
-        ("inference", "stage3", "stage2", "released_stage2_initializer"),
-        ("train", "stage3", "stage2", "released_stage3_overlay"),
+        ("inference", "nuscenes_stage1_2b"),
+        ("train", "nuscenes_stage3_2b_inference"),
     ],
 )
-def test_stage_role_matrix_is_rejected_before_config_execution(
-    tmp_path, mode, published, native, role
+def test_recipe_mode_mismatch_is_rejected_before_config_execution(
+    tmp_path, mode, recipe
 ):
     runtime = _runtime()
     package_root, *_ = _make_runtime_tree(tmp_path)
@@ -312,20 +325,11 @@ def test_stage_role_matrix_is_rejected_before_config_execution(
         called = True
         return {}
 
-    with pytest.raises(ModelConfigError, match="stage.*role|role.*stage"):
+    with pytest.raises(ModelConfigError, match="training-only|inference-only"):
         runtime.preflight_runtime(
             {
                 "RUN": {"MODE": mode},
-                "MODEL": {
-                    "NAME": "UniDriveVLA",
-                    "FLAVOR": "nuscenes",
-                    "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
-                    "WORKING_DIRECTORY": str(tmp_path / "artifacts"),
-                    "PUBLISHED_STAGE": published,
-                    "NATIVE_CONFIG_STAGE": native,
-                    "CHECKPOINT_ROLE": role,
-                    "CONFIG_ENV": {},
-                },
+                "MODEL": _public_model(tmp_path / "artifacts", recipe),
             },
             distributed=_single(),
             package_root=package_root,
@@ -543,20 +547,12 @@ def test_default_config_loader_leaves_no_new_modules_after_success(
 
     runtime.preflight_runtime(
         {
-            "RUN": {"MODE": "inference"},
-            "MODEL": {
-                "NAME": "UniDriveVLA",
-                "FLAVOR": "nuscenes",
-                "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
-                "WORKING_DIRECTORY": str(work),
-                "PUBLISHED_STAGE": "stage2",
-                "NATIVE_CONFIG_STAGE": "stage1",
-                "CHECKPOINT_ROLE": "none",
-                "CONFIG_ENV": {
-                    "VLM_PRETRAINED_PATH": str(vlm),
-                    "OCCWORLD_VAE_PATH": str(occ),
-                },
-            },
+            "RUN": {"MODE": "train"},
+            "MODEL": _public_model(
+                work,
+                "nuscenes_stage1_2b",
+                assets={"VLM": vlm, "OCCVAE": occ},
+            ),
         },
         distributed=_single(),
         package_root=package_root,
@@ -609,20 +605,14 @@ runtime.preflight_runtime(
         "RUN": {"MODE": "inference"},
         "MODEL": {
             "NAME": "UniDriveVLA",
-            "FLAVOR": "nuscenes",
-            "PUBLISHED_STAGE": "stage3",
-            "NATIVE_CONFIG_STAGE": "stage2",
-            "CHECKPOINT_ROLE": "released_stage3_overlay",
-            "OFFICIAL_CONFIG_FILE": (
-                "projects/configs/UniDriveVLA/unidrivevla_stage2_2b.py"
-            ),
-            "WORKING_DIRECTORY": str(work),
-            "CHECKPOINT": str(checkpoint),
-            "CONFIG_ENV": {
-                "VLM_PRETRAINED_PATH": str(vlm),
-                "OCCWORLD_VAE_PATH": str(occ),
-                "DATA_INFOS_ROOT": str(infos),
+            "RECIPE": "nuscenes_stage3_2b_inference",
+            "ASSET_ROOT": str(work),
+            "ASSETS": {
+                "VLM": str(vlm),
+                "OCCVAE": str(occ),
+                "DATA_INFOS": str(infos),
             },
+            "CHECKPOINT": str(checkpoint),
         },
     },
     distributed=SimpleNamespace(enabled=False, world_size=1),
@@ -677,17 +667,12 @@ def test_preflight_rejects_incomplete_stage1_tokenizer_assets(tmp_path):
     with pytest.raises(ModelConfigError, match="tokenizer.json|vocab.*merges"):
         runtime.preflight_runtime(
             {
-                "RUN": {"MODE": "inference"},
-                "MODEL": {
-                    "NAME": "UniDriveVLA",
-                    "FLAVOR": "nuscenes",
-                    "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
-                    "WORKING_DIRECTORY": str(work),
-                    "PUBLISHED_STAGE": "stage2",
-                    "NATIVE_CONFIG_STAGE": "stage1",
-                    "CHECKPOINT_ROLE": "none",
-                    "CONFIG_ENV": {"VLM_PRETRAINED_PATH": str(vlm)},
-                },
+                "RUN": {"MODE": "train"},
+                "MODEL": _public_model(
+                    work,
+                    "nuscenes_stage1_2b",
+                    assets={"VLM": vlm, "OCCVAE": occ},
+                ),
             },
             distributed=_single(),
             package_root=package_root,
@@ -711,17 +696,10 @@ def test_default_config_loader_leaves_no_new_modules_after_failure(
     with pytest.raises(RuntimeError, match="config execution failed"):
         runtime.preflight_runtime(
             {
-                "RUN": {"MODE": "inference"},
-                "MODEL": {
-                    "NAME": "UniDriveVLA",
-                    "FLAVOR": "nuscenes",
-                    "OFFICIAL_CONFIG_FILE": "projects/configs/official.py",
-                    "WORKING_DIRECTORY": str(tmp_path / "artifacts"),
-                    "PUBLISHED_STAGE": "stage2",
-                    "NATIVE_CONFIG_STAGE": "stage1",
-                    "CHECKPOINT_ROLE": "none",
-                    "CONFIG_ENV": {},
-                },
+                "RUN": {"MODE": "train"},
+                "MODEL": _public_model(
+                    tmp_path / "artifacts", "nuscenes_stage1_2b"
+                ),
             },
             distributed=_single(),
             package_root=package_root,

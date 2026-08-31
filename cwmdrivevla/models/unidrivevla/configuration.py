@@ -223,6 +223,16 @@ def _freeze(value: Any) -> Any:
     return value
 
 
+def _lower(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {str(key).lower(): _lower(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_lower(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_lower(item) for item in value)
+    return value
+
+
 def resolve_recipe(
     model_config: Mapping[str, Any],
     world_size: int,
@@ -312,7 +322,7 @@ def resolve_recipe(
         working_directory=working_directory,
         config_environment=MappingProxyType(environment),
         checkpoint=checkpoint,
-        native_overrides=_freeze(overrides),
+        native_overrides=_freeze(_lower(overrides)),
         runtime_num_gpus=runtime_num_gpus,
         source_identity=source_identity,
     )

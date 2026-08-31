@@ -214,55 +214,41 @@ def test_model_rejects_unsupported_inference_task_sets_before_native_forward():
         _model(flavor="bench2drive", tasks=("planning", "detection"))
 
 
-def test_six_training_recipes_and_two_final_recipes_encode_published_stage_roles():
+def test_six_training_recipes_and_two_final_recipes_use_public_recipe_names():
     root = Path(__file__).parents[1] / "cfgs" / "unidrivevla"
     expected = {
-        "nuscenes_stage1_2b.yaml": ("stage2", "stage1", "none"),
-        "nuscenes_stage1_8b.yaml": ("stage2", "stage1", "none"),
-        "bench2drive_stage1_2b.yaml": ("stage2", "stage1", "none"),
-        "nuscenes_stage2_2b.yaml": ("stage3", "stage2", "released_stage2_initializer"),
-        "nuscenes_stage2_8b.yaml": ("stage3", "stage2", "released_stage2_initializer"),
-        "bench2drive_stage2_2b.yaml": ("stage3", "stage2", "released_stage2_initializer"),
+        "nuscenes_stage1_2b.yaml": "nuscenes_stage1_2b",
+        "nuscenes_stage1_8b.yaml": "nuscenes_stage1_8b",
+        "bench2drive_stage1_2b.yaml": "bench2drive_stage1_2b",
+        "nuscenes_stage2_2b.yaml": "nuscenes_stage2_2b",
+        "nuscenes_stage2_8b.yaml": "nuscenes_stage2_8b",
+        "bench2drive_stage2_2b.yaml": "bench2drive_stage2_2b",
     }
-    for name, values in expected.items():
+    for name, recipe in expected.items():
         config = yaml.safe_load((root / name).read_text(encoding="utf-8"))
         model = config["MODEL"]
-        assert (
-            model["PUBLISHED_STAGE"],
-            model["NATIVE_CONFIG_STAGE"],
-            model["CHECKPOINT_ROLE"],
-        ) == values
+        assert model["RECIPE"] == recipe
+        assert model["ASSET_ROOT"] == f"weights/unidrivevla/{config['DATA']['NAME'].removesuffix('Dataset').lower()}"
         assert model["OFFICIAL_DISTRIBUTED_TRAINING_PARITY"] is False
 
     final_assets = {
         "2b": (
             "UniDriveVLA_Nusc_Base_Stage1",
-            "owl10/UniDriveVLA_Nusc_Base_Stage1",
-            "owl10/UniDriveVLA_Nusc_Base_Stage3",
             "UniDriveVLA_Stage3_Nuscenes_2B.pt",
         ),
         "8b": (
             "UniDriveVLA_Nusc_Large_Stage1",
-            "owl10/UniDriveVLA_Nusc_Large_Stage1",
-            "owl10/UniDriveVLA_Nusc_Large_Stage3",
             "UniDriveVLA_Stage3_Nuscenes_8B_no_ema.pt",
         ),
     }
     for size, (
         stage1_directory,
-        stage1_repo,
-        stage3_repo,
         stage3_filename,
     ) in final_assets.items():
         config_path = root / f"nuscenes_stage3_{size}_inference.yaml"
-        config_text = config_path.read_text(encoding="utf-8")
-        config = yaml.safe_load(config_text)
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
         model = config["MODEL"]
-        assert (
-            model["PUBLISHED_STAGE"],
-            model["NATIVE_CONFIG_STAGE"],
-            model["CHECKPOINT_ROLE"],
-        ) == ("stage3", "stage2", "released_stage3_overlay")
+        assert model["RECIPE"] == f"nuscenes_stage3_{size}_inference"
         assert config["DATALOADER"] == {
             "BATCH_SIZE": 1,
             "NUM_WORKERS": 4,
@@ -270,18 +256,15 @@ def test_six_training_recipes_and_two_final_recipes_encode_published_stage_roles
             "EVAL_SAMPLER": "scene_contiguous",
         }
         assert set(config["TASKS"]) == {"planning", "detection", "map", "motion"}
-        assert "ego_history" in config["INPUTS"]
-        assert config["SOURCE"]["CONTEXT_CACHE"].endswith(
+        assert "ego_history" in config["DATA"]["INPUTS"]
+        assert config["DATA"]["SOURCE"]["CONTEXT_CACHE"].endswith(
             "vad_nuscenes_infos_temporal_val.pkl"
         )
-        assert config["SOURCE"]["CONTEXT_FIELDS"] == ["gt_ego_his_trajs"]
+        assert config["DATA"]["SOURCE"]["CONTEXT_FIELDS"] == ["gt_ego_his_trajs"]
         assert config["TRAINER"]["AMP"] is False
         assert config["TRAINER"]["MODEL_DTYPE"] is None
-        assert "STAGE1_CHECKPOINT" not in model.get("CONFIG_ENV", {})
-        assert "DEEPSPEED_CONFIG" not in model.get("CONFIG_ENV", {})
-        assert "NUM_GPUS" not in model.get("CONFIG_ENV", {})
+        assert "STAGE1_CHECKPOINT" not in model["ASSETS"]
+        assert "DEEPSPEED" not in model["ASSETS"]
         assert "MOVE_MODEL_TO_DEVICE" not in config["TRAINER"]
-        assert model["CONFIG_ENV"]["VLM_PRETRAINED_PATH"].endswith(stage1_directory)
-        assert stage1_repo in config_text
-        assert stage3_repo in config_text
+        assert model["ASSETS"]["VLM"] == stage1_directory
         assert model["CHECKPOINT"].endswith(stage3_filename)

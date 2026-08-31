@@ -1,36 +1,30 @@
 # UniDriveVLA Bench2Drive stage-1 2B (official no-cotraining recipe).
-RUN:
-  MODE: train
-DATASET: Bench2DriveDataset
-ROOT: /path/to/Bench2Drive
-SPLIT: train
-SOURCE:
-  TYPE: unidrive_info
-  ANN_FILE: /path/to/data/infos/b2d_infos_train.pkl
-  MAP_FILE: /path/to/data/infos/b2d_map_infos.pkl
-INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+RUN: {MODE: train}
+DATA:
+  NAME: Bench2DriveDataset
+  ROOT: data/bench2drive
+  SPLIT: train
+  SOURCE:
+    TYPE: unidrive_info
+    ANN_FILE: data/infos/b2d_infos_train.pkl
+    MAP_FILE: data/infos/b2d_map_infos.pkl
+  INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
 TASKS:
   planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
   detection: {}
   tracking: {}
   map: {}
   depth: {}
-TRANSFORMS: {TRAIN: [], EVAL: []}
 DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
 MODEL:
   NAME: UniDriveVLA
-  FLAVOR: bench2drive
-  PUBLISHED_STAGE: stage2
-  NATIVE_CONFIG_STAGE: stage1
-  CHECKPOINT_ROLE: none
+  RECIPE: bench2drive_stage1_2b
+  ASSET_ROOT: weights/unidrivevla/bench2drive
+  ASSETS:
+    PROJECT_ROOT: .
+    VLM: Qwen3-VL-2B-Instruct
+    DEEPSPEED: zero_configs/adam_zero1_bf16.json
   OFFICIAL_DISTRIBUTED_TRAINING_PARITY: false
-  OFFICIAL_CONFIG_FILE: projects/configs/unidrivevla_b2d_stage1_unified_2b_no_cotraining.py
-  WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/bench2drive
-  CHECKPOINT: ""
-  CONFIG_ENV:
-    PROJECT_DIR: /path/to/unidrivevla/Bench2Drive
-    VLM_PRETRAINED_PATH: /path/to/Qwen3-VL-2B-Instruct
-    DEEPSPEED_CONFIG: /path/to/zero_configs/adam_zero1_bf16.json
-    NUM_GPUS: 64
   INTERVAL_SECONDS: 0.5
 TRAINER: {AMP: true, AMP_DTYPE: bfloat16, MODEL_DTYPE: bfloat16, GRADIENT_ACCUMULATION_STEPS: 1}

@@ -36,19 +36,25 @@ class UniDriveVLAModel(BaseModel):
         native_transform: Any,
         configured_num_gpus: int | None,
         runtime_num_gpus: int,
+        flavor: str | None = None,
+        checkpoint_role: str | None = None,
+        recipe: str | None = None,
     ) -> None:
         super().__init__(config)
         self.native_model = native_model
         self.official_config = official_config
         self.native_transform = native_transform
-        self.flavor = str(self.model_config.get("FLAVOR", "nuscenes")).lower()
+        self.flavor = str(
+            flavor or self.model_config.get("FLAVOR", "nuscenes")
+        ).lower()
         if self.flavor not in {"nuscenes", "bench2drive"}:
             raise ModelConfigError(
                 "UniDriveVLA MODEL.FLAVOR must be nuscenes or bench2drive"
             )
         self.checkpoint_role = str(
-            self.model_config.get("CHECKPOINT_ROLE", "none")
+            checkpoint_role or self.model_config.get("CHECKPOINT_ROLE", "none")
         ).lower()
+        self.recipe = recipe or self.model_config.get("RECIPE")
         self.interval_seconds = float(
             self.model_config.get("INTERVAL_SECONDS", 0.5)
         )
@@ -137,6 +143,9 @@ class UniDriveVLAModel(BaseModel):
             native_transform=components.native_transform,
             configured_num_gpus=components.configured_num_gpus,
             runtime_num_gpus=components.runtime_num_gpus,
+            flavor=components.flavor,
+            checkpoint_role=components.checkpoint_role,
+            recipe=components.recipe,
         )
 
     @staticmethod

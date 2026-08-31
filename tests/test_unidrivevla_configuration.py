@@ -87,7 +87,7 @@ def test_recipe_table_resolves_internal_identity_without_mutation(
     config = {
         "RECIPE": name,
         "ASSET_ROOT": str(asset_root),
-        "ASSETS": {"VLM": "vlm", "OCCVAE": "occvae_latest.pth"},
+        "ASSETS": {"VLM": "vlm"},
         "CHECKPOINT": "model.pt",
         "NATIVE_OVERRIDES": {"optimizer": {"lr": 1e-5}},
     }

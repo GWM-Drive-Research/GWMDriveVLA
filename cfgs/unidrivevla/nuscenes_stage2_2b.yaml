@@ -1,13 +1,14 @@
 # UniDriveVLA nuScenes stage-2 2B with motion enabled.
-RUN:
-  MODE: train
-DATASET: NuScenesDataset
-ROOT: /path/to/nuscenes
-SPLIT: train
-SOURCE:
-  TYPE: unidrive_info
-  ANN_FILE: /path/to/data/infos/nuscenes_infos_train.pkl
-INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+RUN: {MODE: train}
+DATA:
+  NAME: NuScenesDataset
+  ROOT: data/nuscenes
+  SPLIT: train
+  SOURCE:
+    TYPE: unidrive_info
+    ANN_FILE: data/infos/nuscenes_infos_train.pkl
+  INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
 TASKS:
   planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
   detection: {}
@@ -15,25 +16,17 @@ TASKS:
   map: {}
   motion: {}
   occupancy: {}
-TRANSFORMS: {TRAIN: [], EVAL: []}
 DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
 MODEL:
   NAME: UniDriveVLA
-  FLAVOR: nuscenes
-  PUBLISHED_STAGE: stage3
-  NATIVE_CONFIG_STAGE: stage2
-  CHECKPOINT_ROLE: released_stage2_initializer
+  RECIPE: nuscenes_stage2_2b
+  ASSET_ROOT: weights/unidrivevla/nuscenes
+  ASSETS:
+    VLM: Qwen3-VL-2B-Instruct
+    OCCVAE: occvae_latest.pth
+    DATA_INFOS: data/infos
+    DEEPSPEED: zero_configs/adam_zero1_bf16.json
+    STAGE1_CHECKPOINT: released_stage2/mp_rank_00_model_states.pt
   OFFICIAL_DISTRIBUTED_TRAINING_PARITY: false
-  OFFICIAL_CONFIG_FILE: projects/configs/UniDriveVLA/unidrivevla_stage2_2b.py
-  WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/nuscenes
-  CHECKPOINT: ""
-  CONFIG_ENV:
-    VLM_PRETRAINED_PATH: /path/to/Qwen3-VL-2B-Instruct
-    OCCWORLD_VAE_PATH: /path/to/occvae_latest.pth
-    DEEPSPEED_CONFIG: /path/to/zero_configs/adam_zero1_bf16.json
-    # Released-Stage-2/native-stage1 initializer required by native stage2 training.
-    STAGE1_CHECKPOINT: /path/to/released_stage2/mp_rank_00_model_states.pt
-    DATA_INFOS_ROOT: /path/to/data/infos
-    NUM_GPUS: 32
   INTERVAL_SECONDS: 0.5
 TRAINER: {AMP: true, AMP_DTYPE: bfloat16, MODEL_DTYPE: bfloat16, GRADIENT_ACCUMULATION_STEPS: 1}

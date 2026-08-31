@@ -24,9 +24,10 @@ import torch
 
 from cwmdrivevla.utils.config import ModelConfigError, model_config, normalized_config
 
+from .configuration import resolve_recipe
+
 
 _PINNED_TRANSFORMERS = "4.57.1"
-_ROLES = {"none", "released_stage2_initializer", "released_stage3_overlay"}
 _ACTIVE_FLAVOR: str | None = None
 _ACTIVE_BINDINGS: tuple[Any, ...] | None = None
 _MISSING = object()
@@ -34,6 +35,8 @@ _MISSING = object()
 
 @dataclass(frozen=True)
 class RuntimePlan:
+    recipe: str
+    source_identity: str
     flavor: str
     role: str
     package_root: Path
@@ -60,6 +63,8 @@ class OfficialComponents:
     configured_num_gpus: int | None
     runtime_num_gpus: int
     flavor: str
+    checkpoint_role: str = "none"
+    recipe: str = ""
 
 
 def _value(value: Any, name: str, default: Any = None) -> Any:
@@ -81,6 +86,17 @@ def _nested(value: Any, *names: str) -> Any:
         if value is None:
             return None
     return value
+
+
+def _apply_native_overrides(target: Any, overrides: Mapping[str, Any]) -> None:
+    for name, override in overrides.items():
+        current = _value(target, name, _MISSING)
+        if current is not _MISSING and isinstance(current, Mapping) and isinstance(
+            override, Mapping
+        ):
+            _apply_native_overrides(current, override)
+        else:
+            _assign(target, name, deepcopy(override))
 
 
 def _resolve_path(value: Any, base: Path, *, label: str) -> Path:
@@ -230,30 +246,6 @@ def _load_config_without_import_side_effects(
             torch.backends.cuda.matmul.allow_tf32 = backend[2]
 
 
-def _path_environment(
-    values: Mapping[str, Any], working_directory: Path, *, effective_num_gpus: int
-) -> dict[str, str | None]:
-    result: dict[str, str | None] = {}
-    path_names = {
-        "PROJECT_DIR",
-        "VLM_PRETRAINED_PATH",
-        "OCCWORLD_VAE_PATH",
-        "STAGE1_CHECKPOINT",
-        "DEEPSPEED_CONFIG",
-        "DATA_INFOS_ROOT",
-    }
-    for raw_name, raw_value in values.items():
-        name = str(raw_name)
-        if raw_value is None:
-            result[name] = None
-        elif name in path_names:
-            result[name] = str(_resolve_path(raw_value, working_directory, label=name))
-        else:
-            result[name] = str(raw_value)
-    result["NUM_GPUS"] = str(effective_num_gpus)
-    return result
-
-
 def _validate_hf_directory(path: Path) -> None:
     _require_directory(path, "released Stage-1 VLM directory")
     if not any(path.glob("*.safetensors")):
@@ -312,73 +304,38 @@ def preflight_runtime(
 
     full_config = normalized_config(config)
     native_config = model_config(full_config)
-    flavor = str(native_config.get("FLAVOR", "nuscenes")).lower()
-    if flavor not in {"nuscenes", "bench2drive"}:
-        raise ModelConfigError("UniDriveVLA MODEL.FLAVOR must be nuscenes or bench2drive")
-    role = str(native_config.get("CHECKPOINT_ROLE", "none")).lower()
-    if role not in _ROLES:
-        raise ModelConfigError(
-            f"UniDriveVLA MODEL.CHECKPOINT_ROLE must be one of {sorted(_ROLES)}"
-        )
     mode = str(_nested(full_config, "RUN", "MODE") or "train").lower()
     training = mode in {"train", "training"}
-    published_stage = str(native_config.get("PUBLISHED_STAGE", "")).lower()
-    native_stage = str(native_config.get("NATIVE_CONFIG_STAGE", "")).lower()
-    valid_stage_role = (
-        (published_stage, native_stage, role) == ("stage2", "stage1", "none")
-        or (
-            training
-            and (published_stage, native_stage, role)
-            == ("stage3", "stage2", "released_stage2_initializer")
-        )
-        or (
-            not training
-            and (published_stage, native_stage, role)
-            == ("stage3", "stage2", "released_stage3_overlay")
-        )
-    )
-    if not valid_stage_role:
-        raise ModelConfigError(
-            "UniDriveVLA published/native stage and checkpoint role are incompatible "
-            f"for RUN.MODE={mode!r}: published={published_stage!r}, "
-            f"native={native_stage!r}, role={role!r}"
-        )
-
     enabled = bool(getattr(distributed, "enabled", False))
-    world_size = int(getattr(distributed, "world_size", 1))
-    raw_environment = native_config.get("CONFIG_ENV", {})
-    if not isinstance(raw_environment, Mapping):
-        raise ModelConfigError("UniDriveVLA MODEL.CONFIG_ENV must be a mapping")
-    configured = raw_environment.get("NUM_GPUS", native_config.get("NUM_GPUS"))
-    if configured is not None:
-        try:
-            configured = int(configured)
-        except (TypeError, ValueError) as exc:
-            raise ModelConfigError("UniDriveVLA MODEL.CONFIG_ENV.NUM_GPUS must be an integer") from exc
-    runtime_num_gpus = world_size if enabled else 1
-    if enabled and configured is not None and configured != world_size:
-        raise ModelConfigError(
-            f"UniDriveVLA CONFIG_ENV.NUM_GPUS {configured} conflicts with runtime world size {world_size}"
-        )
-
+    world_size = int(getattr(distributed, "world_size", 1)) if enabled else 1
     default_root = Path(__file__).resolve().parent
-    selected_root = Path(package_root).resolve() if package_root is not None else default_root
-    project_root = _require_directory(selected_root / flavor, f"bundled {flavor} flavor")
+    selected_root = (
+        Path(package_root).resolve() if package_root is not None else default_root
+    )
+    resolved = resolve_recipe(
+        native_config, world_size=world_size, package_root=selected_root
+    )
+    recipe = resolved.recipe
+    flavor = recipe.flavor
+    role = recipe.checkpoint_role
+    if recipe.mode == "train" and not training:
+        raise ModelConfigError(
+            f"UniDriveVLA recipe {recipe.name!r} is training-only, got RUN.MODE={mode!r}"
+        )
+    if recipe.mode == "inference" and training:
+        raise ModelConfigError(
+            f"UniDriveVLA recipe {recipe.name!r} is inference-only, got RUN.MODE={mode!r}"
+        )
+    configured = None
+    runtime_num_gpus = resolved.runtime_num_gpus
+    project_root = _require_directory(
+        resolved.project_root, f"bundled {flavor} flavor"
+    )
     config_path = _require_file(
-        _resolve_path(
-            native_config.get("OFFICIAL_CONFIG_FILE"),
-            project_root,
-            label="MODEL.OFFICIAL_CONFIG_FILE",
-        ),
-        "official config",
+        resolved.config_path, "official recipe config"
     )
     working_directory = _require_directory(
-        _resolve_path(
-            native_config.get("WORKING_DIRECTORY", project_root),
-            project_root,
-            label="MODEL.WORKING_DIRECTORY",
-        ),
-        "working directory",
+        resolved.working_directory, "asset root"
     )
     overlay_path = _require_file(
         selected_root
@@ -402,12 +359,11 @@ def preflight_runtime(
             )
         _preflight_aliases(project_root, vendor_root, flavor)
 
-    environment = _path_environment(
-        raw_environment, working_directory, effective_num_gpus=runtime_num_gpus
-    )
+    environment = dict(resolved.config_environment)
     loader = config_loader or _default_config_loader
     with _scoped_environment(working_directory, environment):
         official = _load_config_without_import_side_effects(loader, config_path)
+    _apply_native_overrides(official, resolved.native_overrides)
 
     planning_head = _nested(official, "model", "planning_head")
     raw_vlm = environment.get("VLM_PRETRAINED_PATH") or _value(
@@ -484,7 +440,7 @@ def preflight_runtime(
     else:
         checkpoint = _require_file(
             _resolve_path(
-                native_config.get("CHECKPOINT"),
+                resolved.checkpoint,
                 working_directory,
                 label="released Stage-3 overlay",
             ),
@@ -492,6 +448,8 @@ def preflight_runtime(
         )
 
     return RuntimePlan(
+        recipe=recipe.name,
+        source_identity=resolved.source_identity,
         flavor=flavor,
         role=role,
         package_root=selected_root,
@@ -908,6 +866,8 @@ def construct_official_components(
         configured_num_gpus=plan.configured_num_gpus,
         runtime_num_gpus=plan.runtime_num_gpus,
         flavor=plan.flavor,
+        checkpoint_role=plan.role,
+        recipe=plan.recipe,
     )
 
 

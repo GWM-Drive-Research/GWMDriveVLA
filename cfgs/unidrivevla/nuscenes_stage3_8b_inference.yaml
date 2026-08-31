@@ -1,50 +1,36 @@
 # Final published Stage-3 UniDriveVLA 8B nuScenes open-loop inference.
-RUN:
-  MODE: inference
-
-DATASET: NuScenesDataset
-ROOT: /path/to/nuscenes
-SPLIT: val
-SOURCE:
-  TYPE: unidrive_info
-  ANN_FILE: /path/to/data/infos/nuscenes_infos_val.pkl
-  # Raw gt_ego_his_trajs offsets; the Processor applies the official transform once.
-  CONTEXT_CACHE: /path/to/data/infos/vad_nuscenes_infos_temporal_val.pkl
-  CONTEXT_FIELDS: [gt_ego_his_trajs]
-INPUTS: [images, lidar, calibration, ego_status, ego_history, ego_pose, navigation]
+RUN: {MODE: inference}
+DATA:
+  NAME: NuScenesDataset
+  ROOT: data/nuscenes
+  SPLIT: val
+  SOURCE:
+    TYPE: unidrive_info
+    ANN_FILE: data/infos/nuscenes_infos_val.pkl
+    CONTEXT_CACHE: data/infos/vad_nuscenes_infos_temporal_val.pkl
+    CONTEXT_FIELDS: [gt_ego_his_trajs]
+  INPUTS: [images, lidar, calibration, ego_status, ego_history, ego_pose, navigation]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
 TASKS:
   planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
   detection: {}
   map: {}
   motion: {}
-TRANSFORMS: {TRAIN: [], EVAL: []}
 DATALOADER:
   BATCH_SIZE: 1
   NUM_WORKERS: 4
   SHUFFLE: false
   EVAL_SAMPLER: scene_contiguous
-
 MODEL:
   NAME: UniDriveVLA
-  FLAVOR: nuscenes
-  PUBLISHED_STAGE: stage3
-  NATIVE_CONFIG_STAGE: stage2
-  CHECKPOINT_ROLE: released_stage3_overlay
-  OFFICIAL_CONFIG_FILE: projects/configs/UniDriveVLA/unidrivevla_stage2_8b.py
-  # This root must contain data/kmeans/{kmeans_det_900,kmeans_map_100,kmeans_motion_6}.npy.
-  WORKING_DIRECTORY: /path/to/unidrivevla_artifacts/nuscenes
-  # Official planning_head.* overlay: owl10/UniDriveVLA_Nusc_Large_Stage3,
-  # file UniDriveVLA_Stage3_Nuscenes_8B_no_ema.pt.
-  CHECKPOINT: /path/to/UniDriveVLA_Stage3_Nuscenes_8B_no_ema.pt
-  CONFIG_ENV:
-    # Local snapshot of the released owl10/UniDriveVLA_Nusc_Large_Stage1 repo.
-    VLM_PRETRAINED_PATH: /path/to/UniDriveVLA_Nusc_Large_Stage1
-    OCCWORLD_VAE_PATH: /path/to/occvae_latest.pth
-    DATA_INFOS_ROOT: /path/to/data/infos
+  RECIPE: nuscenes_stage3_8b_inference
+  ASSET_ROOT: weights/unidrivevla/nuscenes
+  ASSETS:
+    VLM: UniDriveVLA_Nusc_Large_Stage1
+    OCCVAE: occvae_latest.pth
+    DATA_INFOS: data/infos
+  CHECKPOINT: UniDriveVLA_Stage3_Nuscenes_8B_no_ema.pt
   INTERVAL_SECONDS: 0.5
-
-# planing_gt_segmentation_val is required only by ST-P3/UniAD collision scorers,
-# not by model construction.
 TRAINER:
   AMP: false
   AMP_DTYPE: bfloat16
