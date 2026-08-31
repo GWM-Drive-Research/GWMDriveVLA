@@ -157,6 +157,23 @@ class OpenDriveVLAReaderModeTest(unittest.TestCase):
 
 
 class OpenDriveVLAOnlineSourceTest(unittest.TestCase):
+    def test_online_source_resolves_only_the_bundled_recipe(self):
+        resolved = online_reader.resolve_online_recipe(
+            {"RECIPE": "uniad_stage1_track_map"}
+        )
+
+        self.assertTrue(resolved.is_file())
+        self.assertEqual(resolved.name, "base_track_map.py")
+        with self.assertRaisesRegex(DatasetConfigError, "ONLINE_CONFIG_FILE"):
+            online_reader.resolve_online_recipe(
+                {
+                    "RECIPE": "uniad_stage1_track_map",
+                    "ONLINE_CONFIG_FILE": "custom.py",
+                }
+            )
+        with self.assertRaisesRegex(DatasetConfigError, "Unknown.*RECIPE"):
+            online_reader.resolve_online_recipe({"RECIPE": "custom"})
+
     def test_runtime_builder_uses_stable_model_local_runtime_module(self):
         imported = []
 
