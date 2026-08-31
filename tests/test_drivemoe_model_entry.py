@@ -398,7 +398,10 @@ def test_unsupported_model_features_fail_before_native_import(monkeypatch, setti
     monkeypatch.setattr(
         entry,
         "compile_drivemoe_config",
-        lambda config: (dict(config["MODEL"]), _official(1)),
+        lambda config: (
+            dict(config["MODEL"]),
+            _official(1, **{setting.lower(): True}),
+        ),
     )
     monkeypatch.setattr(
         entry,
