@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 from collections import OrderedDict
 from collections.abc import Mapping
-from contextlib import contextmanager
 import inspect
-import os
 from pathlib import Path
 from typing import Any
 
@@ -16,15 +13,12 @@ import torch
 
 from cwmdrivevla.engine.contracts import LossResult
 from cwmdrivevla.models.base import BaseModel
-from cwmdrivevla.utils.config import ModelConfigError, model_config, normalized_config
+from cwmdrivevla.utils.config import ModelConfigError, normalized_config
 
 from .normalization import load_statistics, recover_actions
+from .configuration import compile_drivemoe_config
 
 
-_TARGET_PREFIX = "src.model."
-_BUNDLED_TARGET_PREFIX = "cwmdrivevla.models.drivemoe.model."
-_OWN_EVAL_RESOLVERS: dict[Any, Any] = {}
-_MISSING = object()
 _FRAMEWORK_METADATA_KEYS = frozenset(
     {"schema_version", "model", "stage", "horizon_steps", "cond_steps"}
 )
@@ -47,145 +41,6 @@ def _set_value(mapping: Any, name: str, value: Any) -> None:
         mapping[name] = value
     except (TypeError, KeyError):
         setattr(mapping, name, value)
-
-
-def _rewrite_official_targets(value: Any, omega_conf: Any) -> Any:
-    """Rewrite only official model targets, retaining unresolved interpolation."""
-
-    def rewrite(item: Any) -> Any:
-        if isinstance(item, Mapping):
-            return {key: rewrite(child) for key, child in item.items()}
-        if isinstance(item, list):
-            return [rewrite(child) for child in item]
-        if isinstance(item, str) and item.startswith(_TARGET_PREFIX):
-            return _BUNDLED_TARGET_PREFIX + item[len(_TARGET_PREFIX) :]
-        return item
-
-    plain = omega_conf.to_container(value, resolve=False)
-    return omega_conf.create(rewrite(plain))
-
-
-def _safe_arithmetic(expression: str) -> int | float:
-    operators = {
-        ast.Add: lambda left, right: left + right,
-        ast.Sub: lambda left, right: left - right,
-        ast.Mult: lambda left, right: left * right,
-        ast.Div: lambda left, right: left / right,
-        ast.FloorDiv: lambda left, right: left // right,
-        ast.Mod: lambda left, right: left % right,
-    }
-    unary = {ast.UAdd: lambda value: value, ast.USub: lambda value: -value}
-
-    def evaluate(node: ast.AST) -> int | float:
-        if isinstance(node, ast.Expression):
-            return evaluate(node.body)
-        if isinstance(node, ast.Constant) and type(node.value) in {int, float}:
-            return node.value
-        if isinstance(node, ast.BinOp) and type(node.op) in operators:
-            return operators[type(node.op)](evaluate(node.left), evaluate(node.right))
-        if isinstance(node, ast.UnaryOp) and type(node.op) in unary:
-            return unary[type(node.op)](evaluate(node.operand))
-        raise ValueError("DriveMoE eval resolver only permits numeric arithmetic")
-
-    try:
-        return evaluate(ast.parse(str(expression), mode="eval"))
-    except (SyntaxError, TypeError) as exc:
-        raise ValueError("DriveMoE eval resolver only permits numeric arithmetic") from exc
-
-
-@contextmanager
-def _working_directory(path: Path):
-    previous = Path.cwd()
-    os.chdir(path)
-    try:
-        yield
-    finally:
-        os.chdir(previous)
-
-
-def _package_or_working_path(value: str | Path, working: Path) -> Path:
-    path = Path(str(value)).expanduser()
-    if path.is_absolute():
-        return path.resolve()
-    bundled = Path(__file__).resolve().parent / path
-    if bundled.exists():
-        return bundled.resolve()
-    return (working / path).resolve()
-
-
-def _load_official_configuration(
-    native_config: Mapping[str, Any],
-) -> tuple[dict[str, Any], Any]:
-    """Load and path-normalize one official config in a restored cwd scope."""
-
-    native = dict(native_config)
-    value = native.get("OFFICIAL_CONFIG_FILE")
-    if not value:
-        raise ModelConfigError("DriveMoE requires MODEL.OFFICIAL_CONFIG_FILE")
-    working = Path(native.get("WORKING_DIRECTORY") or Path.cwd()).expanduser().resolve()
-    if not working.is_dir():
-        raise ModelConfigError(f"DriveMoE working directory does not exist: {working}")
-    try:
-        from omegaconf import OmegaConf
-    except ImportError as exc:
-        raise ModelConfigError("DriveMoE construction requires omegaconf") from exc
-
-    if OmegaConf.has_resolver("eval"):
-        current_resolver = OmegaConf._get_resolver("eval")
-        owned_resolver = _OWN_EVAL_RESOLVERS.get(OmegaConf, _MISSING)
-        if owned_resolver is _MISSING or current_resolver is not owned_resolver:
-            raise ModelConfigError(
-                "DriveMoE found a foreign global OmegaConf eval resolver; refusing to trust it"
-            )
-    else:
-        OmegaConf.register_new_resolver("eval", _safe_arithmetic)
-        current_resolver = OmegaConf._get_resolver("eval")
-        if current_resolver is None:
-            raise ModelConfigError("DriveMoE could not register its OmegaConf eval resolver")
-        _OWN_EVAL_RESOLVERS[OmegaConf] = current_resolver
-
-    with _working_directory(working):
-        config_path = _package_or_working_path(value, working)
-        if not config_path.is_file():
-            raise ModelConfigError(
-                f"DriveMoE official config does not exist: {config_path}"
-            )
-        official = _rewrite_official_targets(OmegaConf.load(str(config_path)), OmegaConf)
-
-        native["WORKING_DIRECTORY"] = str(working)
-        native["OFFICIAL_CONFIG_FILE"] = str(config_path)
-        for name in ("CHECKPOINT", "STATISTICS_PATH"):
-            path_value = native.get(name)
-            if path_value:
-                native[name] = str(_package_or_working_path(path_value, working))
-        for name in (
-            "pretrained_model_path",
-            "tokenizer_path",
-            "checkpoint_path",
-            "ckpt_path",
-            "resume_checkpoint_path",
-        ):
-            path_value = _value(official, name)
-            if path_value:
-                _set_value(
-                    official,
-                    name,
-                    str(_package_or_working_path(path_value, working)),
-                )
-
-    overrides = {
-        "TRAIN_VLM": "train_vlm",
-        "LORA": "lora",
-        "QUANTIZE": "quantize",
-        "ACTION_LR": "action_lr",
-        "ACTION_WEIGHT_DECAY": "action_weight_decay",
-        "VLM_LR": "vlm_lr",
-        "VLM_WEIGHT_DECAY": "vlm_weight_decay",
-    }
-    for framework_name, official_name in overrides.items():
-        if framework_name in native:
-            _set_value(official, official_name, native[framework_name])
-    return native, official
 
 
 def _build_native_model(official_config: Any) -> torch.nn.Module:
@@ -300,18 +155,7 @@ class DriveMoEModel(BaseModel):
     ) -> "DriveMoEModel":
         del device, distributed
         normalized = normalized_config(config)
-        native_config, official = _load_official_configuration(model_config(normalized))
-        for framework_name, official_name in {
-            "TRAIN_VLM": "train_vlm",
-            "LORA": "lora",
-            "QUANTIZE": "quantize",
-            "ACTION_LR": "action_lr",
-            "ACTION_WEIGHT_DECAY": "action_weight_decay",
-            "VLM_LR": "vlm_lr",
-            "VLM_WEIGHT_DECAY": "vlm_weight_decay",
-        }.items():
-            if framework_name in native_config:
-                _set_value(official, official_name, native_config[framework_name])
+        native_config, official = compile_drivemoe_config(normalized)
         for setting in ("lora", "quantize"):
             if bool(_value(official, setting, False)):
                 raise ModelConfigError(
