@@ -107,7 +107,12 @@ def test_maintained_model_experiments_have_one_public_schema_and_no_internal_pat
 
 
 def test_no_tracked_framework_yaml_contains_machine_specific_paths():
-    config_paths = sorted((REPOSITORY / "cfgs").rglob("*.yaml"))
+    config_root = REPOSITORY / "cfgs"
+    config_paths = sorted(
+        path
+        for path in config_root.rglob("*.yaml")
+        if "local" not in path.relative_to(config_root).parts
+    )
     assert config_paths
 
     failures = []
