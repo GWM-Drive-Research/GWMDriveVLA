@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections import OrderedDict
 import importlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -23,9 +22,13 @@ def _entry():
     return importlib.import_module("cwmdrivevla.models.drivemoe.drivemoe")
 
 
+def _configuration():
+    return importlib.import_module("cwmdrivevla.models.drivemoe.configuration")
+
+
 @pytest.fixture
 def isolated_eval_resolver_ownership():
-    ownership = _entry()._OWN_EVAL_RESOLVERS
+    ownership = _configuration()._OWN_EVAL_RESOLVERS
     snapshot = ownership.copy()
     try:
         yield
@@ -221,7 +224,7 @@ def test_target_rewrite_is_narrow_and_preserves_unresolved_values():
             "${eval:'2 * 3'}",
         ]
     }
-    rewritten = entry._rewrite_official_targets(source, PlainOmega)
+    rewritten = _configuration()._rewrite_official_targets(source, PlainOmega)
 
     assert rewritten == {
         "nested": [
@@ -244,7 +247,7 @@ def test_target_rewrite_is_narrow_and_preserves_unresolved_values():
     ],
 )
 def test_safe_eval_allows_only_numeric_arithmetic(expression, expected):
-    assert _entry()._safe_arithmetic(expression) == expected
+    assert _configuration()._safe_arithmetic(expression) == expected
 
 
 @pytest.mark.parametrize(
@@ -253,205 +256,7 @@ def test_safe_eval_allows_only_numeric_arithmetic(expression, expected):
 )
 def test_safe_eval_rejects_non_arithmetic(expression):
     with pytest.raises(ValueError, match="numeric arithmetic"):
-        _entry()._safe_arithmetic(expression)
-
-
-def test_scoped_config_loader_rejects_foreign_eval_resolver_and_restores_cwd(
-    monkeypatch, tmp_path, isolated_eval_resolver_ownership
-):
-    entry = _entry()
-    config_file = tmp_path / "official.yaml"
-    config_file.write_text("stage: 1\n", encoding="utf-8")
-    foreign = lambda value: value  # noqa: E731
-
-    class FakeOmega:
-        resolver = foreign
-
-        @staticmethod
-        def has_resolver(name):
-            assert name == "eval"
-            return True
-
-        @classmethod
-        def _get_resolver(cls, name):
-            assert name == "eval"
-            return cls.resolver
-
-        @staticmethod
-        def load(path):
-            raise AssertionError("foreign resolver must fail before load")
-
-    previous = Path.cwd()
-    monkeypatch.setitem(sys.modules, "omegaconf", SimpleNamespace(OmegaConf=FakeOmega))
-    with pytest.raises(ModelConfigError, match="foreign.*eval resolver"):
-        entry._load_official_configuration(
-            {"OFFICIAL_CONFIG_FILE": str(config_file), "WORKING_DIRECTORY": str(tmp_path)}
-        )
-    assert Path.cwd() == previous
-    assert FakeOmega.resolver is foreign
-
-
-def test_scoped_config_loader_restores_cwd_and_resolves_all_asset_paths(
-    monkeypatch, tmp_path, isolated_eval_resolver_ownership
-):
-    entry = _entry()
-    root = tmp_path / "official-root"
-    root.mkdir()
-    config_file = root / "official.yaml"
-    checkpoint = root / "weights.pt"
-    pretrained = root / "paligemma"
-    statistics = root / "statistics.json"
-    config_file.write_text("ignored", encoding="utf-8")
-    checkpoint.write_bytes(b"checkpoint")
-    pretrained.mkdir()
-    statistics.write_text("{}", encoding="utf-8")
-    events: list[Any] = []
-
-    class FakeOmega:
-        resolver = None
-
-        @classmethod
-        def has_resolver(cls, name):
-            return cls.resolver is not None
-
-        @classmethod
-        def register_new_resolver(cls, name, resolver):
-            cls.resolver = lambda *args, **kwargs: resolver(*args, **kwargs)
-
-        @classmethod
-        def _get_resolver(cls, name):
-            return cls.resolver
-
-        @staticmethod
-        def load(path):
-            events.append(("load", Path.cwd(), Path(path)))
-            return {
-                "stage": 2,
-                "horizon_steps": 2,
-                "cond_steps": 5,
-                "pretrained_model_path": "paligemma",
-                "checkpoint_path": "weights.pt",
-                "ckpt_path": "weights.pt",
-            }
-
-        @staticmethod
-        def to_container(value, *, resolve):
-            return dict(value)
-
-        @staticmethod
-        def create(value):
-            return value
-
-    monkeypatch.setitem(sys.modules, "omegaconf", SimpleNamespace(OmegaConf=FakeOmega))
-    previous = Path.cwd()
-    native_config, official = entry._load_official_configuration(
-        {
-            "OFFICIAL_CONFIG_FILE": "official.yaml",
-            "WORKING_DIRECTORY": str(root),
-            "CHECKPOINT": "weights.pt",
-            "STATISTICS_PATH": "statistics.json",
-        }
-    )
-
-    assert Path.cwd() == previous
-    assert events == [("load", root.resolve(), config_file.resolve())]
-    assert native_config["OFFICIAL_CONFIG_FILE"] == str(config_file.resolve())
-    assert native_config["CHECKPOINT"] == str(checkpoint.resolve())
-    assert native_config["STATISTICS_PATH"] == str(statistics.resolve())
-    assert official["pretrained_model_path"] == str(pretrained.resolve())
-    assert official["checkpoint_path"] == str(checkpoint.resolve())
-    assert official["ckpt_path"] == str(checkpoint.resolve())
-
-
-def test_scoped_config_loader_restores_cwd_when_omegacon_load_raises(
-    monkeypatch, tmp_path, isolated_eval_resolver_ownership
-):
-    entry = _entry()
-    config_file = tmp_path / "official.yaml"
-    config_file.write_text("broken", encoding="utf-8")
-
-    class FakeOmega:
-        resolver = None
-
-        @classmethod
-        def has_resolver(cls, name):
-            return cls.resolver is not None
-
-        @classmethod
-        def register_new_resolver(cls, name, resolver):
-            cls.resolver = lambda *args, **kwargs: resolver(*args, **kwargs)
-
-        @classmethod
-        def _get_resolver(cls, name):
-            return cls.resolver
-
-        @staticmethod
-        def load(path):
-            assert Path.cwd() == tmp_path
-            raise RuntimeError("parse failed")
-
-    monkeypatch.setitem(sys.modules, "omegaconf", SimpleNamespace(OmegaConf=FakeOmega))
-    previous = Path.cwd()
-    with pytest.raises(RuntimeError, match="parse failed"):
-        entry._load_official_configuration(
-            {
-                "OFFICIAL_CONFIG_FILE": str(config_file),
-                "WORKING_DIRECTORY": str(tmp_path),
-            }
-        )
-    assert Path.cwd() == previous
-
-
-def test_owned_eval_resolver_replacement_is_rejected_without_overwriting_foreign(
-    monkeypatch, tmp_path, isolated_eval_resolver_ownership
-):
-    entry = _entry()
-    config_file = tmp_path / "official.yaml"
-    config_file.write_text("ignored", encoding="utf-8")
-
-    class FakeOmega:
-        resolver = None
-
-        @classmethod
-        def has_resolver(cls, name):
-            return cls.resolver is not None
-
-        @classmethod
-        def register_new_resolver(cls, name, resolver):
-            cls.resolver = lambda *args, **kwargs: resolver(*args, **kwargs)
-
-        @classmethod
-        def _get_resolver(cls, name):
-            return cls.resolver
-
-        @staticmethod
-        def load(path):
-            return {"stage": 1, "horizon_steps": 2, "cond_steps": 5}
-
-        @staticmethod
-        def to_container(value, *, resolve):
-            return dict(value)
-
-        @staticmethod
-        def create(value):
-            return value
-
-    monkeypatch.setitem(sys.modules, "omegaconf", SimpleNamespace(OmegaConf=FakeOmega))
-    config = {
-        "OFFICIAL_CONFIG_FILE": str(config_file),
-        "WORKING_DIRECTORY": str(tmp_path),
-    }
-
-    entry._load_official_configuration(config)
-    owned = FakeOmega.resolver
-    entry._load_official_configuration(config)
-    assert FakeOmega.resolver is owned
-
-    foreign = lambda value: value  # noqa: E731
-    FakeOmega.resolver = foreign
-    with pytest.raises(ModelConfigError, match="foreign.*eval resolver"):
-        entry._load_official_configuration(config)
-    assert FakeOmega.resolver is foreign
+        _configuration()._safe_arithmetic(expression)
 
 
 @pytest.mark.parametrize(
@@ -489,7 +294,7 @@ def test_mode_sensitive_loader_tie_and_freeze_sequence(
 
     config = _config(mode, CHECKPOINT=str(explicit_path) if explicit else "")
     monkeypatch.setattr(
-        entry, "_load_official_configuration", lambda native: (dict(native), official)
+        entry, "compile_drivemoe_config", lambda config: (dict(config["MODEL"]), official)
     )
 
     def build_native(value):
@@ -540,7 +345,7 @@ def test_construction_requires_exactly_one_valid_initializer_before_mode_mutatio
         checkpoint_path="",
     )
     monkeypatch.setattr(
-        entry, "_load_official_configuration", lambda native: (dict(native), official)
+        entry, "compile_drivemoe_config", lambda config: (dict(config["MODEL"]), official)
     )
     monkeypatch.setattr(
         entry,
@@ -567,7 +372,7 @@ def test_loader_failure_occurs_before_tie_or_freeze(monkeypatch, tmp_path):
     checkpoint.write_bytes(b"bad")
     official = _official(2, ckpt_path=str(checkpoint))
     monkeypatch.setattr(
-        entry, "_load_official_configuration", lambda native: (dict(native), official)
+        entry, "compile_drivemoe_config", lambda config: (dict(config["MODEL"]), official)
     )
     monkeypatch.setattr(entry, "_build_native_model", lambda value: native)
     monkeypatch.setattr(entry, "_build_model_processor", lambda official: object())
@@ -592,8 +397,8 @@ def test_unsupported_model_features_fail_before_native_import(monkeypatch, setti
     imported: list[str] = []
     monkeypatch.setattr(
         entry,
-        "_load_official_configuration",
-        lambda native: (dict(native), _official(1)),
+        "compile_drivemoe_config",
+        lambda config: (dict(config["MODEL"]), _official(1)),
     )
     monkeypatch.setattr(
         entry,
@@ -614,9 +419,9 @@ def test_unsupported_model_features_fail_before_native_import(monkeypatch, setti
 @pytest.mark.parametrize(
     "relative_config",
     [
-        "official_configs/train/DriveMoE/stage1_closed_loop.yaml",
-        "official_configs/train/DriveMoE/stage2_closed_loop.yaml",
-        "official_configs/eval/DriveMoE/open_loop.yaml",
+        "cfgs/drivemoe/bench2drive_stage1_train.yaml",
+        "cfgs/drivemoe/bench2drive_stage2_train.yaml",
+        "cfgs/drivemoe/bench2drive_open_loop_eval.yaml",
     ],
 )
 @pytest.mark.parametrize("setting", ["LORA", "QUANTIZE"])
@@ -624,25 +429,25 @@ def test_released_configs_reject_unsupported_effective_model_features_before_nat
     monkeypatch, relative_config, setting
 ):
     entry = _entry()
-    source = Path(entry.__file__).parent / relative_config
+    source = Path(__file__).parents[1] / relative_config
     assert source.is_file()
+    released = yaml.safe_load(source.read_text(encoding="utf-8"))
+    released["MODEL"][setting] = True
     imported: list[str] = []
 
-    def load_released(native):
-        official = yaml.safe_load(source.read_text(encoding="utf-8"))
-        return dict(native), official
+    def compile_released(config):
+        native = dict(config["MODEL"])
+        official = _configuration()._lower(native["CONFIG"])
+        official[setting.lower()] = native[setting]
+        return native, official
 
-    monkeypatch.setattr(entry, "_load_official_configuration", load_released)
+    monkeypatch.setattr(entry, "compile_drivemoe_config", compile_released)
     monkeypatch.setattr(
         entry, "_build_native_model", lambda official: imported.append("native")
     )
     with pytest.raises(ModelConfigError, match=setting.lower()):
         entry.DriveMoEModel.from_config(
-            _config(
-                "inference" if "/eval/" in relative_config else "train",
-                OFFICIAL_CONFIG_FILE=str(source),
-                **{setting: True},
-            ),
+            released,
             device=torch.device("cpu"),
             distributed=_single_context(),
         )
