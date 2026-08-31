@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import contextmanager
 import inspect
-import json
 import os
 from pathlib import Path
 from typing import Any
@@ -20,6 +19,8 @@ from cwmdrivevla.utils.config import (
     model_config,
     normalized_config,
 )
+
+from .configuration import compile_autovla_config
 
 _NATIVE_LIGHTNING_CLASS_NAMES = frozenset({"GRPOAutoVLA", "SFTAutoVLA"})
 
@@ -305,21 +306,11 @@ class AutoVLA(torch.nn.Module):
         return outputs
 
 
-def _resolve_official_config_path(value: str | Path) -> Path:
-    """Resolve bundled configs before working-directory overrides."""
-
-    path = Path(value).expanduser()
-    if path.is_absolute():
-        return path
-    bundled = Path(__file__).resolve().parent / path
-    return bundled if bundled.is_file() else path.resolve()
-
-
 @contextmanager
 def _official_environment(runtime_root: Path, config: Mapping[str, Any]):
     """Run official relative paths from an explicit, reversible directory."""
 
-    working_directory = Path(config.get("WORKING_DIRECTORY") or runtime_root)
+    working_directory = Path(config.get("ASSET_ROOT") or runtime_root)
     if not working_directory.is_absolute():
         working_directory = runtime_root / working_directory
     working_directory = working_directory.resolve()
@@ -333,43 +324,6 @@ def _official_environment(runtime_root: Path, config: Mapping[str, Any]):
         yield working_directory
     finally:
         os.chdir(previous)
-
-
-def _lower_mapping_keys(value: Mapping[str, Any]) -> dict[str, Any]:
-    def convert(item: Any) -> Any:
-        if isinstance(item, Mapping):
-            return {str(key).lower(): convert(child) for key, child in item.items()}
-        if isinstance(item, list):
-            return [convert(child) for child in item]
-        if isinstance(item, tuple):
-            return tuple(convert(child) for child in item)
-        return item
-
-    return convert(value)
-
-
-def _official_config(config: Mapping[str, Any]) -> dict[str, Any]:
-    value = config.get("OFFICIAL_CONFIG")
-    if isinstance(value, Mapping):
-        return _lower_mapping_keys(value)
-    path_value = config.get("OFFICIAL_CONFIG_FILE")
-    if not path_value:
-        raise ModelConfigError(
-            "AutoVLA requires MODEL.OFFICIAL_CONFIG or MODEL.OFFICIAL_CONFIG_FILE"
-        )
-    path = _resolve_official_config_path(str(path_value))
-    if not path.is_file():
-        raise ModelConfigError(f"AutoVLA official config does not exist: {path}")
-    if path.suffix.lower() == ".json":
-        return json.loads(path.read_text(encoding="utf-8"))
-    try:
-        import yaml
-    except ImportError as exc:
-        raise ModelConfigError("PyYAML is required to read AutoVLA YAML config") from exc
-    value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ModelConfigError(f"AutoVLA official config must be a mapping: {path}")
-    return value
 
 
 def _strip_checkpoint_prefixes(
@@ -455,7 +409,7 @@ class AutoVLAModel(BaseModel):
             raise ModelConfigError("AutoVLA MODEL.STAGE must be sft or rft/grpo")
         runtime_root = Path.cwd().resolve()
         with _official_environment(runtime_root, native_config):
-            official = _official_config(native_config)
+            official = compile_autovla_config(normalized)
             constructor = _native_lightning_class(
                 "SFTAutoVLA" if stage == "sft" else "GRPOAutoVLA"
             )
