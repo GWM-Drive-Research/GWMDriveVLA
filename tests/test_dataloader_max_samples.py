@@ -37,7 +37,7 @@ class DataloaderMaxSamplesTest(unittest.TestCase):
         with patch.dict(DATASETS, {"limited": _Dataset}):
             loader = build_dataloader(
                 {
-                    "DATASET": "LimitedDataset",
+                    "DATA": {"NAME": "LimitedDataset"},
                     "DATALOADER": {"MAX_SAMPLES": 2, "NUM_WORKERS": 0},
                 }
             )
