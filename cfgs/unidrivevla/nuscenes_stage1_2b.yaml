@@ -9,12 +9,12 @@ DATA:
     ANN_FILE: data/infos/nuscenes_infos_train.pkl
   INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
   TRANSFORMS: {TRAIN: [], EVAL: []}
-TASKS:
-  planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
-  detection: {}
-  tracking: {}
-  map: {}
-  occupancy: {}
+  TASKS:
+    planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+    detection: {}
+    tracking: {}
+    map: {}
+    occupancy: {}
 DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
 MODEL:
   NAME: UniDriveVLA

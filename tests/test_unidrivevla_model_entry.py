@@ -28,13 +28,13 @@ def _entry():
 def _config(*, flavor: str = "nuscenes", mode: str = "inference", **model):
     return {
         "RUN": {"MODE": mode},
+        "DATA": {"NAME": "NuScenesDataset", "TASKS": {"planning": {}}},
         "MODEL": {
             "NAME": "UniDriveVLA",
             "FLAVOR": flavor,
             "INTERVAL_SECONDS": 0.5,
             **model,
         },
-        "TASKS": {"planning": {}},
         "TRAINER": {"AMP": False, "MODEL_DTYPE": "float32"},
     }
 
@@ -60,7 +60,7 @@ class _Native(torch.nn.Module):
 def _model(*, flavor: str = "nuscenes", tasks=("planning",), native=None):
     entry = _entry()
     config = _config(flavor=flavor)
-    config["TASKS"] = {name: {} for name in tasks}
+    config["DATA"]["TASKS"] = {name: {} for name in tasks}
     return entry.UniDriveVLAModel(
         config,
         native_model=native or _Native(),

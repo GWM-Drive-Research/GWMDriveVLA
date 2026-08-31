@@ -12,8 +12,8 @@ DATA:
     CONTEXT_CACHE: data/infos/cached_nuscenes_info_val.pkl
   INPUTS: [images, lidar, calibration, ego_status, ego_history, navigation, uniad_feature]
   TRANSFORMS: {TRAIN: [], EVAL: []}
-TASKS:
-  planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+  TASKS:
+    planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
 DATALOADER:
   BATCH_SIZE: 1
   NUM_WORKERS: 0

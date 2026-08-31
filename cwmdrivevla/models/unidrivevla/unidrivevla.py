@@ -11,7 +11,7 @@ import torch
 from cwmdrivevla.engine.batch import unbatch_canonical
 from cwmdrivevla.engine.contracts import LossResult
 from cwmdrivevla.models.base import BaseModel
-from cwmdrivevla.utils.config import ModelConfigError
+from cwmdrivevla.utils.config import ModelConfigError, experiment_data_config
 
 from . import official_runtime
 from .output_adapter import UniDriveVLAOutputAdapter
@@ -65,7 +65,7 @@ class UniDriveVLAModel(BaseModel):
         ) = None
         self._native_temporal_state_dirty = False
 
-        task_config = self.config.get("TASKS", {})
+        task_config = experiment_data_config(self.config).get("TASKS", {})
         if isinstance(task_config, Mapping):
             tasks = tuple(str(name).lower() for name in task_config)
         elif isinstance(task_config, Sequence) and not isinstance(

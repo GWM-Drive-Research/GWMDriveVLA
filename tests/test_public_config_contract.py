@@ -15,6 +15,15 @@ BANNED_PUBLIC_MODEL_KEYS = {
     "CHECKPOINT_ROLE",
     "CONFIG_ENV",
 }
+LEGACY_FLAT_DATA_KEYS = {
+    "DATASET",
+    "ROOT",
+    "SOURCE",
+    "SPLIT",
+    "INPUTS",
+    "TASKS",
+    "TRANSFORMS",
+}
 
 
 class _Dataset:
@@ -81,8 +90,9 @@ def test_maintained_model_experiments_have_one_public_schema_and_no_internal_pat
         model = config.get("MODEL")
         if not isinstance(data, dict) or not data.get("NAME"):
             failures.append(f"{path}: missing DATA.NAME")
-        if "DATASET" in config or "ROOT" in config or "SOURCE" in config:
-            failures.append(f"{path}: uses legacy flat dataset keys")
+        exposed_data = sorted(LEGACY_FLAT_DATA_KEYS & set(config))
+        if exposed_data:
+            failures.append(f"{path}: uses legacy flat dataset keys {exposed_data}")
         if not isinstance(model, dict) or not model.get("NAME"):
             failures.append(f"{path}: missing MODEL.NAME")
             continue
@@ -94,4 +104,3 @@ def test_maintained_model_experiments_have_one_public_schema_and_no_internal_pat
             failures.append(f"{path}: contains a machine-specific placeholder/path")
 
     assert failures == []
-

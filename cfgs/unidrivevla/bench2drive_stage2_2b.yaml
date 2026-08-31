@@ -10,13 +10,13 @@ DATA:
     MAP_FILE: data/infos/b2d_map_infos.pkl
   INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
   TRANSFORMS: {TRAIN: [], EVAL: []}
-TASKS:
-  planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
-  detection: {}
-  tracking: {}
-  map: {}
-  motion: {}
-  depth: {}
+  TASKS:
+    planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+    detection: {}
+    tracking: {}
+    map: {}
+    motion: {}
+    depth: {}
 DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
 MODEL:
   NAME: UniDriveVLA

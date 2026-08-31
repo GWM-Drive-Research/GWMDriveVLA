@@ -11,11 +11,11 @@ DATA:
     CONTEXT_FIELDS: [gt_ego_his_trajs]
   INPUTS: [images, lidar, calibration, ego_status, ego_history, ego_pose, navigation]
   TRANSFORMS: {TRAIN: [], EVAL: []}
-TASKS:
-  planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
-  detection: {}
-  map: {}
-  motion: {}
+  TASKS:
+    planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+    detection: {}
+    map: {}
+    motion: {}
 DATALOADER:
   BATCH_SIZE: 1
   NUM_WORKERS: 4

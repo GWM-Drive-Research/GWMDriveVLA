@@ -17,8 +17,8 @@ DATA:
       LOAD_SENSORS: true
   INPUTS: [images, ego_status, ego_history, navigation, navsim_feature]
   TRANSFORMS: {TRAIN: [], EVAL: []}
-TASKS:
-  planning: {FUTURE_STEPS: 10, INTERVAL_SECONDS: 0.5}
+  TASKS:
+    planning: {FUTURE_STEPS: 10, INTERVAL_SECONDS: 0.5}
 DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: false}
 MODEL:
   NAME: OpenDriveVLA
