@@ -219,4 +219,3 @@ def test_identity_conversion_preserves_float32_payload_and_signed_zero_bytes():
 
     assert converted.dtype == torch.float32
     assert converted.cpu().numpy().tobytes() == value.tobytes()
-

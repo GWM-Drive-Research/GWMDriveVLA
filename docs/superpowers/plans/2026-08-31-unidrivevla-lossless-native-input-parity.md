@@ -377,4 +377,3 @@ python -m pytest tests -q
 git add docs/experiments/2026-08-30-drivemoe-unidrive-official-parity.md
 git commit -m "docs: record exact official-weight parity evidence"
 ```
-

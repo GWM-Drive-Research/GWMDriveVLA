@@ -19,4 +19,3 @@ def test_recover_actions_preserves_official_bfloat16_arithmetic() -> None:
     expected = torch.tensor([[[1.65625, -0.953125]]], dtype=torch.bfloat16)
     assert recovered.dtype is torch.bfloat16
     assert torch.equal(recovered, expected)
-
