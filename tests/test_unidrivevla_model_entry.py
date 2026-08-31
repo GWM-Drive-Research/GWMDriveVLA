@@ -129,14 +129,16 @@ def test_from_config_delegates_runtime_construction_and_keeps_gpu_diagnostics(mo
             native_model=native,
             official_config={"runner": {"max_iters": 11}},
             native_transform=transform,
-            configured_num_gpus=16,
+            configured_num_gpus=None,
             runtime_num_gpus=2,
             flavor="nuscenes",
+            checkpoint_role="released_stage3_overlay",
+            recipe="nuscenes_stage3_2b_inference",
         )
 
     monkeypatch.setattr(entry.official_runtime, "construct_official_components", construct)
     distributed = DistributedContext(True, 0, 2, 0, torch.device("cpu"), "gloo")
-    config = _config(NUM_GPUS=16)
+    config = _config(RECIPE="nuscenes_stage3_2b_inference")
 
     model = entry.UniDriveVLAModel.from_config(
         config, device=torch.device("cpu"), distributed=distributed
@@ -149,8 +151,10 @@ def test_from_config_delegates_runtime_construction_and_keeps_gpu_diagnostics(mo
     }
     assert model.native_model is native
     assert model.native_transform is transform
-    assert model.configured_num_gpus == 16
+    assert model.configured_num_gpus is None
     assert model.runtime_num_gpus == 2
+    assert model.checkpoint_role == "released_stage3_overlay"
+    assert model.recipe == "nuscenes_stage3_2b_inference"
     with pytest.raises(AttributeError):
         model.runtime_num_gpus = 9
 
