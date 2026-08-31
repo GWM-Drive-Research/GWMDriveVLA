@@ -662,7 +662,9 @@ class DriveMoEModel(BaseModel):
             raise TypeError("DriveMoE infer_action must return actions and router logits")
         actions, camera_logits, scenario_logits = output
         normalized = torch.as_tensor(actions).detach().float().cpu().numpy()
-        trajectories = recover_actions(actions, self.statistics).detach().cpu().numpy()
+        trajectories = (
+            recover_actions(actions, self.statistics).detach().float().cpu().numpy()
+        )
         camera_ids = camera_logits.argmax(dim=-1).detach().cpu().tolist()
         final_scenario = (
             scenario_logits[-1]

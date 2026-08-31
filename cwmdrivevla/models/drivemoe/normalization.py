@@ -51,8 +51,14 @@ def standardize(value: Any, bounds: tuple[float, float]) -> torch.Tensor:
     return 2 * (tensor - lower) / (upper - lower) - 1
 
 
+def _floating_tensor(value: Any) -> torch.Tensor:
+    if isinstance(value, torch.Tensor):
+        return value if value.is_floating_point() else value.to(dtype=torch.float32)
+    return torch.as_tensor(value, dtype=torch.float32)
+
+
 def recover(value: Any, bounds: tuple[float, float]) -> torch.Tensor:
-    tensor = torch.as_tensor(value, dtype=torch.float32)
+    tensor = _floating_tensor(value)
     lower, upper = bounds
     return (tensor + 1) * (upper - lower) / 2 + lower
 
@@ -60,7 +66,7 @@ def recover(value: Any, bounds: tuple[float, float]) -> torch.Tensor:
 def recover_actions(
     value: Any, statistics: Mapping[str, tuple[float, float]]
 ) -> torch.Tensor:
-    tensor = torch.as_tensor(value, dtype=torch.float32)
+    tensor = _floating_tensor(value)
     return torch.stack(
         [
             recover(tensor[..., 0], statistics["fur_x"]),

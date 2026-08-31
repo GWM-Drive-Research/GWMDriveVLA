@@ -1021,6 +1021,26 @@ def test_predictions_are_processor_independent_float32_and_include_final_routes(
     }
 
 
+def test_predictions_recover_in_bfloat16_before_float32_export():
+    model = _injected_model()
+    model.statistics["fur_x"] = (0.0, 3.0)
+    model.statistics["fur_y"] = (-2.0, 1.0)
+    output = (
+        torch.tensor([[[0.1, -0.3]]], dtype=torch.bfloat16),
+        torch.tensor([[1.0, 0.0]]),
+        [torch.tensor([[1.0, 0.0]])],
+    )
+
+    records = model.get_predictions(output, {}, {})
+
+    trajectory = records[0]["planning"]["trajectory"]
+    assert trajectory.dtype == np.float32
+    np.testing.assert_array_equal(
+        trajectory,
+        np.asarray([[1.65625, -0.953125]], dtype=np.float32),
+    )
+
+
 def test_state_proxy_preserves_native_keys_signatures_identity_and_diagnostics():
     native = _RecordingNative()
     model = _injected_model(native=native)
