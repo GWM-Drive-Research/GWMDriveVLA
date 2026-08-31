@@ -10,6 +10,7 @@ from .nuscenes import NuScenesDataset
 from .transformed import TransformedDataset
 from .transforms import build_dataset_transforms
 from .waymo import WaymoDataset
+from cwmdrivevla.utils.config import experiment_data_config
 
 DATASETS = {
     "bench2drive": Bench2DriveDataset,
@@ -24,29 +25,12 @@ def _canonical_name(value):
     return "".join(character for character in str(value).lower() if character.isalnum()).removesuffix("dataset")
 
 
-def _dataset_config(config):
-    value = normalized_config(config)
-    nested = value.get("DATA_CONFIG")
-    if isinstance(nested, dict):
-        return nested
-    # Dataset files intentionally use top-level keys, while evaluation files use
-    # DATA for benchmark metadata and sidecars.  After config composition the
-    # explicit top-level DATASET must therefore take precedence over evaluator
-    # DATA; otherwise the evaluator section is mistaken for the physical reader.
-    if "DATASET" in value:
-        return value
-    nested = value.get("DATA")
-    if isinstance(nested, dict):
-        return nested
-    return value
-
-
 def available_datasets():
     return tuple(DATASETS)
 
 
 def build_dataset(config):
-    value = _dataset_config(config)
+    value = experiment_data_config(config)
     name = value.get("DATASET", value.get("NAME"))
     constructor = DATASETS.get(_canonical_name(name))
     if constructor is None:
@@ -99,7 +83,9 @@ def build_dataloader(
                 dataset.scene_ids = tuple(
                     str(scene_id) for scene_id in scene_ids[:max_samples]
                 )
-    transform = build_dataset_transforms(_dataset_config(value), training=training)
+    transform = build_dataset_transforms(
+        experiment_data_config(value), training=training
+    )
     if transform:
         dataset = TransformedDataset(dataset, transform)
     shuffle = bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False)))

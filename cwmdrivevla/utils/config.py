@@ -63,6 +63,26 @@ def model_config(config: Any) -> dict[str, Any]:
     return dict(nested) if isinstance(nested, Mapping) else value
 
 
+def experiment_data_config(config: Any) -> dict[str, Any]:
+    """Return the physical experiment-data section as an independent mapping.
+
+    Maintained experiments use ``DATA``. ``DATA_CONFIG`` and the historical
+    flat ``DATASET`` layout remain accepted so external configs can migrate
+    without changing their Dataset semantics.
+    """
+
+    value = normalized_config(config)
+    nested = value.get("DATA")
+    if isinstance(nested, Mapping):
+        return deepcopy(dict(nested))
+    nested = value.get("DATA_CONFIG")
+    if isinstance(nested, Mapping):
+        return deepcopy(dict(nested))
+    if "DATASET" in value:
+        return deepcopy(value)
+    raise ConfigError("Experiment configuration requires DATA.NAME or DATASET")
+
+
 _MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
@@ -121,6 +141,7 @@ __all__ = [
     "ModelConfigError",
     "canonical_model_name",
     "deep_merge",
+    "experiment_data_config",
     "load_config",
     "load_configs",
     "model_config",
