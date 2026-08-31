@@ -9,6 +9,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import importlib
+import importlib.machinery
 import importlib.metadata
 import importlib.util
 import json
@@ -162,12 +163,44 @@ def _restore_import_state(
 ) -> None:
     """Restore module membership plus attributes installed on existing packages."""
 
+    extension_roots: set[str] = set()
+    for name, module in tuple(sys.modules.items()):
+        if name in modules or not isinstance(module, ModuleType):
+            continue
+        spec = getattr(module, "__spec__", None)
+        loader = getattr(spec, "loader", None)
+        origin = getattr(spec, "origin", None) or getattr(module, "__file__", None)
+        extension_backed = isinstance(
+            loader, importlib.machinery.ExtensionFileLoader
+        ) or (
+            origin is not None
+            and str(origin).endswith(tuple(importlib.machinery.EXTENSION_SUFFIXES))
+        )
+        if not extension_backed:
+            for raw_directory in getattr(module, "__path__", ()):
+                try:
+                    extension_backed = any(
+                        child.is_file()
+                        and child.name.endswith(
+                            tuple(importlib.machinery.EXTENSION_SUFFIXES)
+                        )
+                        for child in Path(raw_directory).iterdir()
+                    )
+                except OSError:
+                    continue
+                if extension_backed:
+                    break
+        if extension_backed:
+            extension_roots.add(name.partition(".")[0])
+
     sys.path[:] = paths
     for name in tuple(sys.modules):
-        if name not in modules:
+        if name not in modules and name.partition(".")[0] not in extension_roots:
             sys.modules.pop(name, None)
     sys.modules.update(modules)
     for module, namespace in package_namespaces:
+        if module.__name__.partition(".")[0] in extension_roots:
+            continue
         for name in tuple(module.__dict__):
             if name not in namespace:
                 module.__dict__.pop(name, None)
@@ -633,11 +666,13 @@ def _activate_runtime(plan: RuntimePlan) -> None:
     sys.modules["projects"] = bundled_projects
     _install_qwen_overlay(plan.overlay_path)
     _install_mmcv_shim()
-    torch.backends.cudnn.benchmark = True
-    if hasattr(torch.backends.cudnn, "allow_tf32"):
-        torch.backends.cudnn.allow_tf32 = True
-    if hasattr(torch.backends.cuda.matmul, "allow_tf32"):
-        torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.benchmark = bool(
+        _value(plan.official_config, "cudnn_benchmark", False)
+    )
+    # Match the pinned official runner's observed PyTorch backend defaults even
+    # when this integration is activated after another model changed them.
+    torch.backends.cudnn.allow_tf32 = True
+    torch.backends.cuda.matmul.allow_tf32 = False
     importlib.import_module("projects.mmdet3d_plugin")
 
 
@@ -734,10 +769,15 @@ def load_official_checkpoint(
     role: str,
     strict: bool,
 ):
-    try:
+    safe_globals = getattr(torch.serialization, "safe_globals", None)
+    if safe_globals is None:
         payload = torch.load(Path(path), map_location="cpu", weights_only=True)
-    except TypeError:
-        payload = torch.load(Path(path), map_location="cpu")
+    else:
+        # The released DeepSpeed checkpoint stores ordinary ``set`` metadata
+        # alongside its tensor state.  Keep the restricted weights-only loader
+        # and allow only that built-in container for the duration of this load.
+        with safe_globals([set]):
+            payload = torch.load(Path(path), map_location="cpu", weights_only=True)
     state = _normalize_checkpoint_keys(_extract_state(payload))
     target = model.state_dict()
     if role == "released_stage3_overlay":

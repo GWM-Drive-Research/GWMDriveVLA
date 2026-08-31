@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from types import ModuleType, SimpleNamespace
 
@@ -78,6 +79,67 @@ def test_snapshot_package_namespaces_uses_a_stable_modules_snapshot(monkeypatch)
 
     assert [module for module, _namespace in snapshots] == [package]
     assert "late_import" in modules
+
+
+def test_restore_import_state_keeps_new_native_ecosystem_but_removes_python_side_effects(
+    monkeypatch,
+):
+    runtime = _runtime()
+    native_root_name = "unidrive_native_fixture"
+    native_child_name = f"{native_root_name}._native"
+    python_child_name = f"{native_root_name}.helpers"
+    side_effect_name = "unidrive_python_side_effect"
+    native_root = ModuleType(native_root_name)
+    native_root.__path__ = []
+    monkeypatch.setitem(sys.modules, native_root_name, native_root)
+    modules = dict(sys.modules)
+    package_namespaces = ((native_root, dict(native_root.__dict__)),)
+    paths = list(sys.path)
+
+    native_child = ModuleType(native_child_name)
+    native_child.__file__ = "fixture" + importlib.machinery.EXTENSION_SUFFIXES[0]
+    python_child = ModuleType(python_child_name)
+    side_effect = ModuleType(side_effect_name)
+    monkeypatch.setitem(sys.modules, native_child_name, native_child)
+    monkeypatch.setitem(sys.modules, python_child_name, python_child)
+    monkeypatch.setitem(sys.modules, side_effect_name, side_effect)
+    native_root._native = native_child
+    native_root.helpers = python_child
+
+    runtime._restore_import_state(modules, package_namespaces, paths)
+
+    assert sys.modules[native_child_name] is native_child
+    assert sys.modules[python_child_name] is python_child
+    assert native_root._native is native_child
+    assert native_root.helpers is python_child
+    assert side_effect_name not in sys.modules
+
+
+def test_restore_import_state_keeps_bootstrap_package_with_unregistered_native_binary(
+    tmp_path, monkeypatch
+):
+    runtime = _runtime()
+    root_name = "unidrive_native_bootstrap_fixture"
+    child_name = f"{root_name}.generated"
+    package_directory = tmp_path / root_name
+    package_directory.mkdir()
+    (package_directory / ("bootstrap" + importlib.machinery.EXTENSION_SUFFIXES[0])).touch()
+    modules = dict(sys.modules)
+    paths = list(sys.path)
+
+    root = ModuleType(root_name)
+    root.__path__ = [str(package_directory)]
+    root.__file__ = str(package_directory / "__init__.py")
+    generated = ModuleType(child_name)
+    monkeypatch.setitem(sys.modules, root_name, root)
+    monkeypatch.setitem(sys.modules, child_name, generated)
+    root.generated = generated
+
+    runtime._restore_import_state(modules, (), paths)
+
+    assert sys.modules[root_name] is root
+    assert sys.modules[child_name] is generated
+    assert root.generated is generated
 
 
 def test_preflight_resolves_selected_nuscenes_assets_without_process_mutation(tmp_path):
@@ -307,6 +369,71 @@ def test_transaction_restores_all_mutations_on_overlay_or_body_failure(monkeypat
     assert torch.backends.cudnn.benchmark is baseline_backend
 
 
+@pytest.mark.parametrize(
+    ("official_config", "expected_benchmark"),
+    [
+        ({}, False),
+        ({"cudnn_benchmark": False}, False),
+        ({"cudnn_benchmark": True}, True),
+    ],
+)
+def test_activate_runtime_normalizes_official_backend_flags_from_opposite_state(
+    monkeypatch, tmp_path, official_config, expected_benchmark
+):
+    runtime = _runtime()
+    projects_name = f"{runtime.__package__}.nuscenes.projects"
+    bundled_projects = ModuleType(projects_name)
+    plugin = ModuleType("projects.mmdet3d_plugin")
+    activation = importlib.import_module(
+        "cwmdrivevla.vendor.mmdetection3d_1_0_0rc6.activate"
+    )
+    real_import_module = runtime.importlib.import_module
+
+    def import_module(name):
+        if name == projects_name:
+            return bundled_projects
+        if name == "projects.mmdet3d_plugin":
+            return plugin
+        return real_import_module(name)
+
+    monkeypatch.setattr(runtime, "_preflight_aliases", lambda *_args: None)
+    monkeypatch.setattr(activation, "activate_mmdetection3d", lambda: None)
+    monkeypatch.setattr(runtime, "_install_qwen_overlay", lambda _path: None)
+    monkeypatch.setattr(runtime, "_install_mmcv_shim", lambda: None)
+    monkeypatch.setattr(runtime.importlib, "import_module", import_module)
+    monkeypatch.delitem(sys.modules, "projects", raising=False)
+    original = (
+        torch.backends.cudnn.benchmark,
+        torch.backends.cudnn.allow_tf32,
+        torch.backends.cuda.matmul.allow_tf32,
+    )
+    try:
+        torch.backends.cudnn.benchmark = not expected_benchmark
+        torch.backends.cudnn.allow_tf32 = False
+        torch.backends.cuda.matmul.allow_tf32 = True
+        plan = SimpleNamespace(
+            project_root=tmp_path / "project",
+            vendor_root=tmp_path / "vendor",
+            flavor="nuscenes",
+            overlay_path=tmp_path / "overlay.py",
+            official_config=official_config,
+        )
+
+        runtime._activate_runtime(plan)
+
+        assert (
+            torch.backends.cudnn.benchmark,
+            torch.backends.cudnn.allow_tf32,
+            torch.backends.cuda.matmul.allow_tf32,
+        ) == (expected_benchmark, True, False)
+    finally:
+        (
+            torch.backends.cudnn.benchmark,
+            torch.backends.cudnn.allow_tf32,
+            torch.backends.cuda.matmul.allow_tf32,
+        ) = original
+
+
 def test_transaction_removes_new_child_module_attribute_from_existing_parent(monkeypatch):
     runtime = _runtime()
     transformers = ModuleType("transformers")
@@ -436,6 +563,95 @@ def test_default_config_loader_leaves_no_new_modules_after_success(
     )
     assert "mmcv" not in sys.modules
     assert "unidrive_preflight_side_effect" not in sys.modules
+
+
+def test_real_config_preflight_keeps_mmcv_cv2_importable_in_fresh_process(tmp_path):
+    work = _touch(tmp_path / "artifacts", directory=True)
+    vlm = _touch(work / "vlm", directory=True)
+    for name in (
+        "weights.safetensors",
+        "config.json",
+        "preprocessor_config.json",
+        "tokenizer_config.json",
+        "tokenizer.json",
+    ):
+        _touch(vlm / name)
+    occ = _touch(work / "occvae.pth")
+    checkpoint = _touch(work / "stage3.pt")
+    infos = _touch(work / "data" / "infos", directory=True)
+    for name in (
+        "kmeans_det_900.npy",
+        "kmeans_map_100.npy",
+        "kmeans_motion_6.npy",
+    ):
+        _touch(work / "data" / "kmeans" / name)
+
+    code = r"""
+import importlib
+from importlib import metadata
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+if importlib.util.find_spec("mmcv") is None or importlib.util.find_spec("cv2") is None:
+    raise SystemExit(77)
+try:
+    if metadata.version("transformers") != "4.57.1":
+        raise SystemExit(77)
+except metadata.PackageNotFoundError:
+    raise SystemExit(77)
+
+from cwmdrivevla.models.unidrivevla import official_runtime as runtime
+
+work, vlm, occ, checkpoint, infos = map(Path, sys.argv[1:])
+runtime.preflight_runtime(
+    {
+        "RUN": {"MODE": "inference"},
+        "MODEL": {
+            "NAME": "UniDriveVLA",
+            "FLAVOR": "nuscenes",
+            "PUBLISHED_STAGE": "stage3",
+            "NATIVE_CONFIG_STAGE": "stage2",
+            "CHECKPOINT_ROLE": "released_stage3_overlay",
+            "OFFICIAL_CONFIG_FILE": (
+                "projects/configs/UniDriveVLA/unidrivevla_stage2_2b.py"
+            ),
+            "WORKING_DIRECTORY": str(work),
+            "CHECKPOINT": str(checkpoint),
+            "CONFIG_ENV": {
+                "VLM_PRETRAINED_PATH": str(vlm),
+                "OCCWORLD_VAE_PATH": str(occ),
+                "DATA_INFOS_ROOT": str(infos),
+            },
+        },
+    },
+    distributed=SimpleNamespace(enabled=False, world_size=1),
+)
+
+parallel = importlib.import_module("mmcv.parallel")
+cv2 = importlib.import_module("cv2")
+assert parallel.__name__ == "mmcv.parallel"
+assert hasattr(cv2.gapi.wip.draw, "Text")
+"""
+    result = subprocess.run(
+        [
+            os.environ.get("UNIDRIVEVLA_TEST_PYTHON", sys.executable),
+            "-c",
+            code,
+            str(work),
+            str(vlm),
+            str(occ),
+            str(checkpoint),
+            str(infos),
+        ],
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode == 77:
+        pytest.skip("requires the pinned UniDriveVLA MMCV/OpenCV environment")
+    assert result.returncode == 0, result.stderr
 
 
 def test_preflight_rejects_incomplete_stage1_tokenizer_assets(tmp_path):
@@ -623,6 +839,56 @@ def test_official_checkpoint_load_retains_one_pass_structural_report(tmp_path, m
         json.dumps(entries, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     assert dict(report["manifest"]["counts"]) == {"entries": 1, "numel": 4}
+
+
+def test_stage3_loader_allowlists_builtin_set_while_remaining_weights_only(
+    tmp_path, monkeypatch
+):
+    runtime = _runtime()
+    native = _Built()
+    checkpoint = tmp_path / "stage3-with-set.pt"
+    torch.save(
+        {
+            "module": {
+                "planning_head.weight": torch.full_like(
+                    native.planning_head.weight, 5.0
+                )
+            },
+            "meta": {"classes": {"car", "bus"}},
+        },
+        checkpoint,
+    )
+    real_load = runtime.torch.load
+    baseline_safe_globals = list(runtime.torch.serialization.get_safe_globals())
+    calls = []
+
+    def observed_load(*args, **kwargs):
+        active = list(runtime.torch.serialization.get_safe_globals())
+        calls.append((dict(kwargs), active))
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(runtime.torch, "load", observed_load)
+
+    runtime.load_official_checkpoint(
+        native,
+        checkpoint,
+        role="released_stage3_overlay",
+        strict=False,
+    )
+
+    assert len(calls) == 1
+    kwargs, active_safe_globals = calls[0]
+    assert kwargs == {"map_location": "cpu", "weights_only": True}
+    assert [
+        value for value in active_safe_globals if value not in baseline_safe_globals
+    ] == [set]
+    assert set(runtime.torch.serialization.get_safe_globals()) == set(
+        baseline_safe_globals
+    )
+    torch.testing.assert_close(
+        native.planning_head.weight,
+        torch.full_like(native.planning_head.weight, 5.0),
+    )
 
 
 def test_official_loader_rejects_framework_resume_envelope_before_mutation(tmp_path):
