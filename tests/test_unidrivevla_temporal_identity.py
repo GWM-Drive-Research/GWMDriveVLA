@@ -7,6 +7,48 @@ import numpy as np
 import torch
 
 from cwmdrivevla.datasets.dataset_template import DatasetTemplate
+from cwmdrivevla.datasets.utils.geometry import pose_matrix
+
+
+def _official_pyquaternion_rotation_matrix(values):
+    quaternion = np.asarray(values, dtype=np.float64)
+    magnitude_squared = np.dot(quaternion, quaternion)
+    if abs(1.0 - magnitude_squared) >= 1e-14:
+        quaternion = quaternion / np.sqrt(magnitude_squared)
+    w, x, y, z = quaternion
+    q_matrix = np.asarray(
+        [
+            [w, -x, -y, -z],
+            [x, w, -z, y],
+            [y, z, w, -x],
+            [z, -y, x, w],
+        ]
+    )
+    q_bar_matrix = np.asarray(
+        [
+            [w, -x, -y, -z],
+            [x, w, z, -y],
+            [y, -z, w, x],
+            [z, y, -x, w],
+        ]
+    )
+    return np.dot(q_matrix, q_bar_matrix.conj().transpose())[1:, 1:]
+
+
+def test_pose_matrix_matches_official_pyquaternion_bits():
+    rotation = [
+        0.9984303573176436,
+        -0.008635865272570774,
+        0.0025833156025800875,
+        -0.055277209557189669,
+    ]
+    translation = [249.89610931430778, 917.5522573162784, 0.0]
+
+    expected = np.eye(4, dtype=np.float64)
+    expected[:3, :3] = _official_pyquaternion_rotation_matrix(rotation)
+    expected[:3, 3] = translation
+
+    np.testing.assert_array_equal(pose_matrix(translation, rotation), expected)
 
 
 def test_nuscenes_info_reader_preserves_vad_temporal_tokens(monkeypatch):

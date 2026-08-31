@@ -26,24 +26,40 @@ def quaternion_wxyz(value: Any) -> np.ndarray:
         raise TypeError(f"Unsupported quaternion type: {type(value).__name__}")
     if array.size != 4:
         raise ValueError(f"Quaternion must have four values, got shape {array.shape}")
-    norm = float(np.linalg.norm(array))
-    if norm <= 1e-12:
+    magnitude_squared = float(np.dot(array, array))
+    if magnitude_squared <= 1e-24:
         raise ValueError("Quaternion norm must be positive")
-    return array / norm
+    # Match pyquaternion's normalization semantics used by the official
+    # nuScenes pipelines.  Re-normalizing an already-unit quaternion changes a
+    # few float64 bits and is enough to perturb BF16 model outputs.
+    if abs(1.0 - magnitude_squared) >= 1e-14:
+        array = array / np.sqrt(magnitude_squared)
+    return array
 
 
 def quaternion_to_rotation_matrix(value: Any) -> np.ndarray:
     """Convert a nuScenes-style WXYZ quaternion to a 3x3 rotation matrix."""
 
     w, x, y, z = quaternion_wxyz(value)
-    return np.asarray(
+    q_matrix = np.asarray(
         [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            [w, -x, -y, -z],
+            [x, w, -z, y],
+            [y, z, w, -x],
+            [z, -y, x, w],
         ],
         dtype=np.float64,
     )
+    q_bar_matrix = np.asarray(
+        [
+            [w, -x, -y, -z],
+            [x, w, z, -y],
+            [y, -z, w, x],
+            [z, y, -x, w],
+        ],
+        dtype=np.float64,
+    )
+    return np.dot(q_matrix, q_bar_matrix.conj().transpose())[1:, 1:]
 
 
 def quaternion_yaw(value: Any) -> float:
