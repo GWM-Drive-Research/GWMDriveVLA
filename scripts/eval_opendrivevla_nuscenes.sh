@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-MASTER_ADDR=${MASTER_ADDR:-localhost}
-MASTER_PORT=${MASTER_PORT:-26787}
-NNODES=${WORLD_SIZE:-1}
-NODE_RANK=${RANK:-0}
-GPU_PER_NODE=${GPU_NUM_PER_NODE:-$(nvidia-smi -L | wc -l)}
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source "$SCRIPT_DIR/lib/cluster_eval.sh"
+configure_cluster_eval
 
 # ================== cache dirs ==================
 CACHE_ROOT=/file_system/goosefsx/whu/users/qian.zhou/.cache
