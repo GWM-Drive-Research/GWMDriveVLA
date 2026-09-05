@@ -7,11 +7,15 @@ from .base import (
     SimulationFrame,
     VehicleControl,
 )
+from .drivemoe import DriveMoEClosedLoopPolicy
+from .unidrivevla import UniDriveVLAClosedLoopPolicy
 
 __all__ = [
     "ClosedLoopPolicy",
+    "DriveMoEClosedLoopPolicy",
     "PolicyStep",
     "SensorSpec",
     "SimulationFrame",
     "VehicleControl",
+    "UniDriveVLAClosedLoopPolicy",
 ]

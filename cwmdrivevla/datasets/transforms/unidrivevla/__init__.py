@@ -55,23 +55,34 @@ class OfficialUniDriveImageTransform:
             )
         names = _camera_order(sample, images)
         filenames = []
+        memory_images = []
         for name in names:
             value = images[name]
             if isinstance(value, (list, tuple)):
                 value = value[-1]
-            if not isinstance(value, (str, Path)):
-                raise ValueError(
-                    "UniDriveVLA official image transform requires path-backed images"
-                )
-            filenames.append(str(value))
+            if isinstance(value, (str, Path)):
+                filenames.append(str(value))
+            else:
+                image = np.asarray(value)
+                if image.ndim != 3 or image.shape[2] not in (3, 4):
+                    raise ValueError(
+                        "UniDriveVLA simulator images must be HWC with 3 or 4 channels"
+                    )
+                memory_images.append(np.asarray(image[..., :3], dtype=np.float32))
+        if filenames and memory_images:
+            raise ValueError("UniDriveVLA cannot mix path and in-memory camera images")
         raw: dict[str, Any] = {
-            "img_filename": filenames,
             "lidar2img": [
                 np.asarray(projections[name], dtype=np.float64).copy()
                 for name in names
             ],
             "aug_config": self._augmentation(training),
         }
+        if filenames:
+            raw["img_filename"] = filenames
+        else:
+            raw["img"] = memory_images
+            raw["img_shape"] = [image.shape for image in memory_images]
         calibration = sample["sensors"].get("calibration")
         if isinstance(calibration, Mapping):
             intrinsics = []
@@ -86,9 +97,12 @@ class OfficialUniDriveImageTransform:
                 intrinsics.append(intrinsic)
             if intrinsics:
                 raw["cam_intrinsic"] = intrinsics
-        value = self.loader(raw)
-        if value is None:
-            raise ValueError("UniDriveVLA official image loader rejected the sample")
+        if filenames:
+            value = self.loader(raw)
+            if value is None:
+                raise ValueError("UniDriveVLA official image loader rejected the sample")
+        else:
+            value = raw
         value = self.resize(dict(value))
         if value is None:
             raise ValueError("UniDriveVLA official resize transform rejected the sample")

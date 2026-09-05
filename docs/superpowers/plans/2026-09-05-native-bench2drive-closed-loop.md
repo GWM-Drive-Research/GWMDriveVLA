@@ -109,10 +109,10 @@
 - Modify: `cwmdrivevla/models/unidrivevla/unidrivevla.py`
 - Test: `tests/simulation/bench2drive/test_unidrivevla_policy.py`
 
-- [ ] Encode official camera calibration, temporal history, command construction, inference cadence, trajectory decoding, and controller inputs in tests.
-- [ ] Add only the small public inference hooks needed by the policy to the existing UniDriveVLA model integration.
-- [ ] Implement the framework-owned policy and verify per-route temporal reset.
-- [ ] Re-run focused tests and commit.
+- [x] Encode official camera calibration, temporal history, command construction, inference cadence, trajectory decoding, and controller inputs in tests.
+- [x] Add only the small public inference hooks needed by the policy to the existing UniDriveVLA model integration.
+- [x] Implement the framework-owned policy and verify per-route temporal reset.
+- [x] Re-run focused tests and commit.
 
 ## Task 7: Orchestration, merge, and automatic scoring
 

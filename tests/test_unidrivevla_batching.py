@@ -200,6 +200,19 @@ def test_official_image_transform_delays_projection_precision_cast_until_native_
         }
     }
 
+    native = transform(sample, training=False)
+
+    assert observed == {
+        "loader_projection_dtype": np.dtype(np.float64),
+        "loader_intrinsic_dtype": np.dtype(np.float64),
+        "resize_projection_dtype": np.dtype(np.float64),
+    }
+    assert native["projection_mat"].dtype == torch.float32
+    expected = (np.diag([1.0000001192092896, 1.0, 1.0, 1.0]) @ projection).astype(
+        np.float32
+    )
+    np.testing.assert_array_equal(native["projection_mat"].numpy()[0], expected)
+
 
 def _released_stage3_batch():
     batch = _canonical([np.zeros((4, 2), dtype=np.float32)])
@@ -247,18 +260,48 @@ def _released_stage3_batch():
     }
     return batch, raw_trajectory, raw_mask
 
+def test_official_image_transform_accepts_carla_memory_frames_without_loader():
+    loader_calls = []
+
+    def loader(_raw):
+        loader_calls.append(True)
+        raise AssertionError("path loader must not receive simulator arrays")
+
+    def resize(raw):
+        assert raw["img"][0].dtype == np.float32
+        raw["img_shape"] = [raw["img"][0].shape]
+        return raw
+
+    transform = OfficialUniDriveImageTransform(
+        loader=loader,
+        resize=resize,
+        photometric=None,
+        data_aug_conf={
+            "H": 2,
+            "W": 3,
+            "final_dim": (2, 3),
+            "resize_lim": (1.0, 1.0),
+            "bot_pct_lim": (0.0, 0.0),
+            "rand_flip": False,
+            "rot_lim": (0.0, 0.0),
+            "rot3d_range": (0.0, 0.0),
+        },
+    )
+    image = np.arange(18, dtype=np.uint8).reshape(2, 3, 3)
+    sample = {
+        "sensors": {
+            "images": {"CAM_FRONT": image},
+            "camera_names": ["CAM_FRONT"],
+            "projection": {"CAM_FRONT": np.eye(4)},
+        }
+    }
+
     native = transform(sample, training=False)
 
-    assert observed == {
-        "loader_projection_dtype": np.dtype(np.float64),
-        "loader_intrinsic_dtype": np.dtype(np.float64),
-        "resize_projection_dtype": np.dtype(np.float64),
-    }
-    assert native["projection_mat"].dtype == torch.float32
-    expected = (np.diag([1.0000001192092896, 1.0, 1.0, 1.0]) @ projection).astype(
-        np.float32
+    assert loader_calls == []
+    torch.testing.assert_close(
+        native["img"], torch.from_numpy(image.transpose(2, 0, 1)[None]).float()
     )
-    np.testing.assert_array_equal(native["projection_mat"].numpy()[0], expected)
 
 
 def test_processor_keeps_official_global_transforms_float64():

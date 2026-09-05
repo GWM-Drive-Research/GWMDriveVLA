@@ -88,6 +88,7 @@ _NUSCENES_STAGE2_ASSETS = _NUSCENES_TRAIN_ASSETS + ("STAGE1_CHECKPOINT",)
 _NUSCENES_INFERENCE_ASSETS = ("VLM", "OCCVAE", "DATA_INFOS")
 _BENCH_TRAIN_ASSETS = ("VLM", "DEEPSPEED")
 _BENCH_STAGE2_ASSETS = _BENCH_TRAIN_ASSETS + ("STAGE1_CHECKPOINT",)
+_BENCH_INFERENCE_ASSETS = ("VLM",)
 
 
 RECIPES: Mapping[str, UniDriveVLARecipe] = MappingProxyType(
@@ -202,6 +203,17 @@ RECIPES: Mapping[str, UniDriveVLARecipe] = MappingProxyType(
                 VLM="Qwen3-VL-2B-Instruct",
                 DEEPSPEED="zero_configs/adam_zero1_bf16.json",
                 STAGE1_CHECKPOINT="released_stage2/checkpoint.pt",
+            ),
+            _recipe(
+                "bench2drive_stage3_2b_inference",
+                "bench2drive",
+                "bench2drive/projects/configs/unidrivevla_b2d_stage2_unified_2b.py",
+                "stage3",
+                "stage2",
+                "released_full_checkpoint",
+                "inference",
+                _BENCH_INFERENCE_ASSETS,
+                VLM="Qwen3-VL-2B-Instruct",
             ),
         )
     }

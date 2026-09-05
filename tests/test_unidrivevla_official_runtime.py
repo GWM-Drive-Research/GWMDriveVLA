@@ -275,6 +275,61 @@ def test_preflight_bench2drive_does_not_require_occvae_or_unused_plan_assets(tmp
     assert set(plan.required_assets) == {det.resolve(), map_anchor.resolve()}
 
 
+def test_preflight_bench2drive_inference_enables_closed_loop_and_full_checkpoint(
+    tmp_path,
+):
+    runtime = _runtime()
+    package_root, _project_root, _config_file, _overlay, work = _make_runtime_tree(
+        tmp_path, flavor="bench2drive"
+    )
+    vlm = _touch(work / "vlm", directory=True)
+    for name in (
+        "weights.safetensors",
+        "config.json",
+        "preprocessor_config.json",
+        "tokenizer_config.json",
+        "tokenizer.json",
+    ):
+        _touch(vlm / name)
+    checkpoint = _touch(work / "UniDriveVLA_Stage3_Bench2Drive_2B.pt")
+    det = _touch(work / "det.npy")
+    map_anchor = _touch(work / "map.npy")
+    official = {
+        "model": {
+            "planning_head": {
+                "pretrained_path": "vlm",
+                "unified_decoder_cfg": {
+                    "det_instance_bank": {"anchor": "det.npy"},
+                    "map_instance_bank": {"anchor": "map.npy"},
+                    "task_select": ["det", "map", "ego"],
+                    "with_close_loop": False,
+                },
+            }
+        }
+    }
+
+    plan = runtime.preflight_runtime(
+        {
+            "RUN": {"MODE": "inference"},
+            "MODEL": _public_model(
+                work,
+                "bench2drive_stage3_2b_inference",
+                assets={"VLM": vlm},
+                checkpoint=checkpoint,
+            ),
+        },
+        distributed=_single(),
+        package_root=package_root,
+        config_loader=lambda _path: official,
+    )
+
+    assert plan.role == "released_full_checkpoint"
+    assert plan.checkpoint == checkpoint.resolve()
+    assert plan.official_config["model"]["planning_head"]["dataset_type"] == "bench2drive"
+    assert plan.official_config["model"]["planning_head"]["unified_decoder_cfg"]["with_close_loop"] is True
+    assert set(plan.required_assets) == {det.resolve(), map_anchor.resolve()}
+
+
 def test_removed_num_gpus_override_fails_before_config_load(tmp_path):
     runtime = _runtime()
     package_root, *_ = _make_runtime_tree(tmp_path)

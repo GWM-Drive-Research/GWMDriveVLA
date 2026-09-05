@@ -243,7 +243,9 @@ class UniDriveVLAOutputAdapter:
         return prediction
 
     def _planning(self, value: Mapping[str, Any], prediction: dict[str, Any]) -> None:
-        planning = value.get("final_planning", value.get("planning"))
+        planning = value.get(
+            "final_planning", value.get("plan_speed_5hz", value.get("planning"))
+        )
         if planning is None:
             return
         trajectory = _array(planning, name="planning", dtype=np.float32)

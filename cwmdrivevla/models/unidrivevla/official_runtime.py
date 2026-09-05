@@ -390,6 +390,9 @@ def preflight_runtime(
             _assign(planning_head, "occworld_vae_path", str(occ))
 
     decoder = _value(planning_head, "unified_decoder_cfg")
+    if flavor == "bench2drive" and not training:
+        _assign(planning_head, "dataset_type", "bench2drive")
+        _assign(decoder, "with_close_loop", True)
     for bank_name, label in (
         ("det_instance_bank", "detection anchor"),
         ("map_instance_bank", "map anchor"),
@@ -438,13 +441,16 @@ def preflight_runtime(
         )
         _assign(official, "load_from", str(checkpoint))
     else:
+        checkpoint_label = (
+            "released Bench2Drive full checkpoint"
+            if role == "released_full_checkpoint"
+            else "released Stage-3 overlay"
+        )
         checkpoint = _require_file(
             _resolve_path(
-                resolved.checkpoint,
-                working_directory,
-                label="released Stage-3 overlay",
+                resolved.checkpoint, working_directory, label=checkpoint_label,
             ),
-            "released Stage-3 overlay",
+            checkpoint_label,
         )
 
     return RuntimePlan(

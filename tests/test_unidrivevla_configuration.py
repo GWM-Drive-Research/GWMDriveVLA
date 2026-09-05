@@ -75,6 +75,14 @@ from cwmdrivevla.utils.config import ModelConfigError
             "stage2",
             "released_stage2_initializer",
         ),
+        (
+            "bench2drive_stage3_2b_inference",
+            "bench2drive",
+            "bench2drive/projects/configs/unidrivevla_b2d_stage2_unified_2b.py",
+            "stage3",
+            "stage2",
+            "released_full_checkpoint",
+        ),
     ],
 )
 def test_recipe_table_resolves_internal_identity_without_mutation(

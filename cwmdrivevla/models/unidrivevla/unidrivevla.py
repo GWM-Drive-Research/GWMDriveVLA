@@ -271,6 +271,13 @@ class UniDriveVLAModel(BaseModel):
             if hasattr(decoder, "_stage1_cache"):
                 decoder._stage1_cache = {}
 
+    def reset_closed_loop(self) -> None:
+        """Reset native temporal banks at an explicit simulator route boundary."""
+
+        self._reset_temporal_state()
+        self._previous_temporal_layout = None
+        self._native_temporal_state_dirty = False
+
     def forward(self, native_batch: Mapping[str, Any]) -> Any:
         if not isinstance(native_batch, Mapping):
             raise TypeError("UniDriveVLA forward expects a native batch mapping")
@@ -372,6 +379,23 @@ class UniDriveVLAModel(BaseModel):
             self.output_adapter.decode(item, sample, meta)
             for item, sample, meta in zip(outputs, samples, metas, strict=True)
         ]
+
+    @torch.no_grad()
+    def infer_closed_loop(
+        self,
+        native_batch: Mapping[str, Any],
+        canonical_batch: Mapping[str, Any],
+    ) -> dict[str, dict[str, Any]]:
+        """Run and decode exactly one simulator frame through the model boundary."""
+
+        predictions = self.get_predictions(
+            self(native_batch), native_batch, canonical_batch
+        )
+        if len(predictions) != 1:
+            raise ValueError(
+                "UniDriveVLA closed-loop inference requires exactly one sample"
+            )
+        return predictions[0]
 
     def get_trainer_defaults(self) -> Mapping[str, Any]:
         defaults: dict[str, Any] = {}
