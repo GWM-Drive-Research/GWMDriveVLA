@@ -83,10 +83,10 @@
 - Test: `tests/simulation/bench2drive/test_policy_contract.py`
 - Test: `tests/simulation/bench2drive/test_control.py`
 
-- [ ] Write failing tests for `sensor_spec`, `reset`, `step`, `close`, route-command generation, PID state reset, and trajectory-to-control conversion.
-- [ ] Implement the common frame/result types and `ClosedLoopPolicy` protocol.
-- [ ] Implement navigation and configurable longitudinal/lateral control shared by both models.
-- [ ] Re-run focused tests and commit.
+- [x] Write failing tests for `sensor_spec`, `reset`, `step`, `close`, route-command generation, PID state reset, and trajectory-to-control conversion.
+- [x] Implement the common frame/result types and `ClosedLoopPolicy` protocol.
+- [x] Implement navigation and configurable longitudinal/lateral control shared by both models.
+- [x] Re-run focused tests and commit.
 
 ## Task 5: DriveMoE policy parity
 
