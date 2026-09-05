@@ -172,6 +172,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-dir", type=Path, default=Path("output/eval"))
     parser.add_argument("--checkpoint", type=Path, help="framework checkpoint")
     parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="validate and print a simulation launch plan without starting it",
+    )
+    parser.add_argument(
         "--predict-only",
         action="store_true",
         help="export predictions without running a scoring protocol",
@@ -252,6 +257,8 @@ def _validated_modes(args: argparse.Namespace, parser: argparse.ArgumentParser):
     experiment_paths = list(args.config or [])
     evaluation_paths = list(args.eval_config or [])
     if args.predictions is not None:
+        if args.dry_run:
+            parser.error("--dry-run is supported only by simulation evaluation")
         if args.predict_only:
             parser.error("--predict-only cannot be used with --predictions")
         if not evaluation_paths:
@@ -263,7 +270,15 @@ def _validated_modes(args: argparse.Namespace, parser: argparse.ArgumentParser):
     else:
         if not experiment_paths:
             parser.error("model evaluation requires at least one --config")
-        if not args.predict_only and not evaluation_paths:
+        experiment_config = load_configs(experiment_paths)
+        from cwmdrivevla.simulation import is_simulation_config
+
+        simulation = is_simulation_config(experiment_config)
+        if simulation and args.predict_only:
+            parser.error("--predict-only is not supported by simulation evaluation")
+        if not simulation and args.dry_run:
+            parser.error("--dry-run is supported only by simulation evaluation")
+        if not simulation and not args.predict_only and not evaluation_paths:
             parser.error("model evaluation requires --eval-config or --predict-only")
     if args.output is not None and args.predictions is None:
         parser.error("--output is supported only by the legacy offline syntax")
@@ -366,10 +381,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
 
+    config = load_configs(experiment_paths)
+    from cwmdrivevla.simulation import is_simulation_config, run_simulation
+
+    if is_simulation_config(config):
+        return run_simulation(
+            config,
+            config_paths=experiment_paths,
+            evaluation_paths=evaluation_paths,
+            output_dir=output_dir,
+            checkpoint=args.checkpoint,
+            argv=command,
+            dry_run=args.dry_run,
+        )
+
     context = initialize_distributed()
     manifest = None
     try:
-        config = load_configs(experiment_paths)
         if context.is_main:
             manifest = build_run_manifest(
                 config,

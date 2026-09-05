@@ -33,11 +33,11 @@
 - Test: `tests/test_model_factory.py`
 - Test: `tests/test_simulation_dispatch.py`
 
-- [ ] Write failing tests for public `build_model`/`build_processor` factories and `EVALUATION.RUNTIME: simulation` dispatch.
-- [ ] Run the focused tests and confirm they fail for the expected missing APIs.
-- [ ] Implement device-aware model/processor construction without creating a trainer, optimizer, dataloader, or scheduler.
-- [ ] Add lazy simulation runtime lookup and route `tools/eval.py` through it only when requested by config.
-- [ ] Re-run focused tests and commit.
+- [x] Write failing tests for public `build_model`/`build_processor` factories and `EVALUATION.RUNTIME: simulation` dispatch.
+- [x] Run the focused tests and confirm they fail for the expected missing APIs.
+- [x] Implement device-aware model/processor construction without creating a trainer, optimizer, dataloader, or scheduler.
+- [x] Add lazy simulation runtime lookup and route `tools/eval.py` through it only when requested by config.
+- [x] Re-run focused tests and commit.
 
 ## Task 2: Worker topology and owned CARLA processes
 
