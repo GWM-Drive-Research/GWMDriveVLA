@@ -484,6 +484,18 @@ class DriveMoEModel(BaseModel):
     def infer_action(self, **native_batch: Any) -> Any:
         return self.native_model.infer_action(**native_batch)
 
+    @torch.no_grad()
+    def infer_closed_loop(self, native_batch: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Return one decoded policy prediction from prepared simulator inputs."""
+
+        output = self.infer_action(**native_batch)
+        predictions = self.get_predictions(output, native_batch)
+        if len(predictions) != 1:
+            raise RuntimeError(
+                f"DriveMoE closed-loop inference expected one sample, got {len(predictions)}"
+            )
+        return predictions[0]
+
     def get_loss(self, output: Any, batch: Any) -> LossResult:
         del batch
         if not isinstance(output, (tuple, list)) or len(output) != 4:

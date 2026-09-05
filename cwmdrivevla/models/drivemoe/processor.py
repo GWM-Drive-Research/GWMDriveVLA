@@ -140,7 +140,7 @@ def _official_augment_image(image: Any, tf: Any) -> Any:
     return tf.image.convert_image_dtype(image, original_dtype, saturate=True)
 
 
-def _official_image_loader(path: str, size: tuple[int, int]) -> torch.Tensor:
+def _official_image_loader(value: Any, size: tuple[int, int]) -> torch.Tensor:
     """Read and augment one image exactly at the official DriveMoE processor boundary."""
 
     try:
@@ -151,7 +151,9 @@ def _official_image_loader(path: str, size: tuple[int, int]) -> torch.Tensor:
         raise RuntimeError(
             "DriveMoE image paths require tensorflow, torchvision, and Pillow"
         ) from exc
-    image = Image.open(path)
+    image = Image.open(value) if isinstance(value, (str, Path)) else Image.fromarray(
+        np.asarray(value, dtype=np.uint8)
+    )
     image = transforms.Resize(size)(image).convert("RGB")
     tensor = torch.tensor(np.asarray(image), dtype=torch.float32)
     tensor = torch.clamp(torch.round(tensor), 0, 255).to(torch.uint8)
@@ -159,11 +161,11 @@ def _official_image_loader(path: str, size: tuple[int, int]) -> torch.Tensor:
     return torch.as_tensor(augmented.numpy().astype(np.uint8))
 
 
-def _to_chw_uint8(value: Any, loader: Callable[[str, tuple[int, int]], Any] | None) -> torch.Tensor:
-    if isinstance(value, (str, Path)):
-        if loader is None:
-            raise ValueError("DriveMoE image paths require the official image loader")
-        value = loader(str(value), (224, 224))
+def _to_chw_uint8(value: Any, loader: Callable[[Any, tuple[int, int]], Any] | None) -> torch.Tensor:
+    if loader is not None:
+        value = loader(value, (224, 224))
+    elif isinstance(value, (str, Path)):
+        raise ValueError("DriveMoE image paths require the official image loader")
     tensor = torch.as_tensor(value)
     if tensor.ndim != 3:
         raise ValueError(f"DriveMoE image must have 3 dimensions, got {tuple(tensor.shape)}")
@@ -181,7 +183,7 @@ class DriveMoEProcessor(BaseProcessor):
         *,
         native_model: Any,
         model_processor: Any,
-        image_loader: Callable[[str, tuple[int, int]], Any] | None = None,
+        image_loader: Callable[[Any, tuple[int, int]], Any] | None = None,
     ) -> None:
         super().__init__(config)
         statistics = self.config.get("STATISTICS") or self.config.get("STATISTICS_PATH")

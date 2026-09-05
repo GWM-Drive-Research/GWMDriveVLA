@@ -96,10 +96,10 @@
 - Modify: `cwmdrivevla/models/drivemoe/drivemoe.py`
 - Test: `tests/simulation/bench2drive/test_drivemoe_policy.py`
 
-- [ ] Encode official sensor layout, image normalization, 11-frame temporal queue, every-other-frame inference cadence, command/speed inputs, and PID output in tests.
-- [ ] Add only the small public inference hooks needed by the policy to the existing DriveMoE model integration.
-- [ ] Implement the framework-owned policy and verify reset removes all cross-route state.
-- [ ] Re-run focused tests and commit.
+- [x] Encode official sensor layout, image normalization, 11-frame temporal queue, every-other-frame inference cadence, command/speed inputs, and PID output in tests.
+- [x] Add only the small public inference hooks needed by the policy to the existing DriveMoE model integration.
+- [x] Implement the framework-owned policy and verify reset removes all cross-route state.
+- [x] Re-run focused tests and commit.
 
 ## Task 6: UniDriveVLA policy parity
 
