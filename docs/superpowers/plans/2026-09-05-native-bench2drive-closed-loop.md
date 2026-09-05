@@ -67,10 +67,10 @@
 - Test: `tests/simulation/bench2drive/test_routes.py`
 - Test: `tests/simulation/bench2drive/test_statistics.py`
 
-- [ ] Write failing fixture-based tests for route XML parsing, scenario JSON loading, sensor packet conversion, infraction capture, and official score formula parity.
-- [ ] Implement the minimal runtime needed by Bench2Drive routes using package-relative framework imports only.
-- [ ] Record upstream provenance and applicable licenses in `NOTICE.md` while keeping implementation owned by this repository.
-- [ ] Re-run focused tests and commit.
+- [x] Write failing fixture-based tests for route XML parsing, scenario JSON loading, sensor packet conversion, infraction capture, and official score formula parity.
+- [x] Implement the minimal runtime needed by Bench2Drive routes using package-relative framework imports only.
+- [x] Record upstream provenance and applicable licenses in `NOTICE.md` while keeping implementation owned by this repository.
+- [x] Re-run focused tests and commit.
 
 ## Task 4: Common closed-loop policy, navigation, and control
 
