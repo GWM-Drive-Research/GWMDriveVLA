@@ -124,11 +124,11 @@
 - Test: `tests/simulation/bench2drive/test_runner.py`
 - Test: `tests/simulation/bench2drive/test_results.py`
 
-- [ ] Write failing tests for worker completion markers, restart/resume behavior, failure propagation, deterministic merge, duplicate rejection, missing-route rejection, and one-time scoring on global rank zero.
-- [ ] Implement one worker process per local GPU without `torchrun`, with deterministic route ownership and unique output files.
-- [ ] Convert runtime statistics to the canonical `predictions.closed_loop` JSONL schema expected by the existing evaluator.
-- [ ] Wait for all configured workers, merge route records, and invoke `Bench2DriveClosedLoopEvaluator` automatically.
-- [ ] Re-run focused tests and commit.
+- [x] Write failing tests for worker completion markers, restart/resume behavior, failure propagation, deterministic merge, duplicate rejection, missing-route rejection, and one-time scoring on global rank zero.
+- [x] Implement one worker process per local GPU without `torchrun`, with deterministic route ownership and unique output files.
+- [x] Convert runtime statistics to the canonical `predictions.closed_loop` JSONL schema expected by the existing evaluator.
+- [x] Wait for all configured workers, merge route records, and invoke `Bench2DriveClosedLoopEvaluator` automatically.
+- [x] Re-run focused tests and commit.
 
 ## Task 8: YAML configs and cluster launchers
 
@@ -141,11 +141,11 @@
 - Modify: `scripts/lib/cluster_eval.sh`
 - Modify: `tests/test_cluster_eval_scripts.py`
 
-- [ ] Write failing launcher tests requiring scheduler variables, external CARLA root, checkpoint/route validation, two distinct closed-loop scripts, no `torchrun`, no `third_party`, and a final metrics path.
-- [ ] Add complete experiment YAMLs, including model, checkpoint, routes, scenarios, CARLA root, ports, timeouts, output, and closed-loop metric config.
-- [ ] Add cluster launchers that support `NNODES`, `NODE_RANK`, `GPU_PER_NODE`, `MASTER_ADDR`, and a shared run directory while launching one local worker per GPU.
-- [ ] Add and test `--dry-run` asset validation and worker-plan output.
-- [ ] Re-run focused tests and commit.
+- [x] Write failing launcher tests requiring scheduler variables, external CARLA root, checkpoint/route validation, two distinct closed-loop scripts, no `torchrun`, no `third_party`, and a final metrics path.
+- [x] Add complete experiment YAMLs, including model, checkpoint, routes, CARLA root, ports, timeouts, output, and closed-loop metric config.
+- [x] Add cluster launchers that support `NNODES`, `NODE_RANK`, `GPU_PER_NODE`, `MASTER_ADDR`, and a shared run directory while launching one local worker per GPU.
+- [x] Add and test `--dry-run` asset validation and worker-plan output.
+- [x] Re-run focused tests and commit.
 
 ## Task 9: Documentation and server validation
 
@@ -156,18 +156,18 @@
 - Create: `docs/BENCH2DRIVE_CLOSED_LOOP.md`
 - Create: `docs/experiments/2026-09-05-bench2drive-closed-loop-smoke.md`
 
-- [ ] Document CARLA 0.9.15 external installation, Python API compatibility, required data/checkpoints, single-node eight-GPU and multi-node commands, outputs, resume behavior, and failure diagnosis.
-- [ ] Audit tracked runtime files for forbidden `third_party` and `GWMDriveVLAv1` references outside provenance documentation.
-- [ ] Sync the feature branch to the development server without modifying the old `GWMDriveVLAv1` tree.
-- [ ] Run dry-run validation for both configs in the target Conda environment.
-- [ ] Run two-GPU sampled closed-loop smoke evaluation for DriveMoE and UniDriveVLA and record exact commands, route counts, output paths, metrics, and failures.
-- [ ] Run the full server test suite, review the diff, and only then prepare the branch for remote publication.
+- [x] Document CARLA 0.9.15 external installation, Python API compatibility, required data/checkpoints, single-node eight-GPU and multi-node commands, outputs, resume behavior, and failure diagnosis.
+- [x] Audit tracked runtime files for forbidden `third_party` and `GWMDriveVLAv1` references outside provenance documentation.
+- [x] Sync the feature branch to the development server without modifying the old `GWMDriveVLAv1` tree.
+- [x] Run dry-run validation for both configs in the target Conda environment.
+- [x] Run two-GPU sampled closed-loop smoke evaluation for DriveMoE and UniDriveVLA and record exact commands, route counts, output paths, metrics, and failures.
+- [x] Run the full server test suite, review the diff, and only then prepare the branch for remote publication.
 
 ## Definition of Done
 
-- [ ] Both shell scripts start multi-GPU closed-loop evaluation through `tools/eval.py`.
-- [ ] Removing or renaming the repository `third_party/` directory does not break either dry-run or runtime imports.
-- [ ] Framework checkpoint loaders build official DriveMoE and UniDriveVLA weights.
-- [ ] All assigned routes produce exactly one canonical record and rank zero writes one metrics file.
-- [ ] Two-GPU server smoke tests and the full framework test suite pass.
-- [ ] Experiment evidence is committed and no unrelated or generated output is included.
+- [x] Both shell scripts start multi-GPU closed-loop evaluation through `tools/eval.py`.
+- [x] Removing or renaming the repository `third_party/` directory does not break either dry-run or runtime imports.
+- [x] Framework checkpoint loaders build official DriveMoE and UniDriveVLA weights.
+- [x] All assigned routes produce exactly one canonical record and rank zero writes one metrics file.
+- [x] Two-GPU server smoke tests and the full framework test suite pass.
+- [x] Experiment evidence is committed and no unrelated or generated output is included.

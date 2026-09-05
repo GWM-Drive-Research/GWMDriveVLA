@@ -118,7 +118,7 @@ class UniDriveVLAClosedLoopPolicy(ClosedLoopPolicy):
         reset_model = getattr(self.model, "reset_closed_loop", None)
         if callable(reset_model):
             reset_model()
-        plan = self._route.get("waypoint_plan_gps") or self._route.get("global_plan_gps")
+        plan = self._route.get("global_plan_gps") or self._route.get("waypoint_plan_gps")
         if plan is None:
             self._planner = None
         else:

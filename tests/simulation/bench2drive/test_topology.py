@@ -19,7 +19,7 @@ def test_topology_computes_global_worker_ids_and_deterministic_route_shards():
     assert topology.world_size == 8
     assert worker.local_worker_id == 2
     assert worker.global_worker_id == 6
-    assert worker.rpc_port == 30012
+    assert worker.rpc_port == 30018
     assert worker.traffic_manager_port == 50006
     assert worker.shard(tuple(f"route-{index}" for index in range(19))) == (
         "route-6",
@@ -43,6 +43,22 @@ def test_topology_reads_scheduler_environment_without_torchrun(monkeypatch):
     assert topology.node_rank == 2
     assert topology.workers_per_node == 8
     assert topology.worker(0).global_worker_id == 16
+
+
+def test_topology_reserves_three_consecutive_carla_ports_per_worker():
+    topology = ClusterTopology(
+        num_nodes=1,
+        node_rank=0,
+        workers_per_node=2,
+        rpc_port_base=30000,
+        traffic_manager_port_base=50000,
+    )
+
+    first = topology.worker(0)
+    second = topology.worker(1)
+    assert set(range(first.rpc_port, first.rpc_port + 3)).isdisjoint(
+        range(second.rpc_port, second.rpc_port + 3)
+    )
 
 
 @pytest.mark.parametrize(

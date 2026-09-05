@@ -15,6 +15,16 @@ cwmdrivevla-eval = "cwmdrivevla.evaluation.cli:main"
 [project.optional-dependencies]
 data = ["Pillow>=9", "PyYAML>=6", "torch>=2"]
 evaluation = ["nuscenes-devkit>=1.1.11", "scikit-image>=0.21", "scipy>=1.11"]
+simulation = [
+    "py-trees==0.8.3",
+    "networkx>=2.8",
+    "Shapely>=1.7",
+    "ephem>=4",
+    "tabulate>=0.9",
+    "simple-watchdog-timer>=0.1",
+    "scipy>=1.11",
+    "six>=1.16",
+]
 
 [tool.setuptools]
 include-package-data = true
@@ -26,3 +36,6 @@ cwmdrivevla = ["**/*.yaml", "**/*.yml", "**/*.json", "**/*.txt", "**/*.txt.gz", 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["cwmdrivevla*", "cfgs*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -211,6 +211,9 @@ tempCodeRunnerFile.py
 # Machine-specific dataset, checkpoint, and cluster overrides
 cfgs/local/
 
+# Generated experiment predictions, worker records, logs, and metrics
+output/
+
 # Ruff stuff:
 .ruff_cache/
 

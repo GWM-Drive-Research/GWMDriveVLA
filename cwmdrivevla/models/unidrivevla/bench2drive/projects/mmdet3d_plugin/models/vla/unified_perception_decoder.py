@@ -16,6 +16,8 @@ import math
 import numpy as np
 import torch
 import torch.nn as nn
+
+from cwmdrivevla.models.unidrivevla.tensor_utils import align_floating_input
 from mmcv.cnn import Linear
 from mmcv.cnn.bricks.registry import (
     ATTENTION,
@@ -604,6 +606,7 @@ class UnifiedPerceptionDecoder(BaseModule):
                 gen_sineembed_for_position(motion_anchor[..., -1, :])
             )
             motion_query = motion_mode_query + (det_feat + det_anchor_embed).unsqueeze(2)
+            motion_query = align_floating_input(motion_query, self.motion_refine[0])
             motion_cls_s1, motion_reg_s1 = self.motion_refine[0](motion_query)
 
             best_mode = motion_cls_s1.argmax(dim=-1)
@@ -953,7 +956,11 @@ class UnifiedPerceptionDecoder(BaseModule):
                     if motion_enhanced is not None:
                         motion_base = motion_base + motion_enhanced
                     motion_query = motion_mode_query + motion_base.unsqueeze(2)
-                    m_cls, m_reg = self.motion_refine[1 + (refine_i - self.num_stage1_layers)](motion_query)
+                    motion_refiner = self.motion_refine[
+                        1 + (refine_i - self.num_stage1_layers)
+                    ]
+                    motion_query = align_floating_input(motion_query, motion_refiner)
+                    m_cls, m_reg = motion_refiner(motion_query)
                     motion_cls_list.append(m_cls)
                     motion_reg_list.append(m_reg)
 

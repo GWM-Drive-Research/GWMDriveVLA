@@ -43,42 +43,38 @@ dispatches to the simulator backend when `EVALUATION.MODE` is `closed_loop`.
 ```text
 cwmdrivevla/
   simulation/
-    __init__.py
-    contracts.py
-    process.py
     bench2drive/
-      __init__.py
       runner.py
-      worker.py
-      routes.py
-      sensors.py
-      agent.py
+      topology.py
+      carla_process.py
+      results.py
+      navigation.py
       control.py
-      result_adapter.py
-      leaderboard/
-        evaluator.py
-        route_indexer.py
-        scenario_manager.py
+      policies/
+        base.py
+        drivemoe.py
+        unidrivevla.py
+      runtime/
+        agent.py
+        leaderboard.py
+        routes.py
+        sensors.py
         statistics.py
-        scenarios/
-        srunner/
-  models/
-    drivemoe/
-      closed_loop_policy.py
-    unidrivevla/
-      closed_loop_policy.py
+        vendor.py
+        _vendor/
+          leaderboard/
+          scenario_runner/
 
 cfgs/
-  evaluation/bench2drive/
-    drivemoe_closed_loop.yaml
-    unidrivevla_closed_loop.yaml
+  drivemoe/bench2drive_closed_loop.yaml
+  unidrivevla/bench2drive_closed_loop.yaml
 
 scripts/
   eval_drivemoe_bench2drive_closed_loop.sh
   eval_unidrivevla_bench2drive_closed_loop.sh
 ```
 
-`leaderboard/` contains the minimal Bench2Drive protocol runtime needed to load
+`runtime/_vendor/` contains the pinned MIT Bench2Drive protocol runtime needed to load
 routes, construct scenarios, attach sensors, tick the world, record infractions,
 and write route statistics. It is packaged as CWMDriveVLA code, with upstream
 provenance and license notices preserved. It has no path fallback to an external
@@ -92,8 +88,9 @@ The unified configuration adds a closed-loop block:
 
 ```yaml
 EVALUATION:
+  RUNTIME: simulation
+  SIMULATOR: bench2drive
   MODE: closed_loop
-  BACKEND: bench2drive
 
 SIMULATOR:
   NAME: carla
@@ -106,12 +103,8 @@ SIMULATOR:
 
 CLOSED_LOOP:
   ROUTES: /path/to/bench2drive220.xml
-  SCENARIOS: /path/to/bench2drive_scenarios.json
-  ROUTE_METADATA: /path/to/route_metadata.json
-  OUTPUT_DIR: output/bench2drive
   RESUME: true
   REPETITIONS: 1
-  TASKS_PER_GPU: 1
 ```
 
 Machine paths belong in `cfgs/local/*.yaml` overrides and are not committed as
@@ -164,14 +157,14 @@ global_worker_count = NNODES * GPU_PER_NODE
 ```
 
 Routes are sorted by route ID and divided deterministically across all global
-workers. `TASKS_PER_GPU` optionally creates multiple sequential route shards per
-GPU; it never starts multiple model processes on the same GPU concurrently by
-default. Each active worker receives unique ports derived from the job-scoped
-base ports and global worker ID.
+workers. Each GPU owns one model process and runs its assigned routes
+sequentially. Each active worker receives unique ports derived from the
+job-scoped base ports and global worker ID; three consecutive CARLA ports are
+reserved per worker, plus one traffic-manager port.
 
 Each worker performs the following lifecycle:
 
-1. Validate its CARLA executable, route files, annotations, model config, and
+1. Validate its CARLA executable, route XML, model config, and
    checkpoint before starting a process.
 2. Start one headless CARLA server in its own process group.
 3. Wait for the RPC port to become ready with a bounded timeout.
@@ -209,8 +202,8 @@ runs the existing `Bench2DriveClosedLoopEvaluator`. The final output contains:
 - canonical `predictions.jsonl`;
 - per-worker logs and route result files;
 - framework `metrics/index.json` and metric JSON;
-- a run manifest containing configs, checkpoint metadata, route coverage,
-  worker/GPU/port assignments, failures, and simulator version.
+- the deterministic launch plan printed at completion, including route count,
+  worker/GPU/port assignments, configuration signature, and output paths.
 
 Scoring is performed once by rank zero after all required routes finish. It does
 not reserve an extra GPU because the official closed-loop aggregation is scalar

@@ -29,6 +29,7 @@ def test_canonical_route_record_matches_closed_loop_evaluator_contract():
     record = canonical_route_record(
         _statistics("route-2"),
         telemetry={"acceleration": [[0, 0, 0]]},
+        route_metadata={"scenario_type": "Accident", "junction_completion": 0.5},
     )
 
     route = record["predictions"]["closed_loop"]
@@ -39,6 +40,10 @@ def test_canonical_route_record_matches_closed_loop_evaluator_contract():
         "score_composed": 100.0,
     }
     assert route["telemetry"]["acceleration"] == [[0, 0, 0]]
+    assert route["route_metadata"] == {
+        "scenario_type": "Accident",
+        "junction_completion": 0.5,
+    }
 
 
 def test_worker_results_are_atomic_resumable_and_merge_in_route_order(tmp_path):
@@ -104,4 +109,3 @@ def test_worker_merge_rejects_duplicates_missing_routes_and_stale_signature(tmp_
             expected_route_ids=("route-1",),
             signature="different",
         )
-

@@ -65,7 +65,10 @@ def test_owned_process_stops_only_its_started_process_group(
         "Popen",
         lambda *args, **kwargs: popen_calls.append((args, kwargs)) or fake,
     )
-    monkeypatch.setattr(carla_process, "_port_is_open", lambda *_args: True)
+    port_checks = iter((False, False, False, True))
+    monkeypatch.setattr(
+        carla_process, "_port_is_open", lambda *_args: next(port_checks)
+    )
     monkeypatch.setattr(carla_process.os, "getpgid", lambda pid: pid + 10)
     monkeypatch.setattr(
         carla_process.os,
@@ -83,7 +86,10 @@ def test_owned_process_stops_only_its_started_process_group(
 
     assert len(popen_calls) == 1
     assert popen_calls[0][1]["start_new_session"] is True
-    assert signals and all(process_group == 4331 for process_group, _ in signals)
+    assert signals == [
+        (4331, carla_process.signal.SIGTERM),
+        (4331, carla_process.signal.SIGKILL),
+    ]
     assert fake.wait_calls
 
 
@@ -104,8 +110,33 @@ def test_owned_process_reports_early_exit_and_readiness_timeout(
 
     with pytest.raises(RuntimeError, match="exited with code 17"):
         process.start()
+    assert process.process is None
 
 
 def test_build_carla_command_requires_executable(tmp_path):
     with pytest.raises(FileNotFoundError, match="CarlaUE4.sh"):
         build_carla_command(tmp_path, rpc_port=30000)
+
+
+def test_owned_process_rejects_preexisting_carla_port_before_launch(
+    tmp_path, monkeypatch
+):
+    executable = tmp_path / "CarlaUE4.sh"
+    executable.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(
+        carla_process,
+        "_port_is_open",
+        lambda _host, port: port == 30002,
+    )
+    monkeypatch.setattr(
+        carla_process.subprocess,
+        "Popen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("must not launch over a preexisting CARLA port")
+        ),
+    )
+
+    process = OwnedCarlaProcess(carla_root=tmp_path, rpc_port=30000)
+
+    with pytest.raises(RuntimeError, match="30002.*already in use"):
+        process.start()

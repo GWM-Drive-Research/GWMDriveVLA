@@ -106,6 +106,11 @@ python tools/eval.py \
   --output-dir output/drivemoe_open_loop
 ```
 
+Official Bench2Drive closed-loop evaluation for DriveMoE and UniDriveVLA uses
+the same `tools/eval.py` entry through cluster helpers that own one CARLA 0.9.15
+server per GPU and score automatically. See the
+[Bench2Drive closed-loop guide](docs/BENCH2DRIVE_CLOSED_LOOP.md).
+
 `tools/eval.py` always writes reusable canonical records before scoring. Use
 `--predict-only` when no metric is wanted, or `--predictions` with one or more
 `--eval-config` arguments to rescore an existing record file. `--checkpoint`
@@ -151,7 +156,9 @@ GWM-Drive-VLA/
 
 Supported experiment routes, required checkpoints, dependency boundaries, and
 reproduction checklists are documented in the
-[model zoo](docs/1.model_zoo.md). Dataset, simulator, checkpoint, and
+[model zoo](docs/1.model_zoo.md). The current development-server locations are
+recorded separately in the
+[experiment path inventory](docs/EXPERIMENT_PATHS_AND_ASSETS.md). Dataset, simulator, checkpoint, and
 pretrained-model assets are not redistributed unless their upstream terms
 explicitly permit it.
 

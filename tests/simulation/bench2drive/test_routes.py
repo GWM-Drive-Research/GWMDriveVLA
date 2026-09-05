@@ -4,7 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from cwmdrivevla.simulation.bench2drive.runtime.routes import parse_routes
+from cwmdrivevla.simulation.bench2drive.runtime.routes import (
+    official_route_result_id,
+    parse_routes,
+)
 from cwmdrivevla.simulation.bench2drive.runtime.scenario import load_scenario_annotations
 
 
@@ -67,6 +70,11 @@ def test_parse_routes_supports_explicit_route_subset_and_rejects_duplicates(tmp_
     )
     with pytest.raises(ValueError, match="duplicate route id"):
         parse_routes(source)
+
+
+def test_official_route_result_id_matches_bench2drive_leaderboard():
+    assert official_route_result_id("1711") == "RouteScenario_1711_rep0"
+    assert official_route_result_id("1711", repetition=2) == "RouteScenario_1711_rep2"
 
 
 def test_load_scenario_annotations_normalizes_town_mapping(tmp_path):

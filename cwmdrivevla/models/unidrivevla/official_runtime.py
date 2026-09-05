@@ -193,7 +193,15 @@ def _restore_import_state(
             and str(origin).endswith(tuple(importlib.machinery.EXTENSION_SUFFIXES))
         )
         if not extension_backed:
-            for raw_directory in getattr(module, "__path__", ()):
+            try:
+                package_directories = tuple(getattr(module, "__path__", ()))
+            except (KeyError, RuntimeError):
+                # A failed namespace-package import can leave a dynamic
+                # _NamespacePath whose parent has already disappeared from
+                # sys.modules.  Such a partial package is a rollback target,
+                # not evidence of a native extension that must be retained.
+                package_directories = ()
+            for raw_directory in package_directories:
                 try:
                     extension_backed = any(
                         child.is_file()

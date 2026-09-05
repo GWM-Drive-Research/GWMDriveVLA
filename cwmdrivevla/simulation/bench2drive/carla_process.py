@@ -10,6 +10,8 @@ import subprocess
 import time
 from typing import Any
 
+from .topology import CARLA_PORTS_PER_WORKER
+
 
 def build_carla_command(
     carla_root: str | Path,
@@ -70,11 +72,18 @@ class OwnedCarlaProcess:
         self.shutdown_timeout_seconds = float(shutdown_timeout_seconds)
         self.log_path = Path(log_path).expanduser() if log_path is not None else None
         self.process: subprocess.Popen[Any] | None = None
+        self._process_group_id: int | None = None
         self._log_handle: Any = None
 
     def start(self) -> "OwnedCarlaProcess":
         if self.process is not None:
             raise RuntimeError("CARLA process has already been started")
+        for port in range(self.rpc_port, self.rpc_port + CARLA_PORTS_PER_WORKER):
+            if _port_is_open(self.host, port):
+                raise RuntimeError(
+                    f"CARLA port {port} is already in use; refusing to attach to "
+                    "a process this worker does not own"
+                )
         output: Any = subprocess.DEVNULL
         if self.log_path is not None:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,11 +96,19 @@ class OwnedCarlaProcess:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
+        if os.name == "posix":
+            try:
+                self._process_group_id = os.getpgid(self.process.pid)
+            except ProcessLookupError:
+                # start_new_session=True makes the launcher PID the process-group
+                # ID.  Retain it even if the launcher exits before this lookup so
+                # stop() can still reap an inherited CARLA child.
+                self._process_group_id = self.process.pid
         deadline = time.monotonic() + self.startup_timeout_seconds
         while True:
             return_code = self.process.poll()
             if return_code is not None:
-                self._close_log()
+                self.stop()
                 raise RuntimeError(
                     f"CARLA on port {self.rpc_port} exited with code {return_code} "
                     "before becoming ready"
@@ -114,19 +131,31 @@ class OwnedCarlaProcess:
         try:
             if process.poll() is None:
                 if os.name == "posix":
-                    os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+                    assert self._process_group_id is not None
+                    try:
+                        os.killpg(self._process_group_id, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
                 else:
                     process.terminate()
                 try:
                     process.wait(timeout=self.shutdown_timeout_seconds)
                 except subprocess.TimeoutExpired:
-                    if os.name == "posix":
-                        os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-                    else:
+                    if os.name != "posix":
                         process.kill()
-                    process.wait(timeout=self.shutdown_timeout_seconds)
+            if os.name == "posix" and self._process_group_id is not None:
+                # CarlaUE4.sh may exit after SIGTERM while its UE4 child ignores
+                # the signal.  Always reap the owned session with SIGKILL after
+                # giving it the graceful shutdown window.
+                try:
+                    os.killpg(self._process_group_id, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if process.poll() is None:
+                process.wait(timeout=self.shutdown_timeout_seconds)
         finally:
             self.process = None
+            self._process_group_id = None
             self._close_log()
 
     def _close_log(self) -> None:

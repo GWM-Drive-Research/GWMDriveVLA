@@ -31,6 +31,7 @@ def canonical_route_record(
     statistics: RouteStatistics | Mapping[str, Any],
     *,
     telemetry: Mapping[str, Any] | None = None,
+    route_metadata: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Convert framework route statistics to the evaluator's canonical record."""
 
@@ -58,6 +59,9 @@ def canonical_route_record(
         "infractions": _jsonable(raw.get("infractions", {})),
         "meta": _jsonable(raw.get("meta", {})),
         "telemetry": _jsonable(telemetry if telemetry is not None else raw.get("telemetry", {})),
+        "route_metadata": _jsonable(
+            route_metadata if route_metadata is not None else raw.get("route_metadata", {})
+        ),
     }
     return {"sample_id": route_id, "predictions": {"closed_loop": route}}
 

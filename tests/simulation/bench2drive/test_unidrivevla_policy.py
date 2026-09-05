@@ -137,3 +137,28 @@ def test_unidrivevla_policy_reset_clears_model_and_pid_temporal_state():
     assert model.resets == 2
     assert policy.controller.turn_controller.integral == 0.0
     assert policy.previous_steer == 0.0
+
+
+def test_unidrivevla_uses_official_downsampled_global_plan_not_drivemoe_hack():
+    policy = UniDriveVLAClosedLoopPolicy(_Model(), _Processor(), jpeg_quality=None)
+    global_plan = [
+        ({"lat": 42.0, "lon": 2.0}, 4),
+        ({"lat": 42.0001, "lon": 2.0001}, 4),
+    ]
+    waypoint_plan = [
+        ({"lat": 42.0, "lon": 2.0}, 4),
+        ({"lat": 42.00005, "lon": 2.00005}, 4),
+        ({"lat": 42.0001, "lon": 2.0001}, 4),
+    ]
+
+    policy.reset(
+        {
+            "route_id": "route-1",
+            "global_plan_gps": global_plan,
+            "waypoint_plan_gps": waypoint_plan,
+            "latitude_reference": 42.0,
+            "longitude_reference": 2.0,
+        }
+    )
+
+    assert len(policy._planner.route) == len(global_plan)

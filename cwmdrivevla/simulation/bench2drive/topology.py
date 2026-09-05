@@ -8,6 +8,7 @@ from typing import TypeVar
 
 
 T = TypeVar("T")
+CARLA_PORTS_PER_WORKER = 3
 
 
 def _environment_integer(name: str, default: int) -> int:
@@ -60,7 +61,13 @@ class ClusterTopology:
         if not 1 <= self.traffic_manager_port_base <= 65535:
             raise ValueError("traffic-manager port base must be in [1, 65535]")
         final_worker = self.world_size - 1
-        if self.rpc_port_base + 2 * final_worker + 1 > 65535:
+        if (
+            self.rpc_port_base
+            + CARLA_PORTS_PER_WORKER * final_worker
+            + CARLA_PORTS_PER_WORKER
+            - 1
+            > 65535
+        ):
             raise ValueError("RPC port allocation exceeds 65535")
         if self.traffic_manager_port_base + final_worker > 65535:
             raise ValueError("traffic-manager port allocation exceeds 65535")
@@ -80,7 +87,7 @@ class ClusterTopology:
             local_worker_id=local_worker_id,
             global_worker_id=global_worker_id,
             world_size=self.world_size,
-            rpc_port=self.rpc_port_base + 2 * global_worker_id,
+            rpc_port=self.rpc_port_base + CARLA_PORTS_PER_WORKER * global_worker_id,
             traffic_manager_port=self.traffic_manager_port_base + global_worker_id,
         )
 
@@ -109,4 +116,4 @@ class ClusterTopology:
         )
 
 
-__all__ = ["ClusterTopology", "WorkerAssignment"]
+__all__ = ["CARLA_PORTS_PER_WORKER", "ClusterTopology", "WorkerAssignment"]

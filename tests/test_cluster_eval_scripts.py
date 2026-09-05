@@ -103,6 +103,73 @@ printf '%s|%s|%s|%s|%s' "$GPU_PER_NODE" "$NNODES" "$NODE_RANK" "$MASTER_ADDR" "$
                 self.assertIn("LOCAL_CONFIG=${LOCAL_CONFIG:-$REPO/cfgs/local/", text)
                 self.assertIn('--config "$LOCAL_CONFIG"', text)
 
+    def test_bench2drive_closed_loop_launchers_use_process_isolated_workers(self) -> None:
+        expected = {
+            "eval_drivemoe_bench2drive_closed_loop.sh": (
+                "cwmdrivevla-drivemoe",
+                "cfgs/drivemoe/bench2drive_closed_loop.yaml",
+            ),
+            "eval_unidrivevla_bench2drive_closed_loop.sh": (
+                "cwmdrivevla-unidrivevla",
+                "cfgs/unidrivevla/bench2drive_closed_loop.yaml",
+            ),
+        }
+        for name, (environment, experiment) in expected.items():
+            with self.subTest(script=name):
+                text = _script(name)
+                self.assertIn('source "$SCRIPT_DIR/lib/cluster_eval.sh"', text)
+                self.assertIn("configure_cluster_eval", text)
+                self.assertIn(f"conda activate {environment}", text)
+                self.assertIn(f"--config {experiment}", text)
+                self.assertIn('--config "$LOCAL_CONFIG"', text)
+                self.assertIn("tools/eval.py", text)
+                self.assertIn("DRY_RUN", text)
+                self.assertNotIn("torchrun", text)
+                self.assertNotIn("--nproc_per_node", text)
+                self.assertNotIn("third_party", text)
+                self.assertNotIn("GWMDriveVLAv1", text)
+                if name.startswith("eval_unidrivevla"):
+                    self.assertIn("deformable_aggregation_ext", text)
+                    self.assertIn("build_unidrivevla_bench2drive_ops.sh", text)
+
+    def test_closed_loop_public_configs_are_framework_owned(self) -> None:
+        for path in (
+            ROOT / "cfgs/drivemoe/bench2drive_closed_loop.yaml",
+            ROOT / "cfgs/unidrivevla/bench2drive_closed_loop.yaml",
+        ):
+            with self.subTest(config=path.name):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("RUNTIME: simulation", text)
+                self.assertIn("SIMULATOR: bench2drive", text)
+                self.assertIn("MODE: closed_loop", text)
+                self.assertIn("ROUTE_METADATA: auto", text)
+                self.assertNotIn("SCENARIOS:", text)
+                self.assertNotIn("third_party", text)
+                self.assertNotIn("GWMDriveVLAv1", text)
+
+    def test_bench2drive_runtime_dependencies_are_declared(self) -> None:
+        text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn("simulation = [", text)
+        for dependency in (
+            "py-trees",
+            "networkx",
+            "Shapely",
+            "ephem",
+            "tabulate",
+            "simple-watchdog-timer",
+            "scipy",
+        ):
+            self.assertIn(dependency, text)
+
+    def test_unidrivevla_extension_builder_uses_new_framework_source(self) -> None:
+        text = _script("build_unidrivevla_bench2drive_ops.sh")
+        self.assertIn("cwmdrivevla/models/unidrivevla/bench2drive", text)
+        self.assertIn("setup.py build_ext --inplace", text)
+        self.assertIn("TORCH_CUDA_ARCH_LIST", text)
+        self.assertIn("MAX_JOBS", text)
+        self.assertNotIn("third_party", text)
+        self.assertNotIn("GWMDriveVLAv1", text)
+
 
 if __name__ == "__main__":
     unittest.main()

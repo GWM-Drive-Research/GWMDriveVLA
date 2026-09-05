@@ -9,6 +9,7 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
+import signal
 import time
 from typing import Any
 
@@ -25,8 +26,8 @@ from .results import (
     write_predictions,
     write_worker_results,
 )
-from .runtime.routes import RouteDefinition, parse_routes
-from .topology import ClusterTopology, WorkerAssignment
+from .runtime.routes import RouteDefinition, official_route_result_id, parse_routes
+from .topology import CARLA_PORTS_PER_WORKER, ClusterTopology, WorkerAssignment
 
 
 def _mapping(value: Any, name: str) -> Mapping[str, Any]:
@@ -46,8 +47,29 @@ def _required_path(value: Any, name: str, *, directory: bool = False) -> Path:
     return path
 
 
-def _sorted_routes(path: Path) -> tuple[RouteDefinition, ...]:
-    return tuple(sorted(parse_routes(path), key=lambda route: route.route_id))
+def _sorted_routes(
+    path: Path, route_ids: Sequence[str] | None = None
+) -> tuple[RouteDefinition, ...]:
+    selected = None if route_ids is None else tuple(str(value) for value in route_ids)
+    return tuple(
+        sorted(
+            parse_routes(path, route_ids=selected),
+            key=lambda route: route.route_id,
+        )
+    )
+
+
+def _route_result_ids(
+    routes: Sequence[RouteDefinition], repetitions: int
+) -> list[str]:
+    count = int(repetitions)
+    if count <= 0:
+        raise ValueError("CLOSED_LOOP.REPETITIONS must be positive")
+    return [
+        official_route_result_id(route.route_id, repetition=repetition)
+        for route in routes
+        for repetition in range(count)
+    ]
 
 
 def _effective_config(config: Mapping[str, Any], checkpoint: Path | None) -> dict[str, Any]:
@@ -58,7 +80,7 @@ def _effective_config(config: Mapping[str, Any], checkpoint: Path | None) -> dic
     return value
 
 
-def _signature(config: Mapping[str, Any], routes_path: Path, scenarios_path: Path) -> str:
+def _signature(config: Mapping[str, Any], routes_path: Path) -> str:
     def identity(path: Path) -> dict[str, Any]:
         stat = path.stat()
         return {"path": str(path), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
@@ -66,7 +88,6 @@ def _signature(config: Mapping[str, Any], routes_path: Path, scenarios_path: Pat
     payload = {
         "config": config,
         "routes": identity(routes_path),
-        "scenarios": identity(scenarios_path),
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
@@ -94,7 +115,10 @@ def _plan(
                 local_worker_id=local_worker_id,
                 global_worker_id=global_worker_id,
                 world_size=topology.world_size,
-                rpc_port=topology.rpc_port_base + 2 * global_worker_id,
+                rpc_port=(
+                    topology.rpc_port_base
+                    + CARLA_PORTS_PER_WORKER * global_worker_id
+                ),
                 traffic_manager_port=topology.traffic_manager_port_base + global_worker_id,
             )
             result.append(
@@ -140,6 +164,49 @@ def _gpu_environment(local_worker_id: int) -> None:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(local_worker_id)
 
 
+def _termination_handler(signum: int, _frame: Any) -> None:
+    """Turn scheduler cancellation into a single cleanup-safe interrupt."""
+
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    name = signal.Signals(signum).name
+    raise KeyboardInterrupt(name)
+
+
+def _install_termination_handlers() -> dict[signal.Signals, Any]:
+    previous = {
+        signum: signal.getsignal(signum)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
+    for signum in previous:
+        signal.signal(signum, _termination_handler)
+    return previous
+
+
+def _restore_termination_handlers(previous: Mapping[signal.Signals, Any]) -> None:
+    for signum, handler in previous.items():
+        signal.signal(signum, handler)
+
+
+def _stop_processes(
+    processes: Sequence[multiprocessing.Process], *, timeout_seconds: float = 60.0
+) -> None:
+    """Ask workers to unwind their CARLA contexts, then reap stragglers."""
+
+    for process in processes:
+        if process.is_alive():
+            process.terminate()
+    deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+    for process in processes:
+        if process.is_alive():
+            process.join(timeout=max(0.0, deadline - time.monotonic()))
+    for process in processes:
+        if process.is_alive():
+            process.kill()
+    for process in processes:
+        process.join()
+
+
 def _execute_worker(
     config: Mapping[str, Any],
     *,
@@ -153,8 +220,9 @@ def _execute_worker(
     route_executor: Callable[..., Sequence[Any]] = _default_route_executor,
     carla_factory: Callable[..., Any] = OwnedCarlaProcess,
 ) -> None:
-    route_ids = [route.route_id for route in routes]
     closed_loop = _mapping(config.get("CLOSED_LOOP"), "CLOSED_LOOP")
+    repetitions = int(closed_loop.get("REPETITIONS", 1))
+    route_ids = _route_result_ids(routes, repetitions)
     if bool(closed_loop.get("RESUME", True)):
         cached = resumable_worker_results(
             output_dir,
@@ -192,18 +260,26 @@ def _execute_worker(
         ):
             outcomes = route_executor(
                 routes=tuple(routes),
-                scenarios_path=Path(str(closed_loop["SCENARIOS"])),
+                routes_path=Path(str(closed_loop["ROUTES"])),
                 policy=policy,
                 host=str(simulator.get("HOST", "127.0.0.1")),
                 rpc_port=worker.rpc_port,
                 traffic_manager_port=worker.traffic_manager_port,
                 config=config,
+                repetitions=repetitions,
             )
         records = []
         for outcome in outcomes:
-            if isinstance(outcome, tuple) and len(outcome) == 2:
-                statistics, telemetry = outcome
-                records.append(canonical_route_record(statistics, telemetry=telemetry))
+            if isinstance(outcome, tuple) and len(outcome) in {2, 3}:
+                statistics, telemetry = outcome[:2]
+                route_metadata = outcome[2] if len(outcome) == 3 else None
+                records.append(
+                    canonical_route_record(
+                        statistics,
+                        telemetry=telemetry,
+                        route_metadata=route_metadata,
+                    )
+                )
             else:
                 records.append(canonical_route_record(outcome))
         actual_ids = [record["sample_id"] for record in records]
@@ -221,27 +297,31 @@ def _execute_worker(
 
 
 def _worker_process(config, routes, output_dir, worker, signature):
+    previous_handlers = _install_termination_handlers()
     try:
-        _execute_worker(
-            config,
-            routes=routes,
-            output_dir=output_dir,
-            worker=worker,
-            signature=signature,
-        )
-    except Exception as exc:
-        failure = output_dir / "workers" / f"worker-{worker.global_worker_id:05d}.failed.json"
-        failure.parent.mkdir(parents=True, exist_ok=True)
-        failure.write_text(
-            json.dumps(
-                {"type": type(exc).__name__, "message": str(exc)},
-                indent=2,
-                ensure_ascii=False,
+        try:
+            _execute_worker(
+                config,
+                routes=routes,
+                output_dir=output_dir,
+                worker=worker,
+                signature=signature,
             )
-            + "\n",
-            encoding="utf-8",
-        )
-        raise
+        except Exception as exc:
+            failure = output_dir / "workers" / f"worker-{worker.global_worker_id:05d}.failed.json"
+            failure.parent.mkdir(parents=True, exist_ok=True)
+            failure.write_text(
+                json.dumps(
+                    {"type": type(exc).__name__, "message": str(exc)},
+                    indent=2,
+                    ensure_ascii=False,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            raise
+    finally:
+        _restore_termination_handlers(previous_handlers)
 
 
 def _wait_for_workers(
@@ -322,12 +402,17 @@ def run(
     carla_root = _required_path(simulator.get("ROOT"), "SIMULATOR.ROOT", directory=True)
     _required_path(carla_root / "CarlaUE4.sh", "CARLA executable")
     routes_path = _required_path(closed_loop.get("ROUTES"), "CLOSED_LOOP.ROUTES")
-    scenarios_path = _required_path(closed_loop.get("SCENARIOS"), "CLOSED_LOOP.SCENARIOS")
-    routes = _sorted_routes(routes_path)
+    configured_route_ids = closed_loop.get("ROUTE_IDS")
+    if configured_route_ids is not None and (
+        not isinstance(configured_route_ids, Sequence)
+        or isinstance(configured_route_ids, (str, bytes))
+    ):
+        raise ValueError("CLOSED_LOOP.ROUTE_IDS must be a sequence of route IDs")
+    routes = _sorted_routes(routes_path, configured_route_ids)
     if not routes:
         raise ValueError("CLOSED_LOOP.ROUTES contains no routes")
     topology = _topology(effective)
-    signature = _signature(effective, routes_path, scenarios_path)
+    signature = _signature(effective, routes_path)
     plan = {
         "schema_version": 1,
         "mode": "dry_run" if dry_run else "closed_loop",
@@ -345,18 +430,25 @@ def run(
     output_dir.mkdir(parents=True, exist_ok=True)
     context = multiprocessing.get_context("spawn")
     processes = []
-    for local_worker_id in range(topology.workers_per_node):
-        worker = topology.worker(local_worker_id)
-        shard = worker.shard(tuple(routes))
-        process = context.Process(
-            target=_worker_process,
-            args=(effective, shard, output_dir, worker, signature),
-            name=f"bench2drive-worker-{worker.global_worker_id}",
-        )
-        process.start()
-        processes.append(process)
-    for process in processes:
-        process.join()
+    previous_handlers = _install_termination_handlers()
+    try:
+        for local_worker_id in range(topology.workers_per_node):
+            worker = topology.worker(local_worker_id)
+            shard = worker.shard(tuple(routes))
+            process = context.Process(
+                target=_worker_process,
+                args=(effective, shard, output_dir, worker, signature),
+                name=f"bench2drive-worker-{worker.global_worker_id}",
+            )
+            process.start()
+            processes.append(process)
+        for process in processes:
+            process.join()
+    except BaseException:
+        _stop_processes(processes)
+        raise
+    finally:
+        _restore_termination_handlers(previous_handlers)
     failed = [process.name for process in processes if process.exitcode != 0]
     if failed:
         raise RuntimeError(f"Bench2Drive workers failed: {failed}")
@@ -372,7 +464,9 @@ def run(
     records = collect_worker_results(
         output_dir,
         worker_count=topology.world_size,
-        expected_route_ids=tuple(route.route_id for route in routes),
+        expected_route_ids=tuple(
+            _route_result_ids(routes, int(closed_loop.get("REPETITIONS", 1)))
+        ),
         signature=signature,
     )
     predictions_path = write_predictions(output_dir, records)
@@ -392,4 +486,11 @@ def run(
     return 0
 
 
-__all__ = ["WorkerAssignment", "_execute_worker", "_sorted_routes", "run"]
+__all__ = [
+    "RouteDefinition",
+    "WorkerAssignment",
+    "_execute_worker",
+    "_route_result_ids",
+    "_sorted_routes",
+    "run",
+]

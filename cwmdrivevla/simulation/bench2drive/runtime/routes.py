@@ -41,6 +41,17 @@ class RouteDefinition:
     weathers: tuple[WeatherDefinition, ...]
 
 
+def official_route_result_id(route_id: str, *, repetition: int = 0) -> str:
+    """Return the route identity emitted by the official leaderboard runtime."""
+
+    value = str(route_id)
+    if not value:
+        raise ValueError("route_id must be non-empty")
+    if int(repetition) < 0:
+        raise ValueError("repetition must be non-negative")
+    return f"RouteScenario_{value}_rep{int(repetition)}"
+
+
 def _float_attributes(element: ET.Element) -> dict[str, float]:
     values: dict[str, float] = {}
     for name, raw in element.attrib.items():
@@ -166,6 +177,7 @@ def parse_routes(
 
 
 __all__ = [
+    "official_route_result_id",
     "RouteDefinition",
     "ScenarioDefinition",
     "Waypoint",

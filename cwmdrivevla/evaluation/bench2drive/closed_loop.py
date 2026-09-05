@@ -268,6 +268,26 @@ def _load_mapping(value: Any, name: str) -> Mapping[str, Any]:
     return result
 
 
+def _route_metadata(
+    records: Sequence[Mapping[str, Any]],
+    configured: Mapping[str, Any] | None,
+) -> Mapping[str, Any]:
+    """Resolve ability metadata from a compatibility asset or runtime records."""
+
+    if configured is not None:
+        return configured
+    result: dict[str, Mapping[str, Any]] = {}
+    for record in records:
+        route_id = record.get("route_id")
+        metadata = record.get("route_metadata")
+        if not isinstance(route_id, str) or not route_id:
+            raise ValueError("closed_loop.route_id must be non-empty")
+        if not isinstance(metadata, Mapping):
+            raise ValueError(f"route {route_id} is missing embedded route_metadata")
+        result[route_id] = metadata
+    return result
+
+
 class Bench2DriveClosedLoopEvaluator(ProtocolEvaluator):
     def __init__(self, spec: EvaluationKey, **kwargs) -> None:
         super().__init__(spec, **kwargs)
@@ -287,9 +307,11 @@ class Bench2DriveClosedLoopEvaluator(ProtocolEvaluator):
                 if isinstance(assets, Mapping)
                 else None
             )
-        if metadata is None:
-            raise ValueError("Bench2Drive closed loop requires ROUTE_METADATA")
-        self.metadata = _load_mapping(metadata, "ROUTE_METADATA")
+        self.metadata = (
+            None
+            if metadata is None or str(metadata).strip().lower() == "auto"
+            else _load_mapping(metadata, "ROUTE_METADATA")
+        )
 
     def evaluate(self, records: Sequence[Mapping[str, Any]]) -> Mapping[str, float]:
         routes = []
@@ -314,7 +336,9 @@ class Bench2DriveClosedLoopEvaluator(ProtocolEvaluator):
                 f"Bench2Drive official evaluation expected {self.expected} routes, got {len(routes)}"
             )
         result = bench2drive_route_metrics(routes)
-        result.update(bench2drive_ability_metrics(routes, self.metadata))
+        result.update(
+            bench2drive_ability_metrics(routes, _route_metadata(routes, self.metadata))
+        )
         result["driving_efficiency_pct"] = bench2drive_driving_efficiency(routes)
         result["driving_smoothness_rate"] = sum(
             bench2drive_segmented_smoothness(route.get("telemetry")) for route in routes

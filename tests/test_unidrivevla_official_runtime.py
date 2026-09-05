@@ -171,6 +171,24 @@ def test_restore_import_state_keeps_bootstrap_package_with_unregistered_native_b
     assert root.generated is generated
 
 
+def test_restore_import_state_tolerates_broken_partial_namespace_path(monkeypatch):
+    runtime = _runtime()
+    modules = dict(sys.modules)
+    paths = list(sys.path)
+
+    class BrokenNamespacePath:
+        def __iter__(self):
+            raise KeyError("partially imported parent package")
+
+    partial = ModuleType("unidrive_partial_namespace_fixture")
+    partial.__path__ = BrokenNamespacePath()
+    monkeypatch.setitem(sys.modules, partial.__name__, partial)
+
+    runtime._restore_import_state(modules, (), paths)
+
+    assert partial.__name__ not in sys.modules
+
+
 def test_preflight_resolves_selected_nuscenes_assets_without_process_mutation(tmp_path):
     runtime = _runtime()
     package_root, _project_root, _config_file, _overlay, work = _make_runtime_tree(tmp_path)
