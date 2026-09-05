@@ -49,10 +49,10 @@
 - Test: `tests/simulation/bench2drive/test_topology.py`
 - Test: `tests/simulation/bench2drive/test_carla_process.py`
 
-- [ ] Write failing tests for global worker IDs, deterministic route partitioning, port allocation, command construction, readiness timeout, and process-local shutdown.
-- [ ] Implement topology from `NODE_RANK`, `NNODES`, `LOCAL_WORLD_SIZE`/`GPU_PER_NODE`, and local worker index.
-- [ ] Implement a CARLA process context manager that records its own PID, waits for its RPC port, and terminates only that process tree.
-- [ ] Re-run focused tests and commit.
+- [x] Write failing tests for global worker IDs, deterministic route partitioning, port allocation, command construction, readiness timeout, and process-local shutdown.
+- [x] Implement topology from `NODE_RANK`, `NNODES`, `LOCAL_WORLD_SIZE`/`GPU_PER_NODE`, and local worker index.
+- [x] Implement a CARLA process context manager that records its own PID, waits for its RPC port, and terminates only that process tree.
+- [x] Re-run focused tests and commit.
 
 ## Task 3: Framework-owned Bench2Drive runtime core
 
