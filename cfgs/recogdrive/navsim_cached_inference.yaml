@@ -1,0 +1,29 @@
+# Cache must contain this pinned ReCogDrive VLM's last hidden state, not UniAD features.
+RUN: {MODE: eval}
+DATA:
+  NAME: navsim
+  SPLIT: navtest
+  SOURCE:
+    TYPE: feature_cache
+    CACHE_ROOT: data/recogdrive/navtest_hidden_states
+    TEMPLATE: "{token}.pkl"
+    REQUIRED: true
+    BASE:
+      TYPE: scene_log
+      LOG_PATH: data/navsim/logs/test
+      SENSOR_ROOT: data/navsim/sensor_blobs/test
+      HISTORY_FRAMES: 4
+      FUTURE_FRAMES: 8
+      LOAD_SENSORS: false
+  INPUTS: [navsim_feature, ego_status, ego_history, navigation]
+  TASKS: {}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 0, SHUFFLE: false}
+MODEL:
+  NAME: ReCogDrive
+  ASSET_ROOT: weights/recogdrive
+  CHECKPOINT: ReCogDrive_Diffusion_Planner_2B_IL.ckpt
+  TRUST_CHECKPOINT: false
+  INTERVAL_SECONDS: 0.5
+  CONFIG: {VLM_SIZE: 2b, SAMPLING_METHOD: ddim, USE_CACHED_VLM: true, GRPO: false}
+TRAINER: {AMP: false, MOVE_MODEL_TO_DEVICE: true}

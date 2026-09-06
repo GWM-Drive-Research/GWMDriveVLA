@@ -31,7 +31,7 @@ include-package-data = true
 
 [tool.setuptools.package-data]
 cfgs = ["**/*.yaml", "**/*.yml"]
-cwmdrivevla = ["**/*.yaml", "**/*.yml", "**/*.json", "**/*.txt", "**/*.txt.gz", "**/*.cu", "**/*.cpp", "**/*.cuh", "**/*.tmpl", "**/*.jinja", "**/*.jinja2", "**/LICENSE*", "**/NOTICE"]
+cwmdrivevla = ["**/*.yaml", "**/*.yml", "**/*.json", "**/*.txt", "**/*.txt.gz", "**/*.cu", "**/*.cpp", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.tmpl", "**/*.jinja", "**/*.jinja2", "**/LICENSE*", "**/NOTICE"]
 
 [tool.setuptools.packages.find]
 where = ["."]

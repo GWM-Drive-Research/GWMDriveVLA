@@ -1,0 +1,164 @@
+# ReCogDrive integration: 2B NAVSIM
+
+Status: candidate integration, not an official-weight reproduction.
+Based on framework branch `codex/fix-release-readiness` at `0d2f393`.
+Work branch: `feat/recogdrive-minddrive-integration`.
+
+## Source and scope
+
+- Upstream: <https://github.com/xiaomi-research/recogdrive>
+- Pinned source: `6b8d8f5e01346c71094651c81dcaf66405dbc04e`, imported 2026-09-06.
+- Paper: <https://arxiv.org/abs/2506.08052>.
+- Code license and local changes: `cwmdrivevla/models/recogdrive/{LICENSE,NOTICE}`.
+- Native network: `cwmdrivevla/models/recogdrive/native/`. There is no runtime
+  dependency on a root-level `third_party` checkout or upstream Lightning runner.
+
+Implemented: released 2B/small-DiT construction, strict planner checkpoint
+loading, online frozen-VLM features, cached-feature inference, original planner
+IL loss, canonical predictions, and optimizer/scheduler policy. Shared
+`BaseTrainer` owns optimization steps, device placement and framework resume.
+No central model registration was added. Other model packages are unchanged.
+
+Not integrated: 8B recipes, VLM SFT, DiffGRPO rollout/rewards or Bench2Drive.
+Unsupported settings raise errors. Do not call this a complete paper reproduction.
+
+## Assets and environment
+
+Keep weights, NAVSIM data, feature caches and training on the GPU server.
+This change downloaded source only; it did not install a server environment
+or download official checkpoints.
+
+| Asset | Official location / purpose |
+|---|---|
+| `ReCogDrive-VLM-2B/` | <https://huggingface.co/owl10/ReCogDrive-VLM-2B/tree/main>; complete local model directory, including configuration, tokenizer and model-specific Python files |
+| `ReCogDrive_Diffusion_Planner_2B_IL.ckpt` | <https://huggingface.co/owl10/ReCogDrive-2B-IL/tree/main>; planner weights, separate from the VLM |
+| NAVSIM logs and sensor blobs | Existing licensed dataset; use matching NAVSIM version, split and token list |
+| NAVSIM metric cache | Required for PDMS scoring, not just prediction export |
+
+Default weight root is `weights/recogdrive`. Record the downloaded HF revision
+and SHA256 of every checkpoint in the actual experiment manifest. The source
+pin above does not pin the weights. Retain upstream/base-model and dataset
+terms separately from the wrapper's code license.
+
+Use a dedicated server environment with a compatible NAVSIM installation,
+Torch/CUDA, transformers, timm, diffusers, accelerate, Pillow and InternVL's
+checkpoint-specific dependencies. The original backbone requests BF16 and
+FlashAttention. CUDA/FlashAttention compatibility is still a validation gate;
+no server environment lock is claimed here. Do not apply `MODEL_DTYPE` to the
+whole wrapper: the VLM and planner have different native precision policies.
+
+Checkpoint loading defaults to `weights_only=True`, checks keys/shapes before
+mutation and then loads strictly. Only known wrapper prefixes and obsolete
+RL/backbone tensors are filtered. For a verified official Lightning file that
+needs Python deserialization, explicitly set `MODEL.TRUST_CHECKPOINT: true`.
+Never enable it for an unknown file. InternVL also executes checkpoint-local
+model code through `trust_remote_code`; inspect and pin that asset first.
+
+## Input and output contract
+
+`processor.py` consumes the shared NAVSIM dataset, not a model-specific dataset:
+
+- Latest `sensors.images.cam_f0`: RGB path or HWC uint8 array. Original dynamic
+  tiling uses 448-pixel patches, up to 12 tiles plus thumbnail.
+- `ego.history`: four `[x,y,heading]` poses in the current ego frame, ending
+  approximately at zero. Coordinates are forward/left, heading counterclockwise.
+- `navigation.command`: preserve the four-dimensional NAVSIM one-hot vector.
+  The upstream prompt maps only indices 0/1/2 to left/straight/right; index 3
+  active is rejected explicitly rather than inventing a fourth instruction.
+- `ego.status.velocity` and `acceleration`: concatenated after the command,
+  exactly eight status values (4 command + 2 velocity + 2 acceleration) as
+  required by the native encoder. The reader must preserve upstream fields;
+  missing dimensions are not padded with zeros. See upstream
+  `recogdrive_features.py:66`, `recogdrive_diffusion_planner.py:147`, and the
+  NAVSIM status layout in `navsim/agents/transfuser/transfuser_model.py:36`.
+- Cached mode: `features.navsim.last_hidden_state`, finite `[tokens,1536]`.
+  Token lengths must match within a batch.
+- Training only: eight valid absolute `[x,y,heading]` target poses at 0.5 s.
+  Missing headings or masked future points are rejected because the native
+  loss has no equivalent target-mask path.
+
+The prompt and feature order follow upstream `recogdrive_features.py` and
+`recogdrive_agent.py`. The original backbone's system message mentions eight
+cameras, but this released feature path actually selects only the front camera;
+the integration preserves that source behavior rather than changing the prompt.
+
+Native training returns its diffusion loss; native sampling returns `pred_traj`.
+Canonical output is `planning.trajectory: [8,3]`, absolute, interval 0.5 s,
+`x_forward_y_left_heading_ccw`. Heading is retained for NAVSIM scoring. There
+is no fabricated CoT output. Evaluation does not read trajectory ground truth.
+
+## Run in stages
+
+Commands below run from the project root, after environment/asset setup.
+Put machine paths in an ignored `cfgs/local/recogdrive.yaml` override:
+
+```yaml
+MODEL:
+  ASSET_ROOT: /absolute/server/weights/recogdrive
+DATA:
+  SOURCE:
+    LOG_PATH: /absolute/server/navsim/logs/test
+    SENSOR_ROOT: /absolute/server/navsim/sensor_blobs/test
+DATALOADER:
+  MAX_SAMPLES: 2
+```
+
+1. Two-sample online prediction smoke, using real weights and data:
+
+```bash
+python tools/eval.py --config cfgs/recogdrive/navsim_inference.yaml \
+  --config cfgs/local/recogdrive.yaml --predict-only \
+  --output-dir output/recogdrive/smoke
+```
+
+2. Cached inference uses `cfgs/recogdrive/navsim_cached_inference.yaml` through
+the same command. Its override paths belong in `DATA.SOURCE.BASE`, while
+`DATA.SOURCE.CACHE_ROOT` points to per-token `{token}.pkl` files containing
+`{"last_hidden_state": Tensor[tokens,1536]}`. These must come from this exact
+VLM/prompt/preprocessing path, not UniAD. The original upstream gzip/cache
+layout is not automatically converted by this integration; exporting and
+checking a token-indexed cache remains an asset-preparation step. Only load
+trusted pickle data. Set `BASE.LOAD_SENSORS: false` for cached inference.
+
+3. Planner IL smoke, with an override pointing to the **train** logs/sensors:
+
+```bash
+python tools/train.py --config cfgs/recogdrive/navsim_il_train.yaml \
+  --config cfgs/local/recogdrive-train.yaml --max-steps 1 \
+  --output-dir output/recogdrive/il-smoke
+```
+
+This trains the actual diffusion planner with a frozen pretrained VLM. The
+template omits planner `CHECKPOINT` to initialize it from scratch. A supplied
+official planner file initializes weights; `--resume` instead restores a
+framework training checkpoint, including optimizer and scheduler state.
+The native AdamW policy uses LR/decay 1e-4, betas `(0.9,0.95)`, three warmup
+epochs and 200 total epochs. The scheduler maps optimizer updates to epochs;
+loader length must divide evenly by gradient accumulation, or provide the
+measured `OPTIMIZATION.UPDATES_PER_EPOCH` after distributed partitioning.
+
+4. After 100 matched-token upstream parity passes, score predictions using
+`--eval-config cfgs/evaluation/navsim/planning_pdms_v1.yaml`. Configure its
+metric-cache path and install the required NAVSIM scorer environment first.
+The experiment split must match the metric cache. Remove `MAX_SAMPLES` for a
+full run only after recording split/token count, weight hashes and seeds.
+
+## Validation and remaining gates
+
+See the dated [validation record](experiments/2026-09-06-recogdrive-minddrive-integration.md)
+for executed checks, environment and baseline failures.
+
+Run lightweight interface tests with `python -m pytest -q
+tests/test_recogdrive_integration.py tests/test_new_vla_checkpoint.py`.
+Optional planner tests need timm, transformers and diffusers; inspect the test
+summary for skips. Tests use synthetic canonical inputs and injected tiny
+modules for interface checks. One test runs the **actual upstream planner at
+reduced dimensions** through loss/backward/DDIM sampling on CPU. It does not
+load the released 2B VLM or prove checkpoint/PDMS parity.
+
+The next server gates are: exact 2B checkpoint strict-load, online/cached
+hidden-state parity on identical tokens, one real IL optimizer update and
+resume, seeded upstream-versus-wrapper trajectories on 100 tokens, then full
+NAVSIM PDMS. Seed Python, NumPy and Torch consistently in both reference and
+framework processes; the current shared CLI does not establish an experiment
+seed automatically. Do not alter the sampler or substitute a loss to close a gap.

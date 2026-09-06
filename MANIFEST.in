@@ -2,7 +2,7 @@ include LICENSE
 include README.md
 recursive-include cfgs *.yaml *.yml
 recursive-include environments *.yaml *.yml
-recursive-include cwmdrivevla *.yaml *.yml *.json *.txt *.txt.gz *.cu *.cpp *.cuh *.tmpl *.jinja *.jinja2 LICENSE* NOTICE
+recursive-include cwmdrivevla *.yaml *.yml *.json *.txt *.txt.gz *.cu *.cpp *.cuh *.h *.hpp *.tmpl *.jinja *.jinja2 LICENSE* NOTICE
 prune tests
 prune docs/superpowers
 global-exclude __pycache__ *.py[cod]
