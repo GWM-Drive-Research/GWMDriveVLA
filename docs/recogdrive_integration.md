@@ -158,6 +158,13 @@ Never replace missing images or silently drop tokens to make a run complete.
 
 ## Validation and remaining gates
 
+The [candidate research split](experiments/2026-09-14-navsim-research-split.md)
+separates official navtrain by original recording: 92,497 training and 10,791
+development tokens. All 103,288 latest-front paths passed file metadata checks;
+image decoding, the full loader's additional inputs and development metric-cache
+coverage remain unverified. This is not an official split replacement or proof
+that released checkpoints have never seen these development samples.
+
 The [real IL/resume validation](experiments/2026-09-14-recogdrive-il-resume.md)
 passed on two official navtrain samples: two optimizer updates, fresh-process
 checkpoint restoration, then two more updates. Full saved/restored state matched;

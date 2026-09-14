@@ -110,3 +110,10 @@ to **181 passed, zero skipped/failed/errored**, checked from downloaded JUnit.
 Local selection passed 180 with the one Mac Gloo deselection. The new tests
 use fixtures, not upstream code or official weights; actual server evidence
 is recorded [separately](experiments/2026-09-14-recogdrive-reference-audit.md).
+
+At `3dcba65`, twelve recording-split/export cases bring the hosted selection
+to **193 passed, zero skipped/failed/errored**, verified in downloaded
+[PR JUnit](https://github.com/GWM-Drive-Research/GWM-Drive-VLA/actions/runs/34849230946).
+Local selection passed 192 with the same one Mac Gloo deselection. Full NAVSIM
+metadata checks ran separately on the server; see the
+[research split record](experiments/2026-09-14-navsim-research-split.md).
