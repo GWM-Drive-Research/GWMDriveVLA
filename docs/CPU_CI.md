@@ -75,3 +75,12 @@ A workflow file alone does not prevent direct pushes or enforce PR review.
 passed, one Gloo test explicitly deselected due to the documented Mac limitation.
 Scoped Ruff and Black passed. This local subset is not the hosted Linux result;
 the workflow runs the complete curated selection with no deselection.
+
+The first hosted run at `761d87e` ran all 172 cases: 171 passed, including real
+two-process Gloo, and one legacy-checkpoint assertion failed. Torch 2.4 adds
+`verbose=False` to the restored LambdaLR state, while the committed fixture
+lacks that logging field. The test now permits only this absent default field;
+stored fields, learning rates, steps and unexpected extra keys remain strictly
+checked. A regression test rejects changed/missing training state or
+`verbose=True`. Neither checkpoint fixtures nor production loading were changed.
+Hosted revalidation is required; the first failure is not reported as a pass.
