@@ -175,6 +175,16 @@ above and maximum absolute trajectory difference `0.0`. This is an observed
 two-sample, same-environment repeatability result, not proof of deterministic
 CUDA execution, cross-hardware reproducibility or upstream equivalence.
 
+## Real IL update and restoration follow-up
+
+At `dab16bd`, two real optimizer updates and a fresh-process checkpoint restore
+plus two more updates passed using the same two official navtrain samples.
+Mean losses were 1.335831 and 1.962916; full saved/restored training state matched,
+the planner changed, and the frozen VLM remained unchanged. See the
+[complete IL validation record](2026-09-14-recogdrive-il-resume.md) for exact
+commands, gradients, learning rates, artifacts and the initial validator failure.
+This does not establish convergence, exact stochastic resume or official parity.
+
 ## Remaining research gates
 
 The [research roadmap](../CVPR2027_RESEARCH_PLAN.md) distinguishes engineering

@@ -158,6 +158,16 @@ Never replace missing images or silently drop tokens to make a run complete.
 
 ## Validation and remaining gates
 
+The [real IL/resume validation](experiments/2026-09-14-recogdrive-il-resume.md)
+passed on two official navtrain samples: two optimizer updates, fresh-process
+checkpoint restoration, then two more updates. Full saved/restored state matched;
+planner parameters changed while the frozen VLM did not. The maintainer helper
+`scripts/validation/recogdrive_il_smoke.py` uses the shared Trainer APIs and
+records gradients, LR, state hashes and checkpoint identity. This is a bounded
+engineering check, not convergence, exact RNG resume or official training parity.
+Commands, local override, failed-attempt history and server-only artifacts are
+in the record; no new public `tools/` entrypoint is introduced.
+
 The [100-token preparation audit](experiments/2026-09-14-recogdrive-parity-preflight.md)
 froze official navtest tokens and found three missing front images in the current
 server sensor root. Six inputs were processed before the first failure; an
@@ -179,8 +189,8 @@ load the released 2B VLM or prove checkpoint/PDMS parity.
 
 The released 2B planner strict-load and two online predictions passed on the
 server. The next gates are: online/cached hidden-state parity on identical tokens,
-one real IL optimizer update and
-resume, seeded upstream-versus-wrapper trajectories on 100 tokens, then full
+audited train/development selection and representative short IL training,
+seeded upstream-versus-wrapper trajectories on 100 tokens, then full
 NAVSIM PDMS. Set `RUN.SEED` in a local experiment override to seed Python,
 NumPy, Torch and DataLoader workers through the shared CLI; seed the reference
 runner at matching execution boundaries. The default remains unseeded. This

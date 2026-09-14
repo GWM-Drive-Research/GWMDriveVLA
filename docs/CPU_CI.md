@@ -94,3 +94,12 @@ Those successful runs warned about Node 20 actions being forced onto Node 24.
 The workflow now pins the official Node 24 releases (checkout 7.0.1, setup-python
 7.0.0, upload-artifact 7.0.1), with each action's `runs.using` verified from its
 pinned source. Subsequent runs verify this workflow-only maintenance change.
+
+At `dab16bd`, four lightweight real-IL-validator policy tests were added to the
+curated selection. Hosted [push](https://github.com/GWM-Drive-Research/GWM-Drive-VLA/actions/runs/34838292825)
+and [PR](https://github.com/GWM-Drive-Research/GWM-Drive-VLA/actions/runs/34838297856)
+runs succeeded; downloaded PR JUnit evidence confirms **177 passed, zero
+skipped/failed/errored**. Local revalidation passed 176 with the same one Gloo
+case explicitly deselected. These policy tests use tiny tensors/modules, not
+GPU training; the independent [real server IL run](experiments/2026-09-14-recogdrive-il-resume.md)
+has its own manifests and scope.

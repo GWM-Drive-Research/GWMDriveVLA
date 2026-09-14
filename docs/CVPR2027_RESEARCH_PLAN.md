@@ -27,7 +27,7 @@ requirements before registration; this schedule does not guarantee acceptance.
 | Unified framework | Shared Dataset/Processor/Model/Trainer, protocol-specific evaluation and run manifests exist | Exact stochastic resume, full asset lineage and automated paper-table audits |
 | AutoVLA / OpenDriveVLA | Team-reported nuScenes/NAVSIM evaluations in earlier progress reports | Collect immutable run artifacts, weight hashes and official split coverage before paper claims |
 | UniDriveVLA / DriveMoE | Team-reported open-loop results close to their paper numbers; UniDriveVLA closed-loop running | Independently inspect full logs, failed routes and metric denominators; do not call ongoing jobs complete |
-| ReCogDrive | Released 2B weights verified, two real predictions and two official-navtrain input checks; 99 server regression tests | Upstream parity, planner IL update/resume and PDMS |
+| ReCogDrive | Released 2B weights verified, two real predictions; two real IL updates plus fresh-process state restoration and two more updates ([record](experiments/2026-09-14-recogdrive-il-resume.md)) | Upstream parity, audited train/dev selection, representative short training and PDMS |
 | MindDrive | Candidate source-contained adapter and local interface tests | Dedicated CUDA/native-operator environment and released-weight/control parity |
 
 Do not merge these evidence levels into "six methods reproduced". A team
