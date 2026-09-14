@@ -83,4 +83,14 @@ lacks that logging field. The test now permits only this absent default field;
 stored fields, learning rates, steps and unexpected extra keys remain strictly
 checked. A regression test rejects changed/missing training state or
 `verbose=True`. Neither checkpoint fixtures nor production loading were changed.
-Hosted revalidation is required; the first failure is not reported as a pass.
+At `87b6b11`, hosted [push](https://github.com/GWM-Drive-Research/GWM-Drive-VLA/actions/runs/34835843146)
+and [PR](https://github.com/GWM-Drive-Research/GWM-Drive-VLA/actions/runs/34835847214)
+runs both succeeded. Downloaded JUnit evidence confirms 173 passed, zero skipped,
+failed or errored cases. Python was 3.10.21 and Torch was 2.4.1+cpu. The initial
+failure remains in GitHub's history. Local revalidation passed 172 cases with
+the single Gloo case deselected, not skipped in hosted CI.
+
+Those successful runs warned about Node 20 actions being forced onto Node 24.
+The workflow now pins the official Node 24 releases (checkout 7.0.1, setup-python
+7.0.0, upload-artifact 7.0.1), with each action's `runs.using` verified from its
+pinned source. Subsequent runs verify this workflow-only maintenance change.
