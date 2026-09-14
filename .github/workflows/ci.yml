@@ -49,9 +49,9 @@ jobs:
           python -m pip freeze > output/ci/pip-freeze.txt
           python -c "import torch; assert torch.version.cuda is None; print(torch.__version__)"
       - name: Check shared-layer lint
-        run: python -m ruff check tools cwmdrivevla/engine cwmdrivevla/utils scripts/ci scripts/parity/prepare_recogdrive_parity.py tests/test_ci_contract.py tests/test_recogdrive_parity_preflight.py
+        run: python -m ruff check tools cwmdrivevla/engine cwmdrivevla/utils scripts/ci scripts/validation scripts/parity/prepare_recogdrive_parity.py tests/test_ci_contract.py tests/test_recogdrive_parity_preflight.py tests/test_recogdrive_training_validation.py
       - name: Check scoped formatting
-        run: python -m black --check --line-length 100 --target-version py310 scripts/ci scripts/parity/prepare_recogdrive_parity.py tests/test_ci_contract.py tests/test_recogdrive_parity_preflight.py cwmdrivevla/utils/randomness.py tests/test_randomness.py
+        run: python -m black --check --line-length 100 --target-version py310 scripts/ci scripts/validation scripts/parity/prepare_recogdrive_parity.py tests/test_ci_contract.py tests/test_recogdrive_parity_preflight.py tests/test_recogdrive_training_validation.py cwmdrivevla/utils/randomness.py tests/test_randomness.py
       - name: Check public CLI imports
         run: |
           python tools/train.py --help
