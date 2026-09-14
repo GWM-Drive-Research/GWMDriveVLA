@@ -1,9 +1,15 @@
 import copy
+from types import SimpleNamespace
 
 import pytest
 import torch
 
-from scripts.validation.recogdrive_il_smoke import gradient_summary, state_digest, validate_recipe
+from scripts.validation.recogdrive_il_smoke import (
+    gradient_summary,
+    planner_parameter_report,
+    state_digest,
+    validate_recipe,
+)
 
 
 def test_digest_is_device_neutral_but_sensitive_to_tensor_and_state_details():
@@ -37,6 +43,36 @@ def test_gradient_check_rejects_missing_zero_and_nonfinite_gradients():
     result = gradient_summary([parameter])
     assert result["nonzero_tensors"] == 1
     assert result["max_abs"] == pytest.approx(0.2)
+
+
+def test_parameter_check_only_allows_the_verified_frozen_ddim_constant():
+    class Eta(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.eta_logit = torch.nn.Parameter(torch.tensor([float("inf")]), requires_grad=False)
+
+        def forward(self, inputs):
+            return torch.tanh(self.eta_logit).expand(len(inputs), 1)
+
+    planner = torch.nn.Module()
+    planner.config = SimpleNamespace(sampling_method="ddim")
+    planner.eta = Eta()
+    planner.weight = torch.nn.Parameter(torch.ones(2))
+    result = planner_parameter_report(planner)
+    assert result["allowed_frozen_constants"][0]["effective_eta"] == 1.0
+    planner.eta.eta_logit.requires_grad_(True)
+    with pytest.raises(FloatingPointError, match="eta.eta_logit"):
+        planner_parameter_report(planner)
+    planner.eta.eta_logit.requires_grad_(False)
+    with torch.no_grad():
+        planner.eta.eta_logit.fill_(float("-inf"))
+    with pytest.raises(FloatingPointError):
+        planner_parameter_report(planner)
+    with torch.no_grad():
+        planner.eta.eta_logit.fill_(float("inf"))
+        planner.weight.fill_(float("nan"))
+    with pytest.raises(FloatingPointError, match="weight"):
+        planner_parameter_report(planner)
 
 
 def test_recipe_requires_official_training_selection_and_bounded_loader():

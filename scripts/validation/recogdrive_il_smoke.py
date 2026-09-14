@@ -76,6 +76,29 @@ def gradient_summary(parameters):
     }
 
 
+def planner_parameter_report(planner):
+    constants = []
+    for name, parameter in planner.named_parameters():
+        if torch.isfinite(parameter).all():
+            continue
+        # The upstream fixed DDIM eta uses atanh(1)=+inf, then tanh to recover 1.
+        if (
+            name != "eta.eta_logit"
+            or parameter.requires_grad
+            or tuple(parameter.shape) != (1,)
+            or not torch.isposinf(parameter).all()
+            or planner.config.sampling_method != "ddim"
+        ):
+            raise FloatingPointError(f"Unexpected nonfinite planner parameter: {name}")
+        eta = planner.eta(torch.zeros(1, 8, 3, device=parameter.device))
+        if tuple(eta.shape) != (1, 1) or not torch.equal(eta, torch.ones_like(eta)):
+            raise FloatingPointError("Frozen DDIM eta must evaluate to finite 1")
+        constants.append(
+            {"name": name, "value": "+inf", "effective_eta": 1.0, "sha256": state_digest(parameter)}
+        )
+    return {"allowed_frozen_constants": constants}
+
+
 def snapshot(trainer):
     return {
         "model": state_digest(trainer.model.state_dict()),
@@ -219,6 +242,9 @@ def main(argv=None):
                 args.resume_report, hash_file=True, required=True
             )
             report["resume_checkpoint"] = checkpoint
+        report["planner_initial_parameter_check"] = planner_parameter_report(
+            trainer.model.action_head
+        )
         report["before_training"] = snapshot(trainer)
         report["updates"] = []
 
@@ -248,9 +274,11 @@ def main(argv=None):
             or after["global_step"] != before["global_step"] + args.steps
         ):
             raise ValueError("Unexpected number of optimizer updates")
-        for parameter in trainer.model.action_head.parameters():
-            if not torch.isfinite(parameter).all():
-                raise FloatingPointError("Nonfinite planner parameter after training")
+        report["planner_final_parameter_check"] = planner_parameter_report(
+            trainer.model.action_head
+        )
+        if report["planner_initial_parameter_check"] != report["planner_final_parameter_check"]:
+            raise ValueError("Frozen DDIM constant changed during training")
         report["mean_loss"] = summary.mean_loss
         report["peak_allocated_bytes"] = torch.cuda.max_memory_allocated()
         report["stage"] = "save_checkpoint"
