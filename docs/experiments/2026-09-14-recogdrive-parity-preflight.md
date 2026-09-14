@@ -59,6 +59,52 @@ the full default loader's I/O path. No target fields are requested.
 
 ## Missing Assets
 
+### Owner-confirmed server paths
+
+The owner supplied the following paths on 2026-09-14. All five directories were
+accessible to `pinhan.fu`; directory accessibility is not full asset validation.
+Use these explicit roots for subsequent server-local configurations and audits,
+without changing portable experiment YAMLs or colleagues' configurations.
+
+| Asset | Confirmed path |
+|---|---|
+| Test logs | `/file_system/goosefsx/public_data/navsim_test/navsim-main/download/test_navsim_logs/test` |
+| Test sensors | `/file_system/goosefsx/public_data/navsim_test/navsim-main/download/test_sensor_blobs/test` |
+| Trainval logs | `/file_system/goosefsx/public_data/navsim_test/navsim-main/download/trainval_navsim_logs/trainval` |
+| Trainval sensors | `/file_system/goosefsx/public_data/navsim_test/navsim-main/download/trainval_sensor_blobs/trainval` |
+| Maps | `/file_system/goosefsx/public_data/dataset/nuplan/dataset/maps` |
+
+The map directory contains `nuplan-maps-v1.0.json` and the Singapore, Boston,
+Las Vegas and Pittsburgh map directories. Map loading/version compatibility
+has not been tested in this check. Maps do not replace the per-token PDMS
+metric cache required by `cfgs/evaluation/navsim/planning_pdms_v1.yaml`.
+
+A fresh CPU audit at `c5da2dc` paired the owner-specified test logs with the
+owner-specified test sensors. It again recovered all 100 selected tokens,
+then failed on the same three missing images before input preparation. The
+token-list SHA256 remains the frozen hash above. Across the **59 selected logs**,
+file SHA256 values match the previously used
+`/file_system/goosefsx/public_data/dataset/navsim/dataset/navsim_logs/test`
+copy exactly; all selected image paths also match. Thus these missing images
+are not explained by differences between those selected log copies. This is
+not an assertion that both entire datasets are identical or complete.
+
+Both machines retain `output/recogdrive/parity-user-paths-20260914/` with the
+failure manifest, `tokens.json` and `selected_assets.json`. The three affected
+scene directories were inspected again: each contains `MergedPointCloud` only,
+with no `CAM_F0`. A bounded search under the owner's `download/` directory
+found no additional copies of those scene directories outside the test sensor
+root, and no `.tgz`, `.tar`, `.tar.gz` or `.zip` files within three levels.
+This did not scan every image file or inspect inaccessible directories.
+
+The historical `download_test.log` records successful camera archive downloads
+and extraction in March 2026, followed by archive removal. It also reports a
+metadata-directory failure. Those historical messages do not establish current
+file completeness or explain when the camera directories became absent.
+No shared data, permissions or downloader were changed; no download was started.
+
+### Exact missing paths
+
 Sensor root:
 `/file_system/goosefsx/public_data/navsim_test/navsim-main/download/test_sensor_blobs/test`.
 Each relative path below is missing under that root:
@@ -115,7 +161,7 @@ From the dedicated checkout, after correcting the asset root as needed:
 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4 PYTHONPATH="$PWD" \
   ~/miniforge3/envs/recogdrive/bin/python scripts/parity/prepare_recogdrive_parity.py \
   --source-root ~/recogdrive-deps/navsim-6b8d8f5 \
-  --log-root /file_system/goosefsx/public_data/dataset/navsim/dataset/navsim_logs/test \
+  --log-root /file_system/goosefsx/public_data/navsim_test/navsim-main/download/test_navsim_logs/test \
   --sensor-root /file_system/goosefsx/public_data/navsim_test/navsim-main/download/test_sensor_blobs/test \
   --asset-root ~/GWM-Drive-VLA-recogdrive-smoke/weights/recogdrive \
   --output-dir output/recogdrive/parity-preflight-next-attempt \
@@ -138,6 +184,9 @@ Both machines retain these ignored run directories under `output/recogdrive/`:
 - `parity-asset-recheck-20260914/`: code `348ac59`, fresh recheck after the
   reference-import audit. The same token-list hash and three missing images
   were confirmed across 59 selected logs, with zero newly processed inputs.
+- `parity-user-paths-20260914/`: code `c5da2dc`, rechecked with the owner's
+  explicitly supplied test-log/test-sensor pair; same 100 tokens and three
+  missing images. Selected log bytes match the earlier log-root copy.
 
 Independent reference import and strict planner weight coverage verification
 subsequently passed. The next gates remain: all 100 input checks, full GPU
