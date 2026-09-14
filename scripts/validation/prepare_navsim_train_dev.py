@@ -107,6 +107,33 @@ def front_asset(root, relative, log):
         return {"path": str(full), "status": "unavailable", "error": f"{type(exc).__name__}: {exc}"}
 
 
+def source_overlay(fold, logs, tokens, log_root, sensor_root, fields):
+    if fold not in {"train", "dev"}:
+        raise ValueError("Research fold must be train or dev, never navtest")
+    loader = {"MAX_SAMPLES": None}
+    if fold == "dev":
+        loader["SHUFFLE"] = False
+    return {
+        "DATA": {
+            "NAME": "navsim",
+            "SPLIT": fold,
+            "SOURCE": {
+                "TYPE": "scene_log",
+                "LOG_PATH": str(log_root),
+                "SENSOR_ROOT": str(sensor_root),
+                "LOG_NAMES": logs,
+                "TOKENS": tokens,
+                "HISTORY_FRAMES": fields["num_history_frames"],
+                "FUTURE_FRAMES": fields["num_future_frames"],
+                "FRAME_INTERVAL": fields["frame_interval"],
+                "HAS_ROUTE": fields["has_route"],
+                "MAX_SCENES": None,
+            },
+        },
+        "DATALOADER": loader,
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source-root", "source-tree", "log-root", "sensor-root", "output-dir"):
@@ -235,22 +262,7 @@ def main(argv=None):
                 "missing_front_images": sum(row["fold"] == fold for row in errors),
             }
             (args.output_dir / f"{fold}_tokens.txt").write_text("\n".join(tokens) + "\n")
-            overlay = {
-                "DATA": {
-                    "SOURCE": {
-                        "LOG_PATH": str(args.log_root),
-                        "SENSOR_ROOT": str(args.sensor_root),
-                        "LOG_NAMES": logs,
-                        "TOKENS": tokens,
-                        "HISTORY_FRAMES": fields["num_history_frames"],
-                        "FUTURE_FRAMES": fields["num_future_frames"],
-                        "FRAME_INTERVAL": fields["frame_interval"],
-                        "HAS_ROUTE": fields["has_route"],
-                        "MAX_SCENES": None,
-                    }
-                },
-                "DATALOADER": {"MAX_SAMPLES": None},
-            }
+            overlay = source_overlay(fold, logs, tokens, args.log_root, args.sensor_root, fields)
             (args.output_dir / f"{fold}_source.yaml").write_text(
                 yaml.safe_dump(overlay, sort_keys=False)
             )

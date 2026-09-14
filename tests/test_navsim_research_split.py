@@ -6,6 +6,7 @@ from scripts.validation.prepare_navsim_train_dev import (
     front_asset,
     partition_logs,
     recording_id,
+    source_overlay,
     validate_coverage,
     validate_filters,
 )
@@ -87,3 +88,22 @@ def test_asset_checks_preserve_missing_files_and_do_not_claim_decode(tmp_path):
     for bad in ("/absolute.jpg", f"{log}/CAM_F0/../../outside.jpg", "wrong/CAM_F0/a.jpg"):
         with pytest.raises(ValueError, match="Unexpected front-camera path"):
             front_asset(tmp_path, bad, log)
+
+
+def test_export_does_not_inherit_navtest_label_or_stale_sample_cap(tmp_path):
+    fields = {
+        "num_history_frames": 4,
+        "num_future_frames": 10,
+        "frame_interval": 1,
+        "has_route": True,
+    }
+    output = source_overlay("dev", [log_name(1)], ["a"], tmp_path, tmp_path, fields)
+    assert output["DATA"]["NAME"] == "navsim"
+    assert output["DATA"]["SPLIT"] == "dev"
+    assert output["DATA"]["SOURCE"]["TYPE"] == "scene_log"
+    assert output["DATA"]["SOURCE"]["TOKENS"] == ["a"]
+    assert output["DATA"]["SOURCE"]["MAX_SCENES"] is None
+    assert output["DATALOADER"] == {"MAX_SAMPLES": None, "SHUFFLE": False}
+    assert "MODEL" not in output and "RUN" not in output
+    with pytest.raises(ValueError, match="never navtest"):
+        source_overlay("navtest", [log_name(1)], ["a"], tmp_path, tmp_path, fields)
