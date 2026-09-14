@@ -144,6 +144,7 @@ workflow. Additional tutorials include:
 - [Evaluation](docs/5.evaluation.md)
 - [Architecture](docs/6.architecture.md)
 - [Advanced usage](docs/7.advanced_usages.md)
+- [CPU CI checks and required framework contracts](docs/CPU_CI.md)
 - [CVPR 2027 research roadmap and experiment gates](docs/CVPR2027_RESEARCH_PLAN.md)
 - [Two-week execution plan and team responsibilities](docs/CVPR2027_EXECUTION_PLAN.md)
 - [Lead research question: stale visual versus joint context](docs/research/2026-09-14-pinhan-question-card.md)
