@@ -119,6 +119,41 @@ def test_processor_exact_prompt_last_front_camera_and_no_eval_target_leak():
     assert "Predict 8 future trajectory points" in output["questions"][0]
 
 
+@pytest.mark.parametrize("changed_field", ["image", "history", "command"])
+def test_online_processor_conditioning_dependencies(changed_field):
+    def transform(image):
+        return torch.full((1, 3, 2, 2), float(image == "current.jpg"))
+
+    processor = ReCogDriveProcessor(config(False), image_transform=transform)
+    original = sample()
+    changed = deepcopy(original)
+    if changed_field == "image":
+        changed["sensors"]["images"]["cam_f0"][-1] = "old.jpg"
+    elif changed_field == "history":
+        changed["ego"]["history"][0, 0] = -4
+    else:
+        changed["navigation"]["command"] = np.array([1, 0, 0, 0], np.float32)
+
+    before = processor.prepare(canonical_collate([original]), training=False)
+    after = processor.prepare(canonical_collate([changed]), training=False)
+    assert before.keys() == after.keys()
+    assert "trajectory" not in before
+    assert "trajectory" not in after
+    assert before["num_patches_list"] == after["num_patches_list"]
+    assert torch.equal(before["pixel_values"], after["pixel_values"]) == (changed_field != "image")
+    assert (before["questions"] == after["questions"]) == (changed_field == "image")
+    assert torch.equal(before["history_trajectory"], after["history_trajectory"]) == (
+        changed_field != "history"
+    )
+    assert torch.equal(before["high_command_one_hot"], after["high_command_one_hot"]) == (
+        changed_field != "command"
+    )
+    assert torch.equal(before["status_feature"], after["status_feature"]) == (
+        changed_field != "command"
+    )
+    torch.testing.assert_close(before["status_feature"][:, 4:], after["status_feature"][:, 4:])
+
+
 @pytest.mark.parametrize(
     "kind",
     ["history", "command", "fourth_command", "state", "hidden", "mask", "heading", "interval"],
