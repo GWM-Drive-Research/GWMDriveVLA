@@ -171,8 +171,11 @@ in the record; no new public `tools/` entrypoint is introduced.
 The [100-token preparation audit](experiments/2026-09-14-recogdrive-parity-preflight.md)
 froze official navtest tokens and found three missing front images in the current
 server sensor root. Six inputs were processed before the first failure; an
-aggregate audit found 97 readable image files out of 100. Official Agent import
-also needs a reference environment with Lightning. No 100-token parity is claimed.
+aggregate audit found 97 readable image files out of 100. A later isolated
+[reference audit](experiments/2026-09-14-recogdrive-reference-audit.md) resolved
+Agent imports, verified 163 pinned source/config files and strictly loaded all
+347 released planner state entries on CPU. Full GPU reference execution and
+100-token prediction parity are not yet claimed.
 Use `scripts/parity/prepare_recogdrive_parity.py` for the bounded CPU audit;
 see the record for commands, hashes and missing paths.
 

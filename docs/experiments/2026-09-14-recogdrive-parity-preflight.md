@@ -1,7 +1,9 @@
 # ReCogDrive 100-token parity preparation, 2026-09-14
 
-Status: **blocked by three missing front-camera images and an incomplete upstream
-reference environment**. No 100-token prediction parity, PDMS or training run
+Status: **blocked by three missing front-camera images**. The initially missing
+reference imports and strict planner loading passed a later
+[independent CPU audit](2026-09-14-recogdrive-reference-audit.md); full GPU reference
+execution is not yet validated. No 100-token prediction parity, PDMS or training run
 was executed. The earlier two-sample prediction smoke remains valid evidence
 within its [documented scope](2026-09-14-research-readiness.md).
 
@@ -81,7 +83,7 @@ assets to an agreed project-owned location. Do not overwrite shared public data.
 
 ## Reference Environment
 
-Importing the actual pinned `navsim.agents.recogdrive.recogdrive_agent.ReCogDriveAgent`
+During the initial preparation, importing the actual pinned `navsim.agents.recogdrive.recogdrive_agent.ReCogDriveAgent`
 failed at `navsim/agents/abstract_agent.py:4`:
 
 ```text
@@ -96,6 +98,14 @@ parity. Do not stub Lightning, remove upstream imports, weaken checkpoint
 validation, or use the integrated planner as its own independent reference.
 The shared training architecture does not need to adopt Lightning merely to
 install the official reference's import-time requirements.
+
+Follow-up: an isolated reference-only dependency overlay resolved Lightning
+and the next missing import, `decord`. All 163 tracked NAVSIM Python/YAML files
+match the official source tree, the actual Agent imports, and 347/347 released
+planner state entries strictly load on CPU. See the
+[reference audit record](2026-09-14-recogdrive-reference-audit.md) for versions,
+commands and boundaries. This does not resolve missing input images or prove
+full GPU Agent execution, backend matching or prediction parity.
 
 ## Reproduce and Artifacts
 
@@ -125,8 +135,12 @@ Both machines retain these ignored run directories under `output/recogdrive/`:
 - `parity-asset-audit-20260914/`: code `b1b1279`, complete selected-asset audit;
   `tokens.json`, `selected_assets.json`, and failure manifest. It has zero newly
   prepared inputs because asset validation now precedes all image processing.
+- `parity-asset-recheck-20260914/`: code `348ac59`, fresh recheck after the
+  reference-import audit. The same token-list hash and three missing images
+  were confirmed across 59 selected logs, with zero newly processed inputs.
 
-The next gates remain: all 100 input checks, independent reference import and
-strict weight coverage verification, matched-backend/RNG prediction comparison,
-then quality scoring. A method diagnosis or full training job must not be
-triggered by this preparation script.
+Independent reference import and strict planner weight coverage verification
+subsequently passed. The next gates remain: all 100 input checks, full GPU
+reference execution, matched-backend/RNG prediction comparison, then quality
+scoring. A method diagnosis or full training job must not be triggered by this
+preparation script.

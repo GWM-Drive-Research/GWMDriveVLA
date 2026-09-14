@@ -103,3 +103,10 @@ skipped/failed/errored**. Local revalidation passed 176 with the same one Gloo
 case explicitly deselected. These policy tests use tiny tensors/modules, not
 GPU training; the independent [real server IL run](experiments/2026-09-14-recogdrive-il-resume.md)
 has its own manifests and scope.
+
+At `348ac59`, four reference-source/checkpoint-audit policy tests bring hosted
+[PR CI](https://github.com/GWM-Drive-Research/GWM-Drive-VLA/actions/runs/34840494265)
+to **181 passed, zero skipped/failed/errored**, checked from downloaded JUnit.
+Local selection passed 180 with the one Mac Gloo deselection. The new tests
+use fixtures, not upstream code or official weights; actual server evidence
+is recorded [separately](experiments/2026-09-14-recogdrive-reference-audit.md).

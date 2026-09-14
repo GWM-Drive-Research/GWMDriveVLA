@@ -164,6 +164,8 @@ infinity and unrelated NaN rejection. The failed attempt is not relabeled a pass
 W1-04's minimum update/state-restoration check is complete; representative
 short training and an audited train/development split are still outstanding.
 The [100-token parity blockers](2026-09-14-recogdrive-parity-preflight.md)
-remain: three missing navtest front images and the official Agent's reference
-environment dependency. Do not replace those tokens or promote this smoke into
+remain for three missing navtest front images. The initially missing reference
+imports and strict planner load were subsequently resolved by an
+[independent CPU audit](2026-09-14-recogdrive-reference-audit.md), not full GPU
+reference execution. Do not replace those tokens or promote this smoke into
 full training, official parity or a paper result.
