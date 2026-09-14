@@ -90,6 +90,7 @@ def build_dataloader(
     training=False,
 ):
     try:
+        import torch
         from torch.utils.data import DataLoader, DistributedSampler
         from cwmdrivevla.engine.distributed import (
             ContinuousSceneDistributedEvalSampler,
@@ -100,6 +101,9 @@ def build_dataloader(
             "PyTorch is required to build a DataLoader; Dataset objects can still be used directly"
         ) from exc
     value = normalized_config(config)
+    from cwmdrivevla.utils.randomness import experiment_seed, rank_seed, seed_worker
+
+    base_seed = experiment_seed(value)
     loader_config = value.get("DATALOADER", {})
     if not isinstance(loader_config, dict):
         raise DatasetConfigError("DATALOADER configuration must be a mapping")
@@ -112,6 +116,7 @@ def build_dataloader(
     shuffle = bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False)))
     enabled = bool(getattr(distributed, "enabled", distributed))
     sampler = None
+    rank = 0
     if enabled:
         rank = getattr(distributed, "rank", None)
         world_size = getattr(distributed, "world_size", None)
@@ -127,7 +132,11 @@ def build_dataloader(
                 ) from exc
         if training:
             sampler = DistributedSampler(
-                dataset, num_replicas=world_size, rank=rank, shuffle=shuffle
+                dataset,
+                num_replicas=world_size,
+                rank=rank,
+                shuffle=shuffle,
+                seed=0 if base_seed is None else base_seed,
             )
         else:
             eval_sampler = str(loader_config.get("EVAL_SAMPLER", "strided")).lower()
@@ -145,6 +154,12 @@ def build_dataloader(
                     f"'scene_contiguous', got {eval_sampler!r}"
                 )
         shuffle = False
+    randomness = {}
+    if base_seed is not None:
+        randomness = {
+            "generator": torch.Generator().manual_seed(rank_seed(base_seed, rank)),
+            "worker_init_fn": seed_worker,
+        }
     return DataLoader(
         dataset,
         batch_size=int(loader_config.get("BATCH_SIZE", value.get("BATCH_SIZE", 1))),
@@ -154,6 +169,7 @@ def build_dataloader(
         pin_memory=bool(loader_config.get("PIN_MEMORY", False)),
         drop_last=bool(loader_config.get("DROP_LAST", False)),
         collate_fn=canonical_collate,
+        **randomness,
     )
 
 

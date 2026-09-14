@@ -25,8 +25,11 @@ Unsupported settings raise errors. Do not call this a complete paper reproductio
 ## Assets and environment
 
 Keep weights, NAVSIM data, feature caches and training on the GPU server.
-This change downloaded source only; it did not install a server environment
-or download official checkpoints.
+The initial integration downloaded source only. A later
+[server preflight](experiments/2026-09-06-recogdrive-server-preflight.md) created
+an isolated environment, passed two real input-preparation checks and 32
+interface tests. Official-weight inference remains blocked by incomplete
+weight downloads; no PDMS or prediction result is claimed.
 
 | Asset | Official location / purpose |
 |---|---|
@@ -159,6 +162,10 @@ load the released 2B VLM or prove checkpoint/PDMS parity.
 The next server gates are: exact 2B checkpoint strict-load, online/cached
 hidden-state parity on identical tokens, one real IL optimizer update and
 resume, seeded upstream-versus-wrapper trajectories on 100 tokens, then full
-NAVSIM PDMS. Seed Python, NumPy and Torch consistently in both reference and
-framework processes; the current shared CLI does not establish an experiment
-seed automatically. Do not alter the sampler or substitute a loss to close a gap.
+NAVSIM PDMS. Set `RUN.SEED` in a local experiment override to seed Python,
+NumPy, Torch and DataLoader workers through the shared CLI; seed the reference
+runner at matching execution boundaries. The default remains unseeded. This
+does not guarantee per-token, cross-topology or bitwise CUDA parity; record
+sampling order and backend settings as well. See the
+[seed scope](7.advanced_usages.md#random-seed-scope).
+Do not alter the sampler or substitute a loss to close a gap.

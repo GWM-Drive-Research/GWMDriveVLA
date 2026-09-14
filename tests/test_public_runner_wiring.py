@@ -4,10 +4,12 @@ import importlib
 from importlib.util import find_spec
 import json
 from pathlib import Path
+import random
 import sys
 
 import pytest
 import torch
+import numpy as np
 
 import cwmdrivevla.datasets as datasets_package
 import cwmdrivevla.evaluation.cli as evaluation_cli
@@ -193,6 +195,39 @@ def test_ground_truth_dataset_skips_model_input_transforms(monkeypatch):
     ) is dataset
 
 
+@pytest.mark.parametrize("mode", ["train", "prediction"])
+def test_public_seed_precedes_dataset_construction_and_is_recorded(
+    tmp_path, monkeypatch, toy_public_runtime, mode
+):
+    original = datasets_package.build_dataloader
+    observations = []
+
+    def observe(config, **kwargs):
+        observations.append((random.random(), float(np.random.random()), float(torch.rand(()))))
+        return original(config, **kwargs)
+
+    monkeypatch.setattr(datasets_package, "build_dataloader", observe)
+    for index, seed in enumerate([17, 17, 18]):
+        override = tmp_path / f"seed_{index}.yaml"
+        override.write_text(f"RUN:\n  SEED: {seed}\n", encoding="utf-8")
+        output = tmp_path / f"run_{index}"
+        args = [
+            "--config", str(TRAIN_CONFIG),
+            "--config", str(override),
+            "--output-dir", str(output),
+        ]
+        if mode == "train":
+            assert train_tool.main([*args, "--max-steps", "1"]) == 0
+        else:
+            assert eval_tool.main([*args, "--predict-only"]) == 0
+        manifest = json.loads((output / "run_manifest.json").read_text())
+        assert manifest["status"] == "completed"
+        assert manifest["reproducibility"]["effective_seed"] == seed
+        assert manifest["reproducibility"]["rank"] == 0
+    assert observations[0] == observations[1]
+    assert observations[1] != observations[2]
+
+
 def test_ground_truth_dataset_respects_experiment_sample_limit(monkeypatch):
     dataset = _ToyDataset()
     monkeypatch.setattr(datasets_package, "build_dataset", lambda _config: dataset)
@@ -206,6 +241,34 @@ def test_ground_truth_dataset_respects_experiment_sample_limit(monkeypatch):
 
     assert len(limited) == 1
     assert limited.sample_ids == ("toy-1",)
+
+
+def test_offline_scoring_records_its_seed_without_claiming_prediction_seed(
+    tmp_path, toy_public_runtime
+):
+    prediction_output = tmp_path / "prediction"
+    prediction_args = [
+        "--config", str(TRAIN_CONFIG),
+        "--predict-only",
+        "--output-dir", str(prediction_output),
+    ]
+    assert eval_tool.main(prediction_args) == 0
+    seed = tmp_path / "seed.yaml"
+    seed.write_text("RUN:\n  SEED: 7\n")
+    output = tmp_path / "score"
+    scoring_args = [
+        "--config", str(TRAIN_CONFIG),
+        "--config", str(seed),
+        "--predictions", str(prediction_output / "predictions.jsonl"),
+        "--eval-config", str(EVAL_CONFIG),
+        "--output-dir", str(output),
+    ]
+    assert eval_tool.main(scoring_args) == 0
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["run"]["mode"] == "offline_evaluation"
+    assert manifest["reproducibility"]["effective_seed"] == 7
+    original = json.loads((prediction_output / "run_manifest.json").read_text())
+    assert original["reproducibility"]["applied"] is False
 
 
 def test_public_runners_keep_training_and_evaluation_configs_independent(

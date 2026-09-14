@@ -211,6 +211,9 @@ tempCodeRunnerFile.py
 # Machine-specific dataset, checkpoint, and cluster overrides
 cfgs/local/
 
+# Downloaded model weights and checkpoint-local model assets
+/weights/
+
 # Generated experiment predictions, worker records, logs, and metrics
 output/
 

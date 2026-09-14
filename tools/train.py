@@ -21,6 +21,7 @@ from cwmdrivevla.engine.manifest import (
     write_run_manifest,
 )
 from cwmdrivevla.utils.config import load_configs
+from cwmdrivevla.utils.randomness import seed_runtime
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -45,6 +46,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     manifest = None
     try:
         config = load_configs(args.config)
+        reproducibility = seed_runtime(config, rank=context.rank, world_size=context.world_size)
         command = list(sys.argv if argv is None else [sys.argv[0], *argv])
         if context.is_main:
             manifest = build_run_manifest(
@@ -53,6 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 checkpoint_path=args.resume,
                 argv=command,
                 distributed=context,
+                reproducibility=reproducibility,
             )
             write_run_manifest(args.output_dir, manifest)
 
