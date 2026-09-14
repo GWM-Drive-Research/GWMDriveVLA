@@ -28,8 +28,10 @@ Keep weights, NAVSIM data, feature caches and training on the GPU server.
 The initial integration downloaded source only. A later
 [server preflight](experiments/2026-09-06-recogdrive-server-preflight.md) created
 an isolated environment, passed two real input-preparation checks and 32
-interface tests. Official-weight inference remains blocked by incomplete
-weight downloads; no PDMS or prediction result is claimed.
+interface tests. On September 14, both official weight hashes passed and two
+real NAVSIM samples produced finite canonical predictions; see the
+[readiness record](experiments/2026-09-14-research-readiness.md).
+This is a prediction smoke check, not upstream parity or a PDMS result.
 
 | Asset | Official location / purpose |
 |---|---|
@@ -167,8 +169,9 @@ modules for interface checks. One test runs the **actual upstream planner at
 reduced dimensions** through loss/backward/DDIM sampling on CPU. It does not
 load the released 2B VLM or prove checkpoint/PDMS parity.
 
-The next server gates are: exact 2B checkpoint strict-load, online/cached
-hidden-state parity on identical tokens, one real IL optimizer update and
+The released 2B planner strict-load and two online predictions passed on the
+server. The next gates are: online/cached hidden-state parity on identical tokens,
+one real IL optimizer update and
 resume, seeded upstream-versus-wrapper trajectories on 100 tokens, then full
 NAVSIM PDMS. Set `RUN.SEED` in a local experiment override to seed Python,
 NumPy, Torch and DataLoader workers through the shared CLI; seed the reference

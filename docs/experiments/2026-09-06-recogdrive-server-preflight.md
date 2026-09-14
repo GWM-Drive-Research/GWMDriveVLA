@@ -186,3 +186,20 @@ After reconnecting SSH and restarting the existing launchd job, the remote VLM
 partial grew past 2.54 GB of 4,178,048,344 bytes. This is a dated progress
 observation, not a claim of completed transfer or released-weight inference.
 No model algorithm, simulator job or other user's environment was modified.
+
+## Weights verified and prediction smoke passed, 2026-09-14
+
+At 17:01 CST the download worker recorded `status: complete` and
+`all_assets_sha256_verified: true`. Both pinned files match the sizes and hashes
+listed above. No multi-gigabyte checkpoint was stored on the Mac.
+
+Two real predictions were subsequently produced through the public evaluation
+entry point from the separate `~/GWM-Drive-VLA-research-readiness` checkout.
+The first restricted planner load correctly rejected OmegaConf metadata; after
+verifying the official file and inspecting its pickle globals without executing
+them, an explicit local `MODEL.TRUST_CHECKPOINT: true` override was used. The
+default remains restricted, and state-dict key/shape matching remains strict.
+See the [September 14 record](2026-09-14-research-readiness.md) for artifacts and
+limitations. The old preflight JSON and the download worker's
+`model_inference_run: false` are historical/job-specific records, not the later
+manual prediction run's status.

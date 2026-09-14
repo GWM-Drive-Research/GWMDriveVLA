@@ -113,6 +113,68 @@ coverage, or a completed training run. Future formal recipes must materialize
 the official filter, record its revision/hash, and audit all required files.
 `DATA.SPLIT: train` alone does not apply official NAVSIM token selection.
 
+## Released-weight prediction smoke
+
+Both pinned ReCogDrive files passed byte-count and SHA256 checks on the server:
+
+| Asset | Bytes | SHA256 |
+|---|---|---|
+| ReCogDrive-2B-IL planner | 412357272 | `4569221da6962d4e26d21a463cd70c06a7ad4d76654943fb3870086f43bdb443` |
+| ReCogDrive-VLM-2B safetensors | 4178048344 | `79fb39297e322cd2d3dc68d4f23b86ff85806b336a4d5d0ed5db9b66e4034a3c` |
+
+The first invocation with the default restricted load failed on
+`omegaconf.listconfig.ListConfig`. Static inspection of the checkpoint's pickle
+globals showed Torch tensors, standard containers, typing and OmegaConf metadata.
+After rechecking the official planner hash, an **ignored, asset-specific** YAML
+enabled the existing `MODEL.TRUST_CHECKPOINT: true` option. Public defaults,
+loader implementation and strict key/shape validation were not weakened.
+
+Successful invocation, on freshly checked idle physical H20 GPU 7:
+
+```bash
+CUDA_VISIBLE_DEVICES=7 OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+  PYTHONPATH="$PWD" ~/miniforge3/envs/recogdrive/bin/python -u tools/eval.py \
+  --config cfgs/recogdrive/navsim_inference.yaml \
+  --config cfgs/local/recogdrive-vlah20-smoke.yaml \
+  --config cfgs/local/recogdrive-verified-assets.yaml \
+  --predict-only --output-dir output/recogdrive/smoke-verified-20260914
+```
+
+Code commit: `c8522d3a287f0c59e6c989b9176b681b72a39ee9`, clean tracked tree.
+The local machine override sets seed 0, batch 1, zero workers, two samples and
+the asset paths recorded in the September 6 preflight. Physical GPU 7 is
+`cuda:0` inside this process. No FlashAttention package is installed; upstream
+InternVL selects its eager-attention path. This backend has not been matched
+against an official inference runner.
+
+Both outputs are finite absolute `[8,3]` trajectories at 0.5 s intervals, in
+`x_forward_y_left_heading_ccw` coordinates. No target or ground-truth fields
+were present in the exported prediction records.
+
+| Sample | Predicted pose at 4 s: x, y, heading |
+|---|---|
+| `c600bf33d70453c4` | `2.75500, -0.00223, 0.00046` |
+| `6ce25b12331255c3` | `3.50651, 0.01077, -0.00077` |
+
+Prediction JSONL SHA256:
+`20ec40d06238e33e62b472e3fc6a35ec12852845844ecc4986bd370636c8a810`.
+The manifest records `status: completed`, `sample_count: 2`, zero evaluations,
+and the applied seed policy. It explicitly does not claim deterministic kernels,
+exact stochastic resume or sample-ID/topology-invariant randomness.
+
+Predictions, manifests and logs are retained under the above output directory
+on both machines. The failed restricted-load attempt remains under
+`output/recogdrive/smoke-20260914`; it was not overwritten. These two test-log
+samples are not the official full navtest token set or a representative quality
+sample. No PDMS, official-runner parity or training result is claimed.
+
+A second fresh process ran the same command/configuration with output directory
+`output/recogdrive/smoke-repeat-20260914`. It completed successfully. Its two
+prediction records are byte-identical to the first run, with the same SHA256
+above and maximum absolute trajectory difference `0.0`. This is an observed
+two-sample, same-environment repeatability result, not proof of deterministic
+CUDA execution, cross-hardware reproducibility or upstream equivalence.
+
 ## Remaining research gates
 
 The [research roadmap](../CVPR2027_RESEARCH_PLAN.md) distinguishes engineering

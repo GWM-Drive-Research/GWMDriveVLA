@@ -24,14 +24,15 @@ requirements before registration; this schedule does not guarantee acceptance.
 | Unified framework | Shared Dataset/Processor/Model/Trainer, protocol-specific evaluation and run manifests exist | Exact stochastic resume, full asset lineage and automated paper-table audits |
 | AutoVLA / OpenDriveVLA | Team-reported nuScenes/NAVSIM evaluations in earlier progress reports | Collect immutable run artifacts, weight hashes and official split coverage before paper claims |
 | UniDriveVLA / DriveMoE | Team-reported open-loop results close to their paper numbers; UniDriveVLA closed-loop running | Independently inspect full logs, failed routes and metric denominators; do not call ongoing jobs complete |
-| ReCogDrive | Candidate adapter, 32 related server tests and two real NAVSIM input-preparation checks | Released-weight predictions, upstream parity, planner IL smoke and PDMS |
+| ReCogDrive | Released 2B weights verified, two real predictions and two official-navtrain input checks; 99 server regression tests | Upstream parity, planner IL update/resume and PDMS |
 | MindDrive | Candidate source-contained adapter and local interface tests | Dedicated CUDA/native-operator environment and released-weight/control parity |
 
 Do not merge these evidence levels into "six methods reproduced". A team
 summary or screenshot is useful progress information, not an auditable run.
-The September 6 ReCogDrive download later failed: planner SHA256 passed, while
-the VLM stopped near 1.35 GB. A resumed job is not a completed checkpoint.
-Consult live download state and the dated server records for the latest status.
+The September 6 ReCogDrive download later failed near 1.35 GB of VLM data.
+After fixing the transport-response handling, both files completed size/SHA256
+verification on September 14, followed by two real predictions. These staged
+checks must remain separate from full benchmark reproduction claims.
 The [September 14 readiness check](experiments/2026-09-14-research-readiness.md)
 adds 99 server regression passes and two successfully prepared training samples
 using official navtrain tokens. It does not establish full training-asset
