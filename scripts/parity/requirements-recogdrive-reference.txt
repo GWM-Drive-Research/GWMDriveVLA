@@ -1,0 +1,6 @@
+# Reference-only overlay; use with the recorded ReCogDrive Torch/NAVSIM environment.
+# Not a replacement for the platform requirements or a complete scoring environment.
+pytorch-lightning==2.4.0
+torchmetrics==1.4.2
+lightning-utilities==0.11.9
+decord==0.6.0
