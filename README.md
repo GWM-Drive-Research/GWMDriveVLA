@@ -145,6 +145,7 @@ workflow. Additional tutorials include:
 - [Architecture](docs/6.architecture.md)
 - [Advanced usage](docs/7.advanced_usages.md)
 - [CVPR 2027 research roadmap and experiment gates](docs/CVPR2027_RESEARCH_PLAN.md)
+- [Two-week execution plan and team responsibilities](docs/CVPR2027_EXECUTION_PLAN.md)
 
 ## Repository Layout
 

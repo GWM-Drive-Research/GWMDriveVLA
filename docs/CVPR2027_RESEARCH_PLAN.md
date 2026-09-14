@@ -3,6 +3,9 @@
 Updated: 2026-09-14. This is a proposed research plan, not a claim of novelty,
 completed experiments or acceptance readiness.
 
+For concrete assignments, two-week deliverables and run budgets, see the
+[execution and collaboration plan](CVPR2027_EXECUTION_PLAN.md) (Chinese).
+
 ## Objective and time budget
 
 Use the unified framework to establish an actionable scientific finding and a
