@@ -4,6 +4,7 @@ import json
 import pytest
 
 from scripts.parity.prepare_recogdrive_parity import (
+    audit_selected_assets,
     checked_asset,
     main,
     require_exact_tokens,
@@ -64,6 +65,34 @@ def test_asset_size_and_hash_checked_independently(tmp_path):
         checked_asset(path, (3, "0" * 64))
     with pytest.raises(FileNotFoundError):
         checked_asset(tmp_path / "absent")
+
+
+def test_asset_audit_keeps_every_missing_token_and_reports_valid_assets(tmp_path):
+    tokens = ["a", "b", "c"]
+    official = {"num_history_frames": 4, "log_names": ["log"]}
+    (tmp_path / "log.pkl").write_bytes(b"log fixture, not deserialized")
+    (tmp_path / "c.jpg").write_bytes(b"image bytes, not decoded in asset audit")
+    frames = {
+        token: [
+            None,
+            None,
+            None,
+            {
+                "token": token,
+                "log_name": "log",
+                "cams": {"CAM_F0": {"data_path": f"{token}.jpg"}},
+            },
+        ]
+        for token in tokens
+    }
+    result = audit_selected_assets(frames, tokens, official, tmp_path, tmp_path)
+    assert list(result["samples"]) == tokens
+    assert [row["token"] for row in result["errors"]] == ["a", "b"]
+    assert "image" in result["samples"]["c"]
+    assert len(result["logs"]) == 1
+    frames["a"][-1]["token"] = "wrong"
+    with pytest.raises(ValueError, match="Anchor token mismatch"):
+        audit_selected_assets(frames, tokens, official, tmp_path, tmp_path)
 
 
 def test_failed_run_leaves_explicit_manifest_and_cannot_overwrite(tmp_path):

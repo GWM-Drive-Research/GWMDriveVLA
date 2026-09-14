@@ -85,6 +85,28 @@ def write_json(path, value):
     Path(path).write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
+def audit_selected_assets(frames_by_token, tokens, official, log_root, sensor_root):
+    rows, logs, errors = {}, {}, []
+    for token in tokens:
+        frame = frames_by_token[token][official["num_history_frames"] - 1]
+        if str(frame["token"]) != token:
+            raise ValueError(f"Anchor token mismatch: {token}")
+        log_name = frame["log_name"]
+        if log_name not in official["log_names"]:
+            raise ValueError(f"Unexpected official log: {log_name}")
+        if log_name not in logs:
+            logs[log_name] = checked_asset(log_root / f"{log_name}.pkl")
+        image_path = sensor_root / frame["cams"]["CAM_F0"]["data_path"]
+        row = {"token": token, "log_name": log_name, "image_path": str(image_path)}
+        try:
+            row["image"] = checked_asset(image_path)
+        except OSError as exc:
+            row["error"] = f"{type(exc).__name__}: {exc}"
+            errors.append(row)
+        rows[token] = row
+    return {"samples": rows, "logs": logs, "errors": errors}
+
+
 def audit_inputs(args, official, tokens, manifest):
     import torch
     from navsim.common import dataloader as upstream_loader
@@ -120,22 +142,28 @@ def audit_inputs(args, official, tokens, manifest):
     require_exact_tokens(tokens, list(dataset.sample_ids))
     positions = {token: index for index, token in enumerate(dataset.sample_ids)}
     frames_by_token = dataset.reader.loader.scene_frames_dicts
+    manifest["stage"] = "audit_selected_assets"
+    assets = audit_selected_assets(
+        frames_by_token, tokens, official, args.log_root, args.sensor_root
+    )
+    write_json(args.output_dir / "selected_assets.json", assets)
+    manifest["selected_assets"] = checked_asset(args.output_dir / "selected_assets.json")
+    manifest["asset_error_count"] = len(assets["errors"])
+    manifest["log_count"] = len(assets["logs"])
+    if assets["errors"]:
+        raise ValueError(
+            f"{len(assets['errors'])}/{len(tokens)} selected images unavailable; "
+            "see selected_assets.json; tokens were not replaced"
+        )
     processor = ReCogDriveProcessor(config)
     manifest["stage"] = "prepare_inputs"
-    logs = {}
     with (args.output_dir / "inputs.jsonl").open("x", encoding="utf-8") as stream:
         for ordinal, token in enumerate(tokens):
             manifest["current_token"] = token
             frames = frames_by_token[token]
             frame = frames[official["num_history_frames"] - 1]
-            if str(frame["token"]) != token:
-                raise ValueError(f"Anchor token mismatch: {token}")
             log_name = frame["log_name"]
-            if log_name not in official["log_names"]:
-                raise ValueError(f"Unexpected official log: {log_name}")
-            if log_name not in logs:
-                logs[log_name] = checked_asset(args.log_root / f"{log_name}.pkl")
-            image = checked_asset(args.sensor_root / frame["cams"]["CAM_F0"]["data_path"])
+            image = assets["samples"][token]["image"]
             sample = dataset[positions[token]]
             native = processor.prepare(canonical_collate([sample]), training=False)
             if "trajectory" in native:
@@ -166,8 +194,6 @@ def audit_inputs(args, official, tokens, manifest):
             stream.flush()
             manifest["prepared_count"] = ordinal + 1
             print(f"input_prepared {ordinal + 1}/{len(tokens)} {token}", flush=True)
-    manifest["logs"] = logs
-    manifest["log_count"] = len(logs)
     manifest["inputs"] = checked_asset(args.output_dir / "inputs.jsonl")
     manifest.pop("current_token", None)
 
