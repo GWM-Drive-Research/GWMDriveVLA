@@ -32,6 +32,10 @@ summary or screenshot is useful progress information, not an auditable run.
 The September 6 ReCogDrive download later failed: planner SHA256 passed, while
 the VLM stopped near 1.35 GB. A resumed job is not a completed checkpoint.
 Consult live download state and the dated server records for the latest status.
+The [September 14 readiness check](experiments/2026-09-14-research-readiness.md)
+adds 99 server regression passes and two successfully prepared training samples
+using official navtrain tokens. It does not establish full training-asset
+coverage or a completed optimization run.
 
 ## Recommended research question
 
@@ -59,6 +63,26 @@ Predicted reliability may use only inference-available information. Ground-truth
 future trajectories, collision labels and future sensor frames cannot enter the
 deployed model. An oracle-quality experiment may be reported separately as an
 upper bound, never as the proposed method.
+
+### Initial related-work screen
+
+Primary-paper abstracts checked on September 14 already reveal substantial
+overlap. This is an initial exclusion screen, not a completed literature review
+or independent verification of these papers' experimental claims.
+
+| Work | Existing scope relevant to this plan | Consequence for our proposal |
+|---|---|---|
+| [Lost in Fog](https://arxiv.org/abs/2605.21446v2), May/June 2026 | Sensor perturbations in a driving VLA and association between reasoning consistency and trajectory reliability | Neither corrupted-image evaluation nor reasoning consistency alone is a new claim |
+| [Think at 5 Hz, Act at 20 Hz](https://arxiv.org/abs/2607.15621v1), July 2026 | Frozen VLM cache, current-frame action expert and randomized cache-staleness training for driving | A fast-slow planner or stale-cache augmentation alone is already covered |
+| [ReasonBreak](https://arxiv.org/abs/2605.29114v1), May 2026 | Textual perturbations and reasoning/trajectory safety evaluation in driving VLAs | Language robustness and reasoning-action mismatch require explicit differentiation |
+| [StableVLA](https://arxiv.org/abs/2605.18287v1), May 2026 | Lightweight information-bottleneck adapter for visual robustness in VLA | Adding a small noise-filtering adapter alone is not sufficient; its benchmark numbers are not driving PDMS comparisons |
+
+Before G5, read the full nearest papers, inspect released implementations, and
+write a one-page difference table: intervention, inference-time information,
+training supervision, architecture, task and closest equal-budget control.
+Include applicable existing staleness-training or robustness-adapter controls,
+not just our own disabled-module ablations. If no substantive difference remains,
+change the research question. Six model wrappers do not resolve this overlap.
 
 ## Benchmark boundaries
 

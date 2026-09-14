@@ -146,6 +146,14 @@ metric-cache path and install the required NAVSIM scorer environment first.
 The experiment split must match the metric cache. Remove `MAX_SAMPLES` for a
 full run only after recording split/token count, weight hashes and seeds.
 
+`DATA.SPLIT` is not an automatic official NAVSIM scene filter. Formal runs must
+also supply the pinned split's log names, tokens and eligibility parameters
+under `DATA.SOURCE`; preserve the distinction between filter future-frame
+requirements and the planner's eight output poses. A real trainval preflight
+failed on unfiltered frames but passed on two official navtrain tokens; see
+the [September 14 validation](experiments/2026-09-14-research-readiness.md).
+Never replace missing images or silently drop tokens to make a run complete.
+
 ## Validation and remaining gates
 
 See the dated [validation record](experiments/2026-09-06-recogdrive-minddrive-integration.md)
