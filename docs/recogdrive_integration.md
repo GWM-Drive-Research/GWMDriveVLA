@@ -158,6 +158,14 @@ Never replace missing images or silently drop tokens to make a run complete.
 
 ## Validation and remaining gates
 
+The [100-token preparation audit](experiments/2026-09-14-recogdrive-parity-preflight.md)
+froze official navtest tokens and found three missing front images in the current
+server sensor root. Six inputs were processed before the first failure; an
+aggregate audit found 97 readable image files out of 100. Official Agent import
+also needs a reference environment with Lightning. No 100-token parity is claimed.
+Use `scripts/parity/prepare_recogdrive_parity.py` for the bounded CPU audit;
+see the record for commands, hashes and missing paths.
+
 See the dated [validation record](experiments/2026-09-06-recogdrive-minddrive-integration.md)
 for executed checks, environment and baseline failures.
 
