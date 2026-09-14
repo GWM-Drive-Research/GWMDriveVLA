@@ -49,9 +49,9 @@ jobs:
           python -m pip freeze > output/ci/pip-freeze.txt
           python -c "import torch; assert torch.version.cuda is None; print(torch.__version__)"
       - name: Check shared-layer lint
-        run: python -m ruff check tools cwmdrivevla/engine cwmdrivevla/utils scripts/ci scripts/validation scripts/parity/prepare_recogdrive_parity.py scripts/parity/audit_recogdrive_reference.py tests/test_ci_contract.py tests/test_recogdrive_parity_preflight.py tests/test_recogdrive_training_validation.py tests/test_recogdrive_reference_audit.py
+        run: python -m ruff check tools cwmdrivevla/engine cwmdrivevla/utils scripts/ci scripts/validation scripts/parity/prepare_recogdrive_parity.py scripts/parity/audit_recogdrive_reference.py tests/test_ci_contract.py tests/test_recogdrive_parity_preflight.py tests/test_recogdrive_training_validation.py tests/test_recogdrive_reference_audit.py tests/test_navsim_research_split.py
       - name: Check scoped formatting
-        run: python -m black --check --line-length 100 --target-version py310 scripts/ci scripts/validation scripts/parity/prepare_recogdrive_parity.py scripts/parity/audit_recogdrive_reference.py tests/test_ci_contract.py tests/test_recogdrive_parity_preflight.py tests/test_recogdrive_training_validation.py tests/test_recogdrive_reference_audit.py cwmdrivevla/utils/randomness.py tests/test_randomness.py
+        run: python -m black --check --line-length 100 --target-version py310 scripts/ci scripts/validation scripts/parity/prepare_recogdrive_parity.py scripts/parity/audit_recogdrive_reference.py tests/test_ci_contract.py tests/test_recogdrive_parity_preflight.py tests/test_recogdrive_training_validation.py tests/test_recogdrive_reference_audit.py tests/test_navsim_research_split.py cwmdrivevla/utils/randomness.py tests/test_randomness.py
       - name: Check public CLI imports
         run: |
           python tools/train.py --help
