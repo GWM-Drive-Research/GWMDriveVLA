@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 import torch
 
-from .native.action_space import ActionSpace, UnicycleAccelCurvatureActionSpace
+if TYPE_CHECKING:
+    from .native.action_space import ActionSpace, UnicycleAccelCurvatureActionSpace
 
 
 _TARGETS = frozenset(
@@ -88,7 +89,7 @@ def _bounds(config: Mapping[str, Any], key: str) -> tuple[float, float]:
     return low_f, high_f
 
 
-def build_action_space(config: Mapping[str, Any]) -> UnicycleAccelCurvatureActionSpace:
+def validate_action_space_config(config: Mapping[str, Any]) -> dict[str, Any]:
     """Build the native unicycle space from a complete released config.
 
     No constructor default is used for release statistics or integration
@@ -130,6 +131,12 @@ def build_action_space(config: Mapping[str, Any]) -> UnicycleAccelCurvatureActio
     kwargs["n_waypoints"] = n_waypoints
     kwargs["accel_bounds"] = _bounds(config, "accel_bounds")
     kwargs["curvature_bounds"] = _bounds(config, "curvature_bounds")
+    return kwargs
+
+
+def build_action_space(config: Mapping[str, Any]) -> UnicycleAccelCurvatureActionSpace:
+    kwargs = validate_action_space_config(config)
+    from .native.action_space import UnicycleAccelCurvatureActionSpace
     return UnicycleAccelCurvatureActionSpace(**kwargs)
 
 
@@ -142,6 +149,7 @@ def actions_to_trajectory(
     speed_mps: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Decode normalized actions with native integration and return future XY."""
+    from .native.action_space import UnicycleAccelCurvatureActionSpace
     if not isinstance(action_space, UnicycleAccelCurvatureActionSpace):
         raise TypeError("action_space must be a native UnicycleAccelCurvatureActionSpace")
     if actions.ndim != 3 or actions.shape[-1] != 2:

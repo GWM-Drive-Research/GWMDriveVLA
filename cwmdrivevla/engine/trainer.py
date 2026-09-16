@@ -191,6 +191,10 @@ class BaseTrainer:
             self.device.type,
             enabled=self._amp_enabled and self.amp_dtype == torch.float16,
         )
+        self._replay = None
+        if trainer_cfg.get("EXACT_REPLAY", False) and not self.eval_only:
+            from .replay import ReplayState
+            self._replay = ReplayState(self)
 
     @staticmethod
     def _trainer_defaults(model: torch.nn.Module) -> dict[str, Any]:
@@ -529,14 +533,15 @@ class BaseTrainer:
         losses: list[float] = []
         micro_step = self.micro_step
         stop = False
-        epoch = 0
+        epoch = self._replay.epoch if self._replay is not None else 0
         while epochs is None or epoch < epochs:
             saw_batch = False
             for sampler_name in ("sampler", "batch_sampler"):
                 sampler = getattr(self.train_loader, sampler_name, None)
                 if hasattr(sampler, "set_epoch"):
                     sampler.set_epoch(epoch)
-            for canonical_batch in self.train_loader:
+            iterator = self._replay.iterator() if self._replay is not None else iter(self.train_loader)
+            for canonical_batch in iterator:
                 saw_batch = True
                 micro_step += 1
                 with torch.autocast(
@@ -552,6 +557,8 @@ class BaseTrainer:
                 self.before_backward(result, micro_step)
                 stepped = self.backward_and_step(loss, micro_step)
                 self.micro_step = micro_step
+                if self._replay is not None:
+                    self._replay.advance()
                 if self.scheduler_interval == "micro_step":
                     for scheduler in self.schedulers:
                         scheduler.step()
@@ -564,7 +571,11 @@ class BaseTrainer:
                 if max_micro_steps is not None and micro_step >= max_micro_steps:
                     stop = True
                     break
-            if stop or not saw_batch:
+            if stop:
+                break
+            if self._replay is not None and self._replay.batch == len(self.train_loader):
+                self._replay.next_epoch()
+            elif not saw_batch:
                 break
             epoch += 1
         if not losses:
@@ -587,13 +598,14 @@ class BaseTrainer:
         if interval <= 0 or self.global_step % interval:
             return
         error = None
-        if self.distributed.is_main:
+        if self.distributed.is_main or self._replay is not None:
             try:
                 directory = cfg.get("CHECKPOINT_DIR")
                 if not directory:
                     raise ValueError("Periodic checkpoint requires TRAINER.CHECKPOINT_DIR")
                 self.save_checkpoint(Path(directory) / "checkpoint_latest.pt")
-                print(f"[train] checkpoint saved at step={self.global_step}", flush=True)
+                if self.distributed.is_main:
+                    print(f"[train] checkpoint saved at step={self.global_step}", flush=True)
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
         error = broadcast_error(error, self.distributed)
@@ -820,6 +832,12 @@ class BaseTrainer:
 
     def save_checkpoint(self, path: str | Path) -> Path:
         destination = Path(path)
+        replay_states = None
+        if self._replay is not None:
+            replay_states = [self._replay.state_dict()]
+            if self.distributed.enabled:
+                replay_states = [None] * self.distributed.world_size
+                torch.distributed.all_gather_object(replay_states, self._replay.state_dict())
         if not self.distributed.is_main:
             return destination
         metadata = self._checkpoint_metadata(self.model)
@@ -843,6 +861,8 @@ class BaseTrainer:
             checkpoint["optimizer"] = self.optimizer.state_dict()
         if metadata:
             checkpoint["model_metadata"] = metadata
+        if replay_states is not None:
+            checkpoint["replay_states"] = replay_states
         handle, temporary = tempfile.mkstemp(
             prefix=destination.name + ".", suffix=".tmp", dir=destination.parent
         )
@@ -857,6 +877,16 @@ class BaseTrainer:
     def load_checkpoint(self, path: str | Path, *, strict: bool = True) -> Any:
         checkpoint = torch.load(Path(path), map_location=self.device)
         self._validate_framework_checkpoint(checkpoint)
+        replay_state = None
+        if not self.eval_only:
+            states = checkpoint.get("replay_states")
+            if self._replay is not None:
+                if not isinstance(states, list) or len(states) != self.distributed.world_size:
+                    raise ValueError("exact replay checkpoint mode or world size mismatch")
+                replay_state = states[self.distributed.rank]
+                self._replay.validate(replay_state)
+            elif states is not None:
+                raise ValueError("exact replay checkpoint requires EXACT_REPLAY mode")
         result = self.model.load_state_dict(checkpoint["model"], strict=strict)
         if not self.eval_only:
             for optimizer, state in zip(
@@ -876,6 +906,8 @@ class BaseTrainer:
             gradients = checkpoint.get("gradients", {})
             for name, parameter in self.model.named_parameters():
                 parameter.grad = gradients[name].to(parameter) if name in gradients else None
+        if replay_state is not None:
+            self._replay.load_state_dict(replay_state)
         return result
 
 

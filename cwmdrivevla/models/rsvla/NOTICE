@@ -31,3 +31,43 @@ The repository archive under ``.review`` is provenance/test-reference material
 only and is never imported by production code. No checkpoint, release config,
 or dataset is bundled, and this package does not synthesize missing release
 statistics or model weights.
+
+Task 3 input/lifecycle adaptations
+----------------------------------
+``image_load_resize.py`` copies the archive's pure PIL/load/smart-alignment
+helpers through ``derive_smart_align_params``. LLaMA-Factory-dependent wrapper
+collators are excluded. ``source_prompts.py`` contains only the prompt functions
+from ``pd_data/tools/_clip_io.py`` and the slim functions from
+``thoru_data/tools/_queryhead_prompt.py``. ``fixed_width.py`` is the supplied
+standalone fixed-width formatter. ``navigation.py`` retains the complete supplied
+``navigation_sentence_from_navi_fields.py`` V2/detail tables and formatter, with
+the fixed-width distance branch from ``update_jsonl_navi_from_pklgz.py`` and local
+imports. The absent private V3 numerical-goal table is not recreated: numerical
+conditioning uses the source's raw-goal fallback, checked against vocabulary size.
+``decoding.py`` relocates ``AlpamayoFutureTrajCodec.infer_so3_rot_from_xy`` as a
+standalone function with only the ``self`` argument removed and geometry imports
+redirected locally. Its stationary-segment numerical operations are unchanged.
+
+``rendering.py`` consumes reader-selected input timelines, reuses those source
+renderers and preserves original historical-pair parsing/origin insertion and
+ego-state augmentation. Fixed-width navigation does not imply fixed-width ego
+state: the archived ego-state call has no fixed-width argument. Training text
+uses the archive's fixed qwen_3_vl template and separate image processing;
+inference uses the supplied processor's native chat template. The processor
+preserves the archive's training-only LF/Qwen PIL regularization.
+
+Native modifications beyond namespace relocation are deliberately narrow:
+* ``native/model_query.py`` honors explicit ``return_full=True`` before the TL
+  early-return branch, preserving already-computed LD/TL payloads and the
+  documented attention tuple without another network execution. Default TL
+  output remains ``(mean, predicted_classes)``; ambiguous TL+attention without
+  return_full is rejected. Forward, losses and neural parameter names are intact.
+* The three inherited vision-shape loggers in qwen_flex_pipeline.py,
+  scene_encoder_processor.py and qwen_vl/vision/patching.py open a FileHandler
+  only when VISION_SHAPE_LOG is explicitly configured. Imports no longer create
+  a file in the working directory. No numerical behavior is changed.
+
+The framework wrapper, strict checkpoint mapping, annotation packing and
+optimizer hooks are new integration code. The decode action space is kept
+outside the network state_dict, retaining original neural checkpoint names.
+No LLaMA-Factory or private data module is imported by this runtime.

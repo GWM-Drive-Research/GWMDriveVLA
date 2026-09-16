@@ -11,8 +11,8 @@ import torch.nn as nn
 
 def _get_vision_shape_logger() -> logging.Logger:
     lg = logging.getLogger("vision_shape")
-    if not lg.handlers:
-        path = os.environ.get("VISION_SHAPE_LOG", "vision_shape.log")
+    if not lg.handlers and os.environ.get("VISION_SHAPE_LOG"):
+        path = os.environ["VISION_SHAPE_LOG"]
         fh = logging.FileHandler(path, mode="a")
         fh.setFormatter(logging.Formatter("%(asctime)s  %(message)s"))
         lg.addHandler(fh)
@@ -233,4 +233,3 @@ def _log_final_output(
     else:
         parts.append("  scene_tokens: None")
     logger.info("\n".join(parts))
-

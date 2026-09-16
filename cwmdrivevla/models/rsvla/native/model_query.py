@@ -1429,6 +1429,13 @@ class SeqMVModelWithQueryHead(nn.Module):
             attn_layer_mode=attn_layer_mode,
             zero_scene_tokens=zero_scene_tokens,
         )
+        # Integration return-payload fix: the native TL early return previously
+        # discarded simultaneously computed LD outputs and attention metadata.
+        # Default TL API below stays unchanged; no numerical work is repeated.
+        if return_full:
+            return result
+        if self.if_parra_tl and return_attention:
+            raise ValueError("TL attention requires return_full=True")
         if self.if_parra_tl:
             tl_logits = result.get("tl_logits", None)
             if tl_logits is None:
