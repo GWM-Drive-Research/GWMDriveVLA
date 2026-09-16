@@ -301,6 +301,69 @@ def test_zero_normalized_actions_preserve_constant_speed(action_config, history)
     )
 
 
+@pytest.mark.parametrize(
+    "action_dtype",
+    [torch.bfloat16, torch.float16],
+    ids=["bfloat16-actions", "float16-actions"],
+)
+def test_mixed_precision_actions_decode_in_float32_history_context(
+    action_config, action_dtype
+):
+    from cwmdrivevla.models.rsvla.action_space import (
+        actions_to_trajectory,
+        build_action_space,
+    )
+
+    config = dict(action_config)
+    config.update(
+        _target_="alpamayo_r1.action_space.UnicycleAccelCurvatureActionSpace",
+        n_waypoints=64,
+        accel_mean=0.02902694707164455,
+        accel_std=0.6810426736454882,
+        curvature_mean=0.0002692167976330542,
+        curvature_std=0.026148280660833106,
+    )
+    space = build_action_space(config)
+    history_xyz = torch.zeros(1, 3, 3, dtype=torch.float32)
+    history_rot = (
+        torch.eye(3, dtype=torch.float32)
+        .reshape(1, 1, 3, 3)
+        .repeat(1, 3, 1, 1)
+    )
+    speed = torch.tensor([7.23], dtype=torch.float32)
+    actions = (
+        torch.linspace(-2.0, 2.0, 128, dtype=torch.float32)
+        .reshape(1, 64, 2)
+        .to(action_dtype)
+        .requires_grad_(True)
+    )
+    reference_actions = actions.detach().clone().requires_grad_(True)
+
+    actual_xy = actions_to_trajectory(
+        actions,
+        history_xyz,
+        history_rot,
+        space,
+        speed_mps=speed,
+    )
+    reference_xyz, _ = space.action_to_traj(
+        reference_actions.to(history_xyz.dtype),
+        history_xyz,
+        history_rot,
+        t0_states={"v": speed},
+    )
+    reference_xy = reference_xyz[..., :2]
+
+    assert actual_xy.dtype is torch.float32
+    torch.testing.assert_close(actual_xy, reference_xy, rtol=0, atol=0)
+
+    actual_xy.square().mean().backward()
+    reference_xy.square().mean().backward()
+    assert actions.grad is not None
+    assert torch.isfinite(actions.grad).all()
+    torch.testing.assert_close(actions.grad, reference_actions.grad, rtol=0, atol=0)
+
+
 def test_normalization_integration_and_gradients_match_archive(action_config, history):
     from cwmdrivevla.models.rsvla.action_space import (
         actions_to_trajectory,

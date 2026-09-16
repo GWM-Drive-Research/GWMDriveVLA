@@ -167,13 +167,15 @@ def actions_to_trajectory(
         if speed_mps.numel() != batch:
             raise ValueError("speed_mps must contain one value per batch element")
         t0_states = {
-            "v": speed_mps.reshape(batch).to(device=actions.device, dtype=actions.dtype)
+            "v": speed_mps.reshape(batch).to(
+                device=history_xyz.device, dtype=history_xyz.dtype
+            )
         }
     elif history_xyz.shape[1] < 2:
         raise ValueError("at least two history poses are required when speed_mps is omitted")
 
     xyz, _ = action_space.action_to_traj(
-        actions,
+        actions.to(history_xyz.dtype),
         history_xyz,
         history_rot,
         t0_states=t0_states,
