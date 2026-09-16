@@ -80,7 +80,9 @@ def _resolve_data_paths(config: dict[str, Any], directory: Path) -> None:
                     if not isinstance(protocol, dict):
                         continue
                     for key in list(protocol):
-                        if str(key).upper() in {"ROUTE_METADATA", "TELEMETRY"}:
+                        if str(key).upper() in {
+                            "ACTION_SPACE_CONFIG", "ROUTE_METADATA", "TELEMETRY",
+                        }:
                             protocol[key] = _resolve_path(protocol[key], directory)
 
 

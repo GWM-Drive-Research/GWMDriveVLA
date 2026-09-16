@@ -1,0 +1,97 @@
+# Derived validation route; replace dataset/model/action/checkpoint placeholders.
+RUN: {MODE: eval}
+DATA:
+  NAME: pd
+  SPLIT: validation
+  SOURCE:
+    TYPE: prepared_jsonl
+    PATH: data/rsvla/pd/pd_validation_with_navi_7v.jsonl
+    SENSOR_ROOT: data/rsvla/pd
+    CAMERAS: [camera_fm_wide, camera_fm_narrow, camera_lf_pinhole, camera_lb_pinhole, camera_rf_pinhole, camera_rb_pinhole, camera_bm_fisheye]
+    HISTORY_FRAMES: 3
+    HISTORY_INTERVAL_SECONDS: 0.1
+    NATIVE_INTERVAL_SECONDS: 0.1
+    TEXT_HISTORY_FRAMES: 19
+    TEXT_HISTORY_INTERVAL_SECONDS: 0.1
+    HORIZON_N_FUTURE: 64
+    MIX_STRATEGY: concat
+    SHUFFLE_BUFFER_SIZE: 10000
+  INPUTS: [images, ego_status, ego_history, navigation_command]
+  TASKS:
+    PLANNING: {FUTURE_STEPS: 64, INTERVAL_SECONDS: 0.1}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER:
+  BATCH_SIZE: 4
+  NUM_WORKERS: 0
+  SHUFFLE: false
+  DROP_LAST: false
+  PIN_MEMORY: false
+MODEL:
+  NAME: rsvla
+  ASSET_ROOT: assets/rsvla
+  BACKBONE_PATH: Qwen3.5-0.8B
+  ACTION_SPACE_CONFIG: action_space.json
+  CHECKPOINT: checkpoints/replace-with-pd-checkpoint
+  CONFIG:
+    QWEN:
+      freeze_qwen: false
+      init_kwargs: {attn_implementation: sdpa, torch_dtype: bfloat16}
+    MV: {use_mv_cam_time_embedding: true, mv_num_cameras: 7, mv_assume_ordered: true}
+    SCENE:
+      use_mv_scene_encoder: true
+      mv_num_scene_tokens: 900
+      mv_scene_inject_mode: scene_only
+      mv_flex_depth: 8
+      mv_flex_num_heads: 8
+      mv_flex_mlp_ratio: 4.0
+      mv_flex_dropout: 0.1
+      mv_flex_attn_dropout: 0.1
+      mv_flex_norm_first: true
+    QUERY_HEAD:
+      use_query_head: true
+      num_queries: 64
+      chunk_size: 64
+      action_dim: 2
+      decoder_num_layers: 4
+      decoder_num_heads: 8
+      decoder_ffn_dim: 2048
+      decoder_dropout: 0.0
+      decoder_hidden_size: 0
+      mlp_hidden_dims: [512, 256]
+      predict_distribution: false
+      point_loss_type: smooth_l1
+      bf16: true
+      strip_gpt_response: true
+      use_temporal_weighting: true
+      temporal_weight_near_sec: 3.0
+      temporal_weight_near_scale: 2.0
+      temporal_weight_far_scale: 0.5
+      use_navi_conditioning: false
+      query_only_mode: false
+      query_only_train_flex_scene_encoder: false
+    IMAGE: {image_resolution: 524288}
+    AUXILIARY:
+      enable_alpamayo_future_traj_tokens: true
+      alpamayo_add_special_tokens: true
+      alpamayo_keep_traj_embeddings_trainable_when_frozen: false
+      freeze_vision_tower: true
+      freeze_multi_modal_projector: false
+      freeze_language_model: false
+      finetuning_type: full
+      gradient_checkpointing: false
+OPTIMIZATION:
+  NAME: adamw_torch
+  LR: 0.00003
+  WEIGHT_DECAY: 0.0
+  BETAS: [0.9, 0.999]
+  EPS: 0.00000001
+  LR_SCHEDULER_TYPE: cosine
+  WARMUP_RATIO: 0.03
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MOVE_MODEL_TO_DEVICE: true
+  MAX_GRAD_NORM: 5.0
+  GRADIENT_ACCUMULATION_STEPS: 1
+  AVERAGE_TOKENS_ACROSS_DEVICES: false
+  EXACT_REPLAY: false

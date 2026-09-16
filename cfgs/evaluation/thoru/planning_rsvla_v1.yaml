@@ -1,0 +1,12 @@
+DATA:
+  NAME: thoru
+  SPLIT: validation
+  GROUND_TRUTH_SOURCE: dataset
+EVALUATION:
+  TASKS:
+    - NAME: planning
+      PROTOCOLS:
+        - NAME: rsvla
+          VERSION: "1"
+          ACTION_SPACE_CONFIG: ../../../assets/rsvla/action_space.json
+          PLAN_SECONDS: dense

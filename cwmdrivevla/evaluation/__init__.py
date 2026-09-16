@@ -14,10 +14,12 @@ from .runner import EvaluationSuite, build_evaluator, evaluate_records
 from .nuscenes import register_evaluators as _register_nuscenes_evaluators
 from .navsim import register_evaluators as _register_navsim_evaluators
 from .bench2drive import register_evaluators as _register_bench2drive_evaluators
+from .pd import register_evaluators as _register_pd_evaluators
 
 _register_nuscenes_evaluators(DEFAULT_REGISTRY)
 _register_navsim_evaluators(DEFAULT_REGISTRY)
 _register_bench2drive_evaluators(DEFAULT_REGISTRY)
+_register_pd_evaluators(DEFAULT_REGISTRY)
 
 __all__ = [
     "DEFAULT_REGISTRY",
