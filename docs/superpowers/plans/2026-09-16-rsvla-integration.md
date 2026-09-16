@@ -83,6 +83,13 @@ lossless `targets.planning.source` containing normalized `waypoints_unicycle`
 and optional original auxiliary labels. `meta.native_input` is input-only source
 context with selected history, original prompt parts and ordering, documented
 for Task 3. `meta.scenario_id` or `meta.bucket` retains behavior buckets.
+The lossless source also retains bucket identity and `decode_context` containing
+unaugmented current speed and native prompt/history inputs for standalone GT
+action decoding. Preserve text-history inputs separately from image-history
+sampling: the official decoder parses historical coordinates from the prompt
+(and appends the current origin), not the image-history array. Prepared records
+must retain that exact input text; anchor records retain enough unrounded input
+context to reproduce the configured native text and its formatting.
 
 - [ ] Write generated JSONL/gzip-sidecar tests before implementation. Fixtures have
   exact microsecond timestamps, three historical instants at -.5/0/.5 seconds
@@ -148,6 +155,12 @@ def test_inference_preparation_is_independent_of_future_labels(processor, sample
   Native-only supervision is carried by lossless planning.source at unchanged
   horizon; resampled target sources are rejected rather than silently rebuilt.
 - [ ] Export integrated absolute XY and native actions with explicit conventions.
+  Reproduce the original initial-speed/history selection (explicit source speed
+  takes precedence; otherwise use source prompt-parsed history), not an invented
+  constant-speed fallback. Training uses the archive's fixed qwen_3_vl template;
+  original inference uses the supplied processor's native chat template. Compare
+  each path separately and fingerprint templates: current public Qwen3.5 may add
+  an empty think block absent from the fixed training template.
   Preserve optional lane/TL outputs in separately named payloads, not fake nuScenes
   map/detection predictions. Fixed-width/heading prompts and configured auxiliary
   losses remain selectable for the FF family; disabled features remain absent.
@@ -174,6 +187,11 @@ accept canonical XY plus optional candidate trajectories and normalized actions.
 GT is supplied by dataset/sample IDs, never copied from predictions. Output uses
 native `l2_1s/l2_2s/l2_3s/l2_all/l2_avg123/minade/minade_3s/minade_6p4s/action_mse`,
 actual candidate counts and per-bucket summaries with explicit unavailable horizons.
+Native GT XY is reconstructed from dataset `targets.planning.source` normalized
+actions and `decode_context` with the evaluator's explicit `ACTION_SPACE_CONFIG`,
+matching original infer_eval_action_expert.py. Raw canonical future XY stays
+available but must not silently replace this ground truth. Action decoding must
+not require a model allocation, pretrained weights or Transformers runtime.
 
 - [ ] Add RED tests with constant/linearly increasing error, unequal bucket sizes,
   missing/duplicate sample IDs and candidates; hand-check the native semantics:
@@ -191,6 +209,9 @@ def test_horizon_l2_is_prefix_average_not_endpoint():
 - [ ] Preserve the source metric reductions and horizon selection; compare each
   function to source on random fixtures and test that missing horizons are not
   padded or silently scored. Deterministic FF predictions do not claim K=6 diversity.
+  Include a fixture where raw future XY differs from action-reconstructed GT and
+  prove the native protocol chooses the latter; test source speed/history and
+  normalization mismatches explicitly.
 - [ ] Integrate protocol registration and GT provider with strict split coverage.
 - [ ] Translate full source FF PD and Thoru configurations, documenting the selected
   originals, exact trainable groups, optimizer, sampler and model knobs. Machine
