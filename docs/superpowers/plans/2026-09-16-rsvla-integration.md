@@ -179,8 +179,13 @@ def test_inference_preparation_is_independent_of_future_labels(processor, sample
   map/detection predictions. Fixed-width/heading prompts and configured auxiliary
   losses remain selectable for the FF family; disabled features remain absent.
 - [ ] Implement original AdamW group/decay/beta/eps policy and warmup/cosine hook;
-  preserve per-recipe freeze behavior and gradient accumulation. Unsupported
-  training mechanisms fail early rather than being ignored.
+  preserve per-recipe freeze behavior and gradient accumulation 1 (both selected
+  source recipes). Other RSVLA accumulation values fail early: original token
+  loss-kwargs handling and streaming epoch tails are not equivalent to the shared
+  mean-loss accumulation loop. Do not introduce a guessed normalization repair.
+  Shared replay tests at higher accumulation verify that opt-in framework mode,
+  not source equivalence for the explicitly unsupported RSVLA override.
+  Unsupported training mechanisms fail early rather than being ignored.
 - [ ] Test real native heads/losses with controlled tensors, wrapper branching,
   strict checkpoint failures, optimizer LR trace, freeze state and resume.
   Resume acceptance must use distinct successive samples and stochastic model
