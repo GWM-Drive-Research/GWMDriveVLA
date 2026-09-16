@@ -63,6 +63,9 @@ def test_resume_replays_cursor_and_all_rng(tmp_path, split, total, shuffle):
     interrupted = trainer(shuffle=shuffle)
     interrupted.train(max_steps=split)
     path = interrupted.save_checkpoint(tmp_path / "checkpoint.pt")
+    random.random()
+    np.random.rand(13)
+    torch.rand(23)  # Construction/restart may consume unrelated RNG.
     resumed = trainer(shuffle=shuffle)
     resumed.load_checkpoint(path)
     resumed.train(max_steps=total)
@@ -85,3 +88,61 @@ def test_replay_rejects_data_identity_mismatch(tmp_path):
     resumed.config["TRAINER"]["REPLAY_DATA_ID"] = "different-data"
     with pytest.raises(ValueError, match="replay.*settings|replay.*identity"):
         resumed.load_checkpoint(path)
+
+
+@pytest.mark.parametrize("change", ["source", "horizon", "sampler_seed", "loader", "dataset"])
+def test_unchanged_user_identity_cannot_hide_changed_runtime(tmp_path, change):
+    source = trainer(shuffle=True)
+    source.config["DATA"] = {"SOURCE":{"PATH":"generated-a", "HORIZON_N_FUTURE":64}}
+    path = source.save_checkpoint(tmp_path/"checkpoint.pt")
+    resumed = trainer(shuffle=True)
+    resumed.config["DATA"] = {"SOURCE":{"PATH":"generated-a", "HORIZON_N_FUTURE":64}}
+    if change == "source":
+        resumed.config["DATA"]["SOURCE"]["PATH"] = "generated-b"
+    elif change == "horizon":
+        resumed.config["DATA"]["SOURCE"]["HORIZON_N_FUTURE"] = 32
+    elif change == "sampler_seed":
+        resumed.train_loader.sampler.generator.manual_seed(43)
+    elif change == "loader":
+        resumed.config["DATALOADER"] = {"DROP_LAST":True}
+    else:
+        resumed.train_loader.dataset.config = {"SOURCE":{"MIX_STRATEGY":"interleave_over"}}
+    with pytest.raises(ValueError,match="replay.*settings|replay.*identity"):
+        resumed.load_checkpoint(path)
+
+
+class BucketDataset(StochasticDataset):
+    sample_ids = tuple(str(i) for i in range(7))
+    bucket_ids = ("a","a","b","b","b","b","b")
+    source_shard_ids = ("a0","a1","b0","b0","b1","b1","b1")
+    def __len__(self):
+        return len(self.sample_ids)
+
+
+def mixed_trainer():
+    from cwmdrivevla.datasets.pd.sampling import NativeSourceSampler
+    dataset = BucketDataset()
+    sampler = NativeSourceSampler(dataset,strategy="interleave_over",bucket_order=["a","b"],
+        probabilities=[.4,.6],seed=19,shuffle_buffer_size=3,training=True)
+    return BaseTrainer({"TRAINER":{"EXACT_REPLAY":True,"REPLAY_DATA_ID":"buckets-v1"},
+        "OPTIMIZATION":{"NAME":"AdamW","LR":.01}},model=StochasticModel(),device="cpu",
+        train_loader=DataLoader(dataset,batch_size=1,sampler=sampler))
+
+
+def test_native_mixing_replays_across_variable_length_epochs(tmp_path):
+    seed()
+    continuous = mixed_trainer()
+    continuous.train(max_steps=25)
+    expected = continuous.model.weight.detach().clone()
+    seed()
+    interrupted = mixed_trainer()
+    interrupted.train(max_steps=17)
+    path = interrupted.save_checkpoint(tmp_path/"checkpoint.pt")
+    resumed = mixed_trainer()
+    resumed.load_checkpoint(path)
+    resumed.train(max_steps=25)
+    assert torch.equal(resumed.model.weight,expected)
+    changed = mixed_trainer()
+    changed.train_loader.sampler.probabilities = np.array([.5,.5])
+    with pytest.raises(ValueError,match="replay.*settings|replay.*identity"):
+        changed.load_checkpoint(path)

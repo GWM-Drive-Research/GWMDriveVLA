@@ -123,7 +123,7 @@ class RSVLAModel(BaseModel):
             result = {"planning":{"trajectory":xy,"representation":"absolute",
                 "coordinate_system":"x_forward_y_left_z_up","interval_seconds":self.action_space.dt,
                 "native_actions":actions[index],"native_action_convention":"normalized_acceleration_curvature",
-                "native_action_normalization_sha256":self.compiled.fingerprint}}
+                "native_action_normalization_sha256":self.compiled.action_fingerprint}}
             if "ld" in output:
                 result["native_lane_detection"] = {key:value[index] for key,value in output["ld"].items() if isinstance(value,torch.Tensor)}
             if "tl_logits" in output:

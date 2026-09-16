@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any, TYPE_CHECKING
 
@@ -138,6 +140,20 @@ def build_action_space(config: Mapping[str, Any]) -> UnicycleAccelCurvatureActio
     kwargs = validate_action_space_config(config)
     from .native.action_space import UnicycleAccelCurvatureActionSpace
     return UnicycleAccelCurvatureActionSpace(**kwargs)
+
+
+def action_space_fingerprint(config: Mapping[str, Any]) -> str:
+    """Canonical identity of all normalization AND integration constants.
+
+    Accepts the inner ``action_space_cfg`` mapping without loading Qwen or
+    native neural modules. Verified source target aliases share one identity;
+    numeric spellings and dictionary order do not change it. Scorers must use
+    this function rather than hashing the JSON file or model settings.
+    """
+    constants = validate_action_space_config(config)
+    payload = {"schema": "rsvla-unicycle-accel-curvature-v1", "constants": constants}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                                     allow_nan=False).encode("utf-8")).hexdigest()
 
 
 def actions_to_trajectory(

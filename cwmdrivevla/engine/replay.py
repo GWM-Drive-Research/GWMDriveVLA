@@ -8,11 +8,47 @@ Callers name their immutable data revision with REPLAY_DATA_ID.
 from __future__ import annotations
 
 import random
+import hashlib
+import json
+from pathlib import Path
 from collections.abc import Mapping
 
 import numpy as np
 import torch
 from torch.utils.data import BatchSampler, DataLoader, DistributedSampler, RandomSampler, SequentialSampler
+
+
+def _qualified(obj):
+    value = obj if callable(obj) and hasattr(obj, "__qualname__") else type(obj)
+    return f"{value.__module__}.{value.__qualname__}"
+
+
+def _identity_hash(value):
+    def encode(item):
+        if isinstance(item, Path):
+            return str(item)
+        if isinstance(item, np.ndarray):
+            return item.tolist()
+        if isinstance(item, range):
+            return list(item)
+        raise ValueError(f"exact replay identity cannot serialize {_qualified(item)}")
+    return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",", ":"),
+                                    allow_nan=False,default=encode).encode()).hexdigest()
+
+
+def _dataset_identity(dataset):
+    if dataset is None:
+        return None
+    result = {"class":_qualified(dataset),"length":len(dataset),
+              "config":getattr(dataset,"config",None)}
+    for name in ("sample_ids","bucket_ids","source_shard_ids","indices"):
+        value = getattr(dataset,name,None)
+        result[name] = value() if callable(value) else value
+    if hasattr(dataset,"dataset"):
+        result["wrapped"] = _dataset_identity(dataset.dataset)
+    if hasattr(dataset,"datasets"):
+        result["children"] = [_dataset_identity(child) for child in dataset.datasets]
+    return result
 
 
 def capture_rng(loader):
@@ -62,8 +98,9 @@ class ReplayState:
         if not isinstance(loader, (DataLoader, list, tuple)):
             raise ValueError("exact replay requires a finite DataLoader or sequence")
         sampler = getattr(loader, "sampler", None)
+        from cwmdrivevla.datasets.pd.sampling import NativeSourceSampler
         if isinstance(loader, DataLoader):
-            if type(sampler) not in {SequentialSampler, RandomSampler, DistributedSampler}:
+            if type(sampler) not in {SequentialSampler, RandomSampler, DistributedSampler, NativeSourceSampler}:
                 raise ValueError("exact replay does not support this source sampler")
             if type(loader.batch_sampler) is not BatchSampler:
                 raise ValueError("exact replay does not support custom batch samplers")
@@ -74,16 +111,35 @@ class ReplayState:
         sample_ids = getattr(dataset, "sample_ids", None)
         if callable(sample_ids):
             sample_ids = sample_ids()
-        return {"version": 1, "data_id": identity, "batches": count,
+        source_sampling = None
+        if type(sampler) is NativeSourceSampler:
+            source_sampling = {name:getattr(sampler,name) for name in (
+                "strategy","probabilities","groups","group_shards","shuffle_buffer_size",
+                "max_samples","training","rank","world_size")}
+        generators = {name:obj.generator.initial_seed() for name,obj in (
+            ("loader",loader),("sampler",sampler)) if getattr(obj,"generator",None) is not None}
+        # The revision label is necessary for external content changes, but it
+        # cannot mask a changed physical source, mix, horizon, transform or loader.
+        config_identity = {key:trainer.config.get(key) for key in (
+            "DATA","DATA_CONFIG","DATASET","DATALOADER","SEED","RANDOMNESS","MODEL","OPTIMIZATION")}
+        return {"version": 2, "data_id": identity,
+                "config_sha256":_identity_hash(config_identity),
+                "dataset_sha256":_identity_hash(_dataset_identity(dataset)),
+                "source_sampling_sha256":_identity_hash(source_sampling),
+                "loader_class":_qualified(loader),
+                "collate":_qualified(loader.collate_fn) if isinstance(loader,DataLoader) else None,
                 "sample_ids": list(sample_ids) if sample_ids is not None else None,
                 "batch_size": getattr(loader, "batch_size", None),
                 "drop_last": getattr(loader, "drop_last", False),
-                "sampler": type(sampler).__name__,
+                "sampler": _qualified(sampler),
                 "sampler_seed": getattr(sampler, "seed", None),
                 "sampler_shuffle": getattr(sampler, "shuffle", None),
+                "sampler_rank": getattr(sampler,"rank",None),
+                "sampler_replicas": getattr(sampler,"num_replicas",None),
+                "sampler_drop_last": getattr(sampler,"drop_last",None),
                 "replacement": getattr(sampler, "replacement", None),
                 "num_samples": getattr(sampler, "num_samples", None),
-                "generators": sorted(capture_rng(loader)["generators"]),
+                "generators": generators,
                 "world_size": trainer.distributed.world_size,
                 "accumulation": trainer.gradient_accumulation_steps,
                 "flush_partial": cfg.get("FLUSH_PARTIAL_ACCUMULATION", True),
@@ -120,7 +176,17 @@ class ReplayState:
         for name in ("epoch", "batch"):
             if type(state.get(name)) is not int or state[name] < 0:
                 raise ValueError("invalid exact replay cursor")
-        if state["batch"] > len(self.trainer.train_loader):
+        loader = self.trainer.train_loader
+        sampler = getattr(loader,"sampler",None)
+        previous_epoch = getattr(sampler,"epoch",None)
+        try:
+            if hasattr(sampler,"set_epoch"):
+                sampler.set_epoch(state["epoch"])
+            batch_count = len(loader)
+        finally:
+            if previous_epoch is not None:
+                sampler.set_epoch(previous_epoch)
+        if state["batch"] > batch_count:
             raise ValueError("invalid exact replay batch cursor")
         if state["batch"] and state.get("epoch_rng") is None:
             raise ValueError("exact replay epoch RNG missing")
