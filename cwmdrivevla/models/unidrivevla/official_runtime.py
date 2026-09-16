@@ -433,6 +433,7 @@ def preflight_runtime(
             "training DeepSpeed config",
         )
         environment["DEEPSPEED_CONFIG"] = str(deepspeed)
+        _assign(official, "deepspeed_config", str(deepspeed))
 
     checkpoint: Path | None
     if role == "none":

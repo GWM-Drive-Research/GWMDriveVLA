@@ -45,6 +45,7 @@ class UniDriveInfoReader:
             f"{record.get('folder', 'route')}:{int(record.get('frame_idx', index)):05d}"
             for index, record in enumerate(self.records)
         )
+        self.scene_ids = tuple(str(record.get("folder", "route")) for record in self.records)
         self.future_frames = int(config.get("FUTURE_FRAMES", 6))
         self.sample_rate = int(config.get("SAMPLE_RATE", 1))
         self.map_path = config.get("MAP_FILE")
@@ -52,6 +53,12 @@ class UniDriveInfoReader:
 
     def __len__(self):
         return len(self.records)
+
+    @property
+    def sequence_ids(self):
+        if any("folder" not in record for record in self.records):
+            raise DatasetConfigError("Bench2Drive temporal sampling requires folder metadata")
+        return self.scene_ids
 
     def get(self, index, required_fields):
         required = set(required_fields)

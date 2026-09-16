@@ -413,6 +413,10 @@ def test_checkpoint_save_omits_empty_metadata_for_base_and_raw_modules(tmp_path)
             "schedulers",
             "scaler",
             "global_step",
+            "micro_step",
+            "pending_micro_steps",
+            "gradient_accumulation_steps",
+            "gradients",
         }
 
 

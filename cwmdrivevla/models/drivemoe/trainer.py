@@ -9,7 +9,7 @@ import torch
 
 from cwmdrivevla.engine import Trainer as BaseTrainer
 from cwmdrivevla.engine.optim import CosineAnnealingWarmupRestarts
-from cwmdrivevla.utils.config import ModelConfigError
+from cwmdrivevla.utils.config import ModelConfigError, normalized_config
 
 
 def _value(mapping: Any, name: str, default: Any = None) -> Any:
@@ -41,6 +41,62 @@ def _identities(parameters: Any) -> tuple[int, ...]:
 
 class DriveMoETrainer(BaseTrainer):
     """Retain DriveMoE's optimizer policy and optional reproducible inference."""
+
+    def __init__(self, config, *, train_loader=None, **kwargs):
+        self._drivemoe_train_loader = train_loader
+        super().__init__(config, train_loader=train_loader, **kwargs)
+
+    def _trainer_defaults(self, model: torch.nn.Module) -> dict[str, Any]:
+        getter = getattr(model, "get_trainer_defaults", None)
+        if not callable(getter):
+            return {}
+        loader = self._drivemoe_train_loader
+        per_device_batch_size = getattr(loader, "batch_size", None)
+        if per_device_batch_size is None and loader is not None:
+            per_device_batch_size = getattr(
+                getattr(loader, "batch_sampler", None), "batch_size", None
+            )
+        target = _value(getattr(model, "official_config", None), "global_batch_size")
+        if target is not None and per_device_batch_size is None:
+            raise ModelConfigError(
+                "DriveMoE target global batch derivation requires the training "
+                "loader to expose its actual per-device batch size"
+            )
+        if target is None:
+            defaults = getter()
+        else:
+            defaults = getter(
+                world_size=self.distributed.world_size,
+                per_device_batch_size=per_device_batch_size,
+            )
+        if not isinstance(defaults, Mapping):
+            raise TypeError(
+                f"{type(model).__name__} trainer defaults must be a mapping, "
+                f"got {type(defaults).__name__}"
+            )
+        values = normalized_config(defaults)
+        derived = values.get("GRADIENT_ACCUMULATION_STEPS")
+        explicit = self._explicit_trainer_config.get(
+            "GRADIENT_ACCUMULATION_STEPS"
+        )
+        if derived is not None and explicit is not None:
+            if (
+                not isinstance(explicit, int)
+                or isinstance(explicit, bool)
+                or explicit <= 0
+            ):
+                raise ModelConfigError(
+                    "TRAINER.GRADIENT_ACCUMULATION_STEPS must be a positive integer"
+                )
+        if derived is not None and explicit is not None and explicit != derived:
+            raise ModelConfigError(
+                "TRAINER.GRADIENT_ACCUMULATION_STEPS="
+                f"{explicit} does not match official DriveMoE value {derived} "
+                f"for target global batch {target}, world size "
+                f"{self.distributed.world_size}, and per-device batch "
+                f"{per_device_batch_size}"
+            )
+        return values
 
     def _prediction_pass(self, *, collect_ground_truth: bool):
         seed = self.model_config.get("INFERENCE_SEED")

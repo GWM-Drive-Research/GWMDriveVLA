@@ -126,6 +126,11 @@ class DatasetTemplate(_TorchDataset, ABC):
     def scene_ids(self) -> tuple[str, ...]:
         return tuple(str(value) for value in self.reader.scene_ids)
 
+    @property
+    def sequence_ids(self):
+        """Reader-defined temporal boundaries, available without loading samples."""
+        return self.reader.sequence_ids
+
     def __len__(self) -> int:
         return len(self.reader)
 

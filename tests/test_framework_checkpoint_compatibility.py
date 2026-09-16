@@ -472,7 +472,13 @@ def test_new_framework_checkpoint_round_trips_metadata_and_ordered_state(
     path = source.save_checkpoint(tmp_path / f"framework-{optimizer_count}.pt")
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
 
-    assert list(checkpoint) == FRAMEWORK_KEYS + ["model_metadata"]
+    assert list(checkpoint) == FRAMEWORK_KEYS[:-1] + [
+        "micro_step", "pending_micro_steps", "gradient_accumulation_steps",
+        "gradients", FRAMEWORK_KEYS[-1], "model_metadata",
+    ]
+    assert checkpoint["micro_step"] == source.micro_step
+    assert checkpoint["pending_micro_steps"] == 0
+    assert checkpoint["gradients"] == {}
     assert checkpoint["model_metadata"] == source.model.metadata
     assert len(checkpoint["optimizers"]) == optimizer_count
     assert len(checkpoint["schedulers"]) == optimizer_count

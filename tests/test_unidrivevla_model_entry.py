@@ -172,10 +172,14 @@ def test_forward_loss_defaults_and_native_state_proxy_are_exact():
     assert result.loss.item() == pytest.approx(6.0)
     assert set(result.metrics) == {"planning.loss_main", "planning.loss_aux"}
     assert all(not value.requires_grad for value in result.metrics.values())
+    assert model.get_trainer_defaults() == {}
+    model.config["RUN"]["MODE"] = "train"
     assert model.get_trainer_defaults() == {
-        "MAX_STEPS": 37,
+        "MAX_MICRO_STEPS": 37,
         "MAX_GRAD_NORM": 5.0,
         "GRAD_NORM_TYPE": 2.0,
+        "SCHEDULER_INTERVAL": "micro_step",
+        "FLUSH_PARTIAL_ACCUMULATION": False,
     }
     destination = OrderedDict()
     assert model.state_dict(destination=destination, prefix="wrapped.", keep_vars=True) is destination

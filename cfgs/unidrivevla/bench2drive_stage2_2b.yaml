@@ -17,7 +17,23 @@ DATA:
     map: {}
     motion: {}
     depth: {}
-DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
+DATALOADER:
+  BATCH_SIZE: 4
+  NUM_WORKERS: 4
+  SHUFFLE: true
+  TRAIN_SAMPLER: group_in_batch
+  SAMPLER_SEED: 0
+  SEQUENCES_SPLIT_NUM: 2
+  # Geometry from the selected official recipe; shared within each split sequence.
+  DATA_AUG_CONF:
+    H: 900
+    W: 1600
+    FINAL_DIM: [544, 960]
+    RESIZE_LIM: [0.6, 0.6]
+    BOT_PCT_LIM: [0.0, 0.0]
+    ROT_LIM: [-5.4, 5.4]
+    RAND_FLIP: true
+    ROT3D_RANGE: [0, 0]
 MODEL:
   NAME: UniDriveVLA
   RECIPE: bench2drive_stage2_2b
@@ -29,4 +45,4 @@ MODEL:
     STAGE1_CHECKPOINT: released_stage2/checkpoint.pt
   OFFICIAL_DISTRIBUTED_TRAINING_PARITY: false
   INTERVAL_SECONDS: 0.5
-TRAINER: {AMP: true, AMP_DTYPE: bfloat16, MODEL_DTYPE: bfloat16, GRADIENT_ACCUMULATION_STEPS: 1}
+TRAINER: {AMP: true, AMP_DTYPE: bfloat16, MODEL_DTYPE: bfloat16}

@@ -72,6 +72,20 @@ class NuScenesInfoReader:
     def __len__(self):
         return len(self.records)
 
+    @property
+    def sequence_ids(self):
+        # Official UniDrive nuScenes boundaries are sweep resets, not a
+        # grouping by scene token (which older info files may not contain).
+        ids = []
+        sequence = 0
+        for index, row in enumerate(self.records):
+            if "sweeps" not in row:
+                raise DatasetConfigError("nuScenes temporal sampling requires sweeps metadata")
+            if index and len(row["sweeps"]) == 0:
+                sequence += 1
+            ids.append(sequence)
+        return tuple(ids)
+
     def get(self, index, required_fields):
         required = set(required_fields)
         primary = self.records[index]

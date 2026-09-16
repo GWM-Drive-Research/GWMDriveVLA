@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -76,7 +77,11 @@ class OfficialUniDriveImageTransform:
                 np.asarray(projections[name], dtype=np.float64).copy()
                 for name in names
             ],
-            "aug_config": self._augmentation(training),
+            "aug_config": (
+                deepcopy(sample["meta"]["aug_config"])
+                if training and sample.get("meta", {}).get("aug_config") is not None
+                else self._augmentation(training)
+            ),
         }
         if filenames:
             raw["img_filename"] = filenames
@@ -132,44 +137,49 @@ class OfficialUniDriveImageTransform:
         return native
 
     def _augmentation(self, training: bool) -> dict[str, Any]:
-        config = self.data_aug_conf
-        height, width = int(config["H"]), int(config["W"])
-        final_height, final_width = (int(value) for value in config["final_dim"])
-        if training:
-            resize = float(np.random.uniform(*config["resize_lim"]))
-            resize_dims = (int(width * resize), int(height * resize))
-            new_width, new_height = resize_dims
-            crop_height = int(
-                (1 - np.random.uniform(*config["bot_pct_lim"])) * new_height
-            ) - final_height
-            crop_width = int(np.random.uniform(0, max(0, new_width - final_width)))
-            flip = bool(config.get("rand_flip") and np.random.choice([0, 1]))
-            rotate = float(np.random.uniform(*config["rot_lim"]))
-            rotate_3d = float(np.random.uniform(*config["rot3d_range"]))
-        else:
-            resize = max(final_height / height, final_width / width)
-            resize_dims = (int(width * resize), int(height * resize))
-            new_width, new_height = resize_dims
-            crop_height = int(
-                (1 - np.mean(config["bot_pct_lim"])) * new_height
-            ) - final_height
-            crop_width = int(max(0, new_width - final_width) / 2)
-            flip = False
-            rotate = 0.0
-            rotate_3d = 0.0
-        return {
-            "resize": resize,
-            "resize_dims": resize_dims,
-            "crop": (
-                crop_width,
-                crop_height,
-                crop_width + final_width,
-                crop_height + final_height,
-            ),
-            "flip": flip,
-            "rotate": rotate,
-            "rotate_3d": rotate_3d,
-        }
+        return sample_augmentation(self.data_aug_conf, training)
+
+
+def sample_augmentation(config: Mapping[str, Any], training: bool, rng=None) -> dict[str, Any]:
+    """Official geometry draw, shared by the loader and standalone transform."""
+    rng = np.random if rng is None else rng
+    height, width = int(config["H"]), int(config["W"])
+    final_height, final_width = (int(value) for value in config["final_dim"])
+    if training:
+        resize = float(rng.uniform(*config["resize_lim"]))
+        resize_dims = (int(width * resize), int(height * resize))
+        new_width, new_height = resize_dims
+        crop_height = int(
+            (1 - rng.uniform(*config["bot_pct_lim"])) * new_height
+        ) - final_height
+        crop_width = int(rng.uniform(0, max(0, new_width - final_width)))
+        flip = bool(config.get("rand_flip") and rng.choice([0, 1]))
+        rotate = float(rng.uniform(*config["rot_lim"]))
+        rotate_3d = float(rng.uniform(*config["rot3d_range"]))
+    else:
+        resize = max(final_height / height, final_width / width)
+        resize_dims = (int(width * resize), int(height * resize))
+        new_width, new_height = resize_dims
+        crop_height = int(
+            (1 - np.mean(config["bot_pct_lim"])) * new_height
+        ) - final_height
+        crop_width = int(max(0, new_width - final_width) / 2)
+        flip = False
+        rotate = 0.0
+        rotate_3d = 0.0
+    return {
+        "resize": resize,
+        "resize_dims": resize_dims,
+        "crop": (
+            crop_width,
+            crop_height,
+            crop_width + final_width,
+            crop_height + final_height,
+        ),
+        "flip": flip,
+        "rotate": rotate,
+        "rotate_3d": rotate_3d,
+    }
 
 
 __all__ = ["OfficialUniDriveImageTransform"]

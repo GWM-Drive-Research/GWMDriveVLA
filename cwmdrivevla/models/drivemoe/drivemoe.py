@@ -551,7 +551,12 @@ class DriveMoEModel(BaseModel):
             )
         ]
 
-    def get_trainer_defaults(self) -> Mapping[str, Any]:
+    def get_trainer_defaults(
+        self,
+        *,
+        world_size: int | None = None,
+        per_device_batch_size: int | None = None,
+    ) -> Mapping[str, Any]:
         defaults: dict[str, Any] = {}
         updates = self._official_value("n_updates")
         max_grad_norm = self._official_value("max_grad_norm")
@@ -559,6 +564,26 @@ class DriveMoEModel(BaseModel):
             defaults["MAX_STEPS"] = int(updates)
         if max_grad_norm is not None:
             defaults["MAX_GRAD_NORM"] = float(max_grad_norm)
+        target_batch_size = self._official_value("global_batch_size")
+        if target_batch_size is not None:
+            if world_size is None:
+                world_size = 1
+            if per_device_batch_size is None:
+                per_device_batch_size = self._official_value("per_device_batch_size")
+            values = {
+                "global_batch_size": target_batch_size,
+                "world_size": world_size,
+                "per_device_batch_size": per_device_batch_size,
+            }
+            for name, value in values.items():
+                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                    raise ModelConfigError(
+                        f"DriveMoE {name} must be a positive integer, got {value!r}"
+                    )
+            defaults["GRADIENT_ACCUMULATION_STEPS"] = max(
+                target_batch_size // per_device_batch_size // world_size,
+                1,
+            )
         return defaults
 
     def state_dict(self, destination=None, prefix="", keep_vars=False):

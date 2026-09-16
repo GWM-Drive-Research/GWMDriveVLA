@@ -102,13 +102,6 @@ class AutoVLA(torch.nn.Module):
 
         if len(actions_tokens) > self.num_poses:
             actions_tokens = actions_tokens[:self.num_poses]
-        elif len(actions_tokens) < self.num_poses:
-            actions_tokens = torch.cat(
-                [
-                    actions_tokens,
-                    actions_tokens.new_zeros(self.num_poses - len(actions_tokens)),
-                ]
-            )
 
         trajectory = self.action_tokenizer.decode_token_ids_to_trajectory(actions_tokens)[0, 1:]
 
@@ -390,6 +383,7 @@ class AutoVLAModel(BaseModel):
             )
         )
         self.checkpoint_report: dict[str, Any] | None = None
+        self.sft_checkpoint_report: dict[str, Any] | None = None
         self._logged_metrics: dict[str, torch.Tensor] = {}
         self._sync_inference_device()
 
@@ -422,6 +416,17 @@ class AutoVLAModel(BaseModel):
             distributed=distributed,
             runtime_root=runtime_root,
         )
+        if stage in {"rft", "grpo"}:
+            sft_checkpoint = official.get("model", {}).get("sft_model_path")
+            if not sft_checkpoint:
+                raise ModelConfigError(
+                    "AutoVLA GRPO requires MODEL.CONFIG.MODEL.SFT_MODEL_PATH"
+                )
+            model.sft_checkpoint_report = model.load_official_checkpoint(
+                sft_checkpoint,
+                strict=False,
+            )
+            model.checkpoint_report = None
         checkpoint = native_config.get("CHECKPOINT")
         if checkpoint:
             checkpoint_path = Path(str(checkpoint)).expanduser()
@@ -434,6 +439,9 @@ class AutoVLAModel(BaseModel):
                 checkpoint_path,
                 strict=bool(native_config.get("CHECKPOINT_STRICT", False)),
             )
+        if stage in {"rft", "grpo"}:
+            model._apply_policy_lora()
+            model._freeze_reference_model()
         return model
 
     @property
@@ -443,6 +451,55 @@ class AutoVLAModel(BaseModel):
     @property
     def inference_core(self) -> torch.nn.Module:
         return object.__getattribute__(self, "_inference_core_reference")
+
+    def _apply_policy_lora(self) -> None:
+        lora = self.official_config.get("model", {}).get("lora", {})
+        if not isinstance(lora, Mapping):
+            raise ModelConfigError("AutoVLA model.lora must be a mapping")
+        if not bool(lora.get("use", False)):
+            return
+        try:
+            from peft import LoraConfig, TaskType, get_peft_model
+        except ImportError as exc:
+            raise RuntimeError("AutoVLA GRPO LoRA requires peft") from exc
+        task_type_name = str(lora.get("task_type", "CAUSAL_LM")).upper()
+        task_type = getattr(TaskType, task_type_name, None)
+        if task_type is None:
+            try:
+                task_type = TaskType[task_type_name]
+            except (KeyError, TypeError) as exc:
+                raise ModelConfigError(
+                    f"Unsupported AutoVLA LoRA task type: {task_type_name}"
+                ) from exc
+        lora_config = LoraConfig(
+            task_type=task_type,
+            target_modules=lora.get(
+                "target_modules", ["q_proj", "v_proj", "k_proj", "o_proj"]
+            ),
+            r=int(lora.get("r", 8)),
+            lora_alpha=int(lora.get("alpha", 8)),
+            lora_dropout=float(lora.get("dropout", 0.1)),
+            bias=str(lora.get("bias", "none")),
+        )
+        self.native_module.autovla.vlm = get_peft_model(
+            self.native_module.autovla.vlm,
+            lora_config,
+        )
+
+    def _freeze_reference_model(self) -> None:
+        reference = getattr(self.native_module, "reference_model", None)
+        if reference is None:
+            raise ModelConfigError("AutoVLA GRPO native module has no reference_model")
+        reference.requires_grad_(False)
+        reference.eval()
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.stage in {"rft", "grpo"}:
+            reference = getattr(self.native_module, "reference_model", None)
+            if reference is not None:
+                reference.eval()
+        return self
 
     def official_environment(self):
         return _official_environment(self.runtime_root, self.model_config)

@@ -1,8 +1,13 @@
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
+import yaml
 
 from cwmdrivevla.models.drivemoe.configuration import compile_drivemoe_config
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_compile_drivemoe_config_builds_inline_graph_and_resolves_assets(tmp_path):
@@ -75,3 +80,15 @@ def test_compile_drivemoe_config_rejects_removed_path_fields(tmp_path, field):
 
     with pytest.raises(ValueError, match=field):
         compile_drivemoe_config(config)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["bench2drive_stage1_train.yaml", "bench2drive_stage2_train.yaml"],
+)
+def test_training_recipe_declares_official_target_without_fixed_accumulation(name):
+    config = yaml.safe_load((ROOT / "cfgs" / "drivemoe" / name).read_text())
+
+    assert config["MODEL"]["CONFIG"]["global_batch_size"] == 128
+    assert config["MODEL"]["CONFIG"]["per_device_batch_size"] == 8
+    assert "GRADIENT_ACCUMULATION_STEPS" not in config["TRAINER"]

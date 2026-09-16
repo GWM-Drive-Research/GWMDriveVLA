@@ -8,8 +8,10 @@ from typing import Any
 
 import pytest
 import torch
+from torch.utils.data import DataLoader, TensorDataset
 
 from cwmdrivevla.engine import BaseProcessor
+from cwmdrivevla.engine.distributed import DistributedContext
 from cwmdrivevla.utils.config import ModelConfigError
 
 
@@ -395,3 +397,95 @@ def test_drivemoe_policy_and_prediction_hooks_keep_common_training():
     assert trainer.train is BaseTrainer.train
     assert trainer.save_checkpoint is BaseTrainer.save_checkpoint
     assert trainer.load_checkpoint is BaseTrainer.load_checkpoint
+
+
+def _batching_trainer(*, world_size: int, batch_size: int = 8, accumulation=None):
+    model = _model()
+    model.official_config.update(
+        global_batch_size=128,
+        per_device_batch_size=4,
+    )
+    config = _config()
+    if accumulation is not None:
+        config["TRAINER"]["GRADIENT_ACCUMULATION_STEPS"] = accumulation
+    loader = DataLoader(
+        TensorDataset(torch.arange(batch_size * 2)),
+        batch_size=batch_size,
+    )
+    context = DistributedContext(
+        False,
+        0,
+        world_size,
+        0,
+        torch.device("cpu"),
+        None,
+    )
+    return _trainer_class()(
+        config,
+        model=model,
+        processor=BaseProcessor({}),
+        train_loader=loader,
+        distributed=context,
+    )
+
+
+@pytest.mark.parametrize(
+    ("world_size", "expected_accumulation"),
+    [(1, 16), (8, 2), (16, 1)],
+)
+def test_real_trainer_derives_official_accumulation_from_runtime_world_and_loader_batch(
+    world_size,
+    expected_accumulation,
+):
+    trainer = _batching_trainer(world_size=world_size)
+
+    assert trainer.gradient_accumulation_steps == expected_accumulation
+    assert trainer.config["TRAINER"]["GRADIENT_ACCUMULATION_STEPS"] == (
+        expected_accumulation
+    )
+
+
+def test_explicit_accumulation_must_match_runtime_official_derivation():
+    with pytest.raises(
+        ModelConfigError,
+        match=(
+            r"GRADIENT_ACCUMULATION_STEPS=1.*official DriveMoE value 2"
+            r".*target global batch 128.*world size 8.*per-device batch 8"
+        ),
+    ):
+        _batching_trainer(world_size=8, accumulation=1)
+
+    trainer = _batching_trainer(world_size=8, accumulation=2)
+    assert trainer.gradient_accumulation_steps == 2
+
+
+def test_explicit_accumulation_must_be_a_positive_integer_even_when_equal():
+    with pytest.raises(ModelConfigError, match="positive integer"):
+        _batching_trainer(world_size=16, accumulation=True)
+
+
+def test_target_batch_requires_loader_to_expose_actual_microbatch():
+    model = _model()
+    model.official_config.update(
+        global_batch_size=128,
+        per_device_batch_size=8,
+    )
+
+    with pytest.raises(ModelConfigError, match="actual per-device batch size"):
+        _trainer_class()(
+            _config(),
+            model=model,
+            processor=BaseProcessor({}),
+            train_loader=[],
+            device="cpu",
+        )
+
+
+def test_world_capacity_beyond_target_preserves_official_minimum_one_step():
+    trainer = _batching_trainer(world_size=32)
+
+    assert trainer.gradient_accumulation_steps == 1
+    assert (
+        8 * trainer.distributed.world_size * trainer.gradient_accumulation_steps
+        == 256
+    )

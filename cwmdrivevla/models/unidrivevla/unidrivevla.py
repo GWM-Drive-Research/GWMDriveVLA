@@ -403,19 +403,11 @@ class UniDriveVLAModel(BaseModel):
         return predictions[0]
 
     def get_trainer_defaults(self) -> Mapping[str, Any]:
-        defaults: dict[str, Any] = {}
-        runner = _value(self.official_config, "runner", {})
-        max_iters = _value(runner, "max_iters")
-        if max_iters is not None:
-            defaults["MAX_STEPS"] = int(max_iters)
-        optimizer_config = _value(self.official_config, "optimizer_config", {})
-        grad_clip = _value(optimizer_config, "grad_clip")
-        if grad_clip:
-            defaults["MAX_GRAD_NORM"] = float(_value(grad_clip, "max_norm"))
-            defaults["GRAD_NORM_TYPE"] = float(
-                _value(grad_clip, "norm_type", 2.0)
-            )
-        return defaults
+        from .training_policy import trainer_defaults
+
+        if str(_value(self.config.get("RUN", {}), "MODE", "train")).lower() not in {"train", "training"}:
+            return {}
+        return trainer_defaults(self.official_config)
 
     def state_dict(self, destination=None, prefix="", keep_vars=False):
         return self.native_model.state_dict(
@@ -423,6 +415,23 @@ class UniDriveVLAModel(BaseModel):
         )
 
     def load_state_dict(self, state_dict, strict=True, assign=False):
+        mode = str(_value(self.config.get("RUN", {}), "MODE", "train")).lower()
+        if mode not in {"train", "training"}:
+            # EMAHook saves shadow buffers, not swapped inference weights.
+            # Do not allocate a second full model just to consume those buffers.
+            shadows = {
+                "ema_" + name.replace(".", "_"): parameter
+                for name, parameter in self.native_model.named_parameters()
+            }
+            removable = set(state_dict) & set(shadows)
+            for name in removable:
+                tensor = state_dict[name]
+                if not isinstance(tensor, torch.Tensor) or tensor.shape != shadows[name].shape:
+                    raise RuntimeError(f"Invalid UniDriveVLA checkpoint EMA buffer {name!r}")
+            if removable:
+                state_dict = state_dict.copy()
+                for name in removable:
+                    del state_dict[name]
         return self.native_model.load_state_dict(
             state_dict, strict=strict, assign=assign
         )

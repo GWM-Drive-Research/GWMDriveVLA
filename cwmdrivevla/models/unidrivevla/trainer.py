@@ -14,6 +14,8 @@ import torch
 from cwmdrivevla.engine import BaseTrainer
 from cwmdrivevla.utils.config import ModelConfigError
 
+from .training_policy import IterationEMA
+
 
 def _value(mapping: Any, name: str, default: Any = None) -> Any:
     if mapping is None:
@@ -49,6 +51,22 @@ def _mmcv_lr_multiplier(
         warmup = warmup_ratio + (1.0 - warmup_ratio) * iteration / warmup_iters
         return regular * warmup
     return regular
+
+
+class _IterationLambdaLR(torch.optim.lr_scheduler.LambdaLR):
+    """A runner-iteration clock, independent of optimizer accumulation.
+
+    LambdaLR state remains compatible; unlike an optimizer-update scheduler,
+    advancing before the first optimizer update is intentional here.
+    """
+
+    def step(self, epoch=None):
+        self.last_epoch = self.last_epoch + 1 if epoch is None else int(epoch)
+        self._step_count = getattr(self, "_step_count", 0) + 1
+        rates = [base * function(self.last_epoch) for base, function in zip(self.base_lrs, self.lr_lambdas)]
+        for group, rate in zip(self.optimizer.param_groups, rates):
+            group["lr"] = rate
+        self._last_lr = rates
 
 
 def build_mmcv_iter_scheduler(
@@ -115,11 +133,27 @@ def build_mmcv_iter_scheduler(
         )
         for ratio in ratios
     ]
-    return torch.optim.lr_scheduler.LambdaLR(optimizer, functions)
+    return _IterationLambdaLR(optimizer, functions)
 
 
 class UniDriveVLATrainer(BaseTrainer):
     """Use the common lifecycle with the official UniDriveVLA policy hooks."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._ema = None
+        if self.eval_only:
+            return
+        hooks = _value(_official_config(self), "custom_hooks", ()) or ()
+        for hook in hooks:
+            if _value(hook, "type") == "EMAHook":
+                if self._ema is not None:
+                    raise ModelConfigError("UniDriveVLA permits only one EMAHook")
+                self._ema = IterationEMA(self.model.native_model, hook)
+
+    def before_backward(self, result, micro_step):
+        if self._ema is not None:
+            self._ema.update(micro_step - 1)
 
     def _prediction_pass(self, *, collect_ground_truth: bool):
         seed = self.model_config.get("INFERENCE_SEED")

@@ -151,6 +151,11 @@ class BaseTrainer:
         if self.gradient_accumulation_steps <= 0:
             raise ValueError("TRAINER.GRADIENT_ACCUMULATION_STEPS must be positive")
         self.global_step = 0
+        self.micro_step = 0
+        self._pending_micro_steps = 0
+        self.scheduler_interval = str(trainer_cfg.get("SCHEDULER_INTERVAL", "optimizer_step"))
+        if self.scheduler_interval not in {"optimizer_step", "micro_step"}:
+            raise ValueError("TRAINER.SCHEDULER_INTERVAL must be optimizer_step or micro_step")
         broadcast_on_init = bool(trainer_cfg.get("BROADCAST_MODEL_ON_INIT", True))
         if not broadcast_on_init and not self.eval_only:
             raise ValueError(
@@ -251,6 +256,27 @@ class BaseTrainer:
         global_step = checkpoint["global_step"]
         if isinstance(global_step, bool) or not isinstance(global_step, int):
             raise TypeError("Framework checkpoint global_step must be an integer")
+        for counter in ("micro_step", "pending_micro_steps", "gradient_accumulation_steps"):
+            if counter in checkpoint:
+                count = checkpoint[counter]
+                if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                    raise ValueError(f"Framework checkpoint {counter} must be a nonnegative integer")
+        saved_accumulation = checkpoint.get("gradient_accumulation_steps", self.gradient_accumulation_steps)
+        pending = checkpoint.get("pending_micro_steps", 0)
+        if saved_accumulation < 1 or pending >= saved_accumulation:
+            raise ValueError("Framework checkpoint pending accumulation count is invalid")
+        gradients = checkpoint.get("gradients", {})
+        if not isinstance(gradients, Mapping):
+            raise TypeError("Framework checkpoint gradients must be a mapping")
+        if not self.eval_only:
+            if pending and saved_accumulation != self.gradient_accumulation_steps:
+                raise ValueError("Cannot change checkpoint gradient accumulation with pending gradients")
+            parameters = dict(self.model.named_parameters())
+            for name, gradient in gradients.items():
+                if name not in parameters or not isinstance(gradient, torch.Tensor):
+                    raise ValueError(f"Framework checkpoint has invalid gradient {name!r}")
+                if gradient.shape != parameters[name].shape:
+                    raise ValueError(f"Framework checkpoint gradient shape differs for {name!r}")
 
         if not self.eval_only:
             if len(optimizer_states) != len(self.optimizers):
@@ -414,9 +440,13 @@ class BaseTrainer:
 
     def backward_and_step(self, loss: torch.Tensor, micro_step: int) -> bool:
         self.scaler.scale(loss / self.gradient_accumulation_steps).backward()
-        if micro_step % self.gradient_accumulation_steps != 0:
+        self._pending_micro_steps += 1
+        if self._pending_micro_steps < self.gradient_accumulation_steps:
             return False
         return self._step_optimizers()
+
+    def before_backward(self, result: LossResult, micro_step: int) -> None:
+        """Optional iteration policy, after forward and before parameter update."""
 
     def _step_optimizers(self) -> bool:
         for optimizer in self.optimizers:
@@ -446,9 +476,11 @@ class BaseTrainer:
         self.scaler.update()
         for optimizer in self.optimizers:
             optimizer.zero_grad(set_to_none=True)
-        for scheduler in self.schedulers:
-            scheduler.step()
+        if self.scheduler_interval == "optimizer_step":
+            for scheduler in self.schedulers:
+                scheduler.step()
         self.global_step += 1
+        self._pending_micro_steps = 0
         return True
 
     def _optimizer_parameters(self) -> tuple[torch.Tensor, ...]:
@@ -469,25 +501,41 @@ class BaseTrainer:
             raise ValueError("Trainer.train requires a train_loader")
         if not self.optimizers:
             raise ValueError("Trainer.train requires initialized optimizers")
+        explicit_limit = max_steps is not None or epochs is not None
         max_steps, epochs = self._resolve_training_limits(max_steps, epochs)
+        max_micro_steps = None if explicit_limit or max_steps is not None else self.config.get("TRAINER", {}).get("MAX_MICRO_STEPS")
+        if max_micro_steps is not None:
+            max_micro_steps = int(max_micro_steps)
+            if max_micro_steps <= self.micro_step:
+                raise ValueError("MAX_MICRO_STEPS must exceed completed micro-iterations")
         if max_steps is not None and max_steps <= 0:
             raise ValueError("max_steps must be positive")
         if max_steps is not None and max_steps <= self.global_step:
             raise ValueError("max_steps must be greater than the current global_step")
         if epochs is not None and epochs <= 0:
             raise ValueError("epochs must be positive")
+        infinite_loader = any(
+            getattr(getattr(self.train_loader, name, None), "is_infinite", False)
+            for name in ("sampler", "batch_sampler")
+        )
+        if infinite_loader and max_steps is None and max_micro_steps is None:
+            raise ValueError(
+                "An infinite temporal loader requires MAX_MICRO_STEPS or max_steps, not an epoch-only limit"
+            )
         self.model.train()
-        for optimizer in self.optimizers:
-            optimizer.zero_grad(set_to_none=True)
+        if not self._pending_micro_steps:
+            for optimizer in self.optimizers:
+                optimizer.zero_grad(set_to_none=True)
         losses: list[float] = []
-        micro_step = 0
+        micro_step = self.micro_step
         stop = False
         epoch = 0
         while epochs is None or epoch < epochs:
             saw_batch = False
-            sampler = getattr(self.train_loader, "sampler", None)
-            if hasattr(sampler, "set_epoch"):
-                sampler.set_epoch(epoch)
+            for sampler_name in ("sampler", "batch_sampler"):
+                sampler = getattr(self.train_loader, sampler_name, None)
+                if hasattr(sampler, "set_epoch"):
+                    sampler.set_epoch(epoch)
             for canonical_batch in self.train_loader:
                 saw_batch = True
                 micro_step += 1
@@ -501,20 +549,33 @@ class BaseTrainer:
                 if not bool(torch.isfinite(loss).item()):
                     raise FloatingPointError(f"Non-finite training loss at micro-step {micro_step}")
                 losses.append(float(loss.detach().cpu().item()))
+                self.before_backward(result, micro_step)
                 stepped = self.backward_and_step(loss, micro_step)
+                self.micro_step = micro_step
+                if self.scheduler_interval == "micro_step":
+                    for scheduler in self.schedulers:
+                        scheduler.step()
                 self._record_train_progress(micro_step, losses[-1], stepped)
                 if stepped:
                     self._save_periodic_checkpoint()
                     if max_steps is not None and self.global_step >= max_steps:
                         stop = True
                         break
+                if max_micro_steps is not None and micro_step >= max_micro_steps:
+                    stop = True
+                    break
             if stop or not saw_batch:
                 break
             epoch += 1
         if not losses:
             raise ValueError("Training loader produced no batches")
-        if micro_step % self.gradient_accumulation_steps:
+        if self._pending_micro_steps and self.config.get("TRAINER", {}).get("FLUSH_PARTIAL_ACCUMULATION", True):
             self._step_optimizers()
+        elif self._pending_micro_steps:
+            # A rank-zero checkpoint must not preserve only rank-zero's tail.
+            # Averaging now is algebraically equivalent to averaging the whole
+            # accumulation window when it is eventually completed.
+            sync_gradients(self.model.parameters(), self.distributed)
         total_loss, loss_count = reduce_sum_count(
             sum(losses), len(losses), self.distributed
         )
@@ -580,6 +641,8 @@ class BaseTrainer:
         configured_epochs = (
             explicit_epochs if explicit_epochs is not None else model_epochs
         )
+        if configured_epochs is None and self.config.get("TRAINER", {}).get("MAX_MICRO_STEPS") is not None:
+            return None, None
         return None, int(configured_epochs) if configured_epochs is not None else 1
 
     @torch.no_grad()
@@ -767,6 +830,14 @@ class BaseTrainer:
             "schedulers": [scheduler.state_dict() for scheduler in self.schedulers],
             "scaler": self.scaler.state_dict(),
             "global_step": self.global_step,
+            "micro_step": self.micro_step,
+            "pending_micro_steps": self._pending_micro_steps,
+            "gradient_accumulation_steps": self.gradient_accumulation_steps,
+            "gradients": {
+                name: parameter.grad.detach().cpu()
+                for name, parameter in self.model.named_parameters()
+                if parameter.grad is not None
+            },
         }
         if self.optimizer is not None:
             checkpoint["optimizer"] = self.optimizer.state_dict()
@@ -799,6 +870,12 @@ class BaseTrainer:
         if checkpoint.get("scaler"):
             self.scaler.load_state_dict(checkpoint["scaler"])
         self.global_step = checkpoint["global_step"]
+        self.micro_step = int(checkpoint.get("micro_step", self.global_step * self.gradient_accumulation_steps))
+        self._pending_micro_steps = int(checkpoint.get("pending_micro_steps", 0))
+        if not self.eval_only:
+            gradients = checkpoint.get("gradients", {})
+            for name, parameter in self.model.named_parameters():
+                parameter.grad = gradients[name].to(parameter) if name in gradients else None
         return result
 
 

@@ -51,10 +51,10 @@ class _ActionTokenizer:
     ("generated_action_ids", "expected_action_ids"),
     [
         (list(range(100, 111)), list(range(100, 110))),
-        ([100, 101, 102], [100, 101, 102, 0, 0, 0, 0, 0, 0, 0]),
+        ([100, 101, 102], [100, 101, 102]),
     ],
 )
-def test_predict_normalizes_action_tokens_to_configured_pose_count(
+def test_predict_matches_official_truncation_without_padding_short_outputs(
     generated_action_ids,
     expected_action_ids,
 ):

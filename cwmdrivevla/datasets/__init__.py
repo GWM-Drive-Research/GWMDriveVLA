@@ -112,6 +112,7 @@ def build_dataloader(
     shuffle = bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False)))
     enabled = bool(getattr(distributed, "enabled", distributed))
     sampler = None
+    rank, world_size = 0, 1
     if enabled:
         rank = getattr(distributed, "rank", None)
         world_size = getattr(distributed, "world_size", None)
@@ -145,15 +146,39 @@ def build_dataloader(
                     f"'scene_contiguous', got {eval_sampler!r}"
                 )
         shuffle = False
-    return DataLoader(
-        dataset,
-        batch_size=int(loader_config.get("BATCH_SIZE", value.get("BATCH_SIZE", 1))),
-        shuffle=shuffle,
-        sampler=sampler,
+    batch_size = int(loader_config.get("BATCH_SIZE", value.get("BATCH_SIZE", 1)))
+    worker_options = dict(
         num_workers=int(loader_config.get("NUM_WORKERS", value.get("NUM_WORKERS", 0))),
         pin_memory=bool(loader_config.get("PIN_MEMORY", False)),
-        drop_last=bool(loader_config.get("DROP_LAST", False)),
         collate_fn=canonical_collate,
+    )
+    if training:
+        from .samplers import GroupInBatchSampler, SamePromptSampler, SequenceAugmentedDataset
+
+        policy = str(loader_config.get("TRAIN_SAMPLER", "distributed")).lower()
+        seed = int(loader_config.get("SAMPLER_SEED", 0))
+        if policy == "same_prompt":
+            sampler = SamePromptSampler(dataset, seed=seed,
+                shuffle=bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False))))
+            shuffle = False
+        elif policy == "group_in_batch":
+            if loader_config.get("DROP_LAST", False):
+                raise DatasetConfigError("group_in_batch emits full infinite batches; DROP_LAST must be false")
+            batch_sampler = GroupInBatchSampler(
+                dataset, batch_size=batch_size, rank=rank, world_size=world_size, seed=seed,
+                sequences_split_num=loader_config.get("SEQUENCES_SPLIT_NUM", 1),
+                data_aug_conf=loader_config.get("DATA_AUG_CONF"),
+            )
+            return DataLoader(SequenceAugmentedDataset(dataset), batch_sampler=batch_sampler, **worker_options)
+        elif policy != "distributed":
+            raise DatasetConfigError(f"Unknown DATALOADER.TRAIN_SAMPLER {policy!r}")
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        sampler=sampler,
+        drop_last=bool(loader_config.get("DROP_LAST", False)),
+        **worker_options,
     )
 
 
