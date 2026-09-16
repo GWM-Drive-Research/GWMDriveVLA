@@ -78,6 +78,17 @@ registration and necessary iterable/sharded loading; add `tests/test_pd_thoru_re
 **Interfaces:** Discoverable `PDDataset` and `ThoruDataset`, consuming
 `DATA.SOURCE.TYPE: prepared_jsonl | anchor_jsonl`, `PATH`, `SENSOR_ROOT`,
 `HISTORY_FRAMES`, `HISTORY_INTERVAL_SECONDS`, `CAMERAS`, and explicit root remaps.
+`PATH` accepts an ordered file/directory list; directory inputs use explicit
+`FILE_PATTERN` and sorted matches, preserving physical JSONL shard identity.
+Source mixing uses `MIX_STRATEGY`, explicit `BUCKET_ORDER`, `INTERLEAVE_PROBS`
+and optional `SHUFFLE_BUFFER_SIZE`; the finite training policy is
+`DATALOADER.TRAIN_SAMPLER: rsvla_source`. Probabilities are bound to the explicit
+bucket order, not incidental row encounter order. Preserve original round-robin
+interleave when probabilities are omitted. Training rank tails are explicitly
+trimmed to equal counts without padding duplicates; evaluation retains full
+no-padding split coverage.
+When shuffle is enabled, preserve native per-bucket physical-shard permutation
+as well as concat source-group permutation before the row shuffle buffer.
 Produce standard six-section samples with XY `targets.planning.trajectory` and
 lossless `targets.planning.source` containing normalized `waypoints_unicycle`
 and optional original auxiliary labels. `meta.native_input` is input-only source
@@ -126,6 +137,9 @@ def test_anchor_reader_preserves_unicycle_supervision_and_history(anchor_source)
 **Files:** Create `cwmdrivevla/models/rsvla/{rsvla.py,processor.py,trainer.py,configuration.py}`,
 focused input helpers only where responsibilities merit a separate file,
 and `tests/test_rsvla_{processor,model,training}.py`.
+For source-equivalent resumed training, narrowly extend the shared Trainer's
+opt-in replay-state hooks and add a focused shared-resume regression test. Keep
+the existing six models' default lifecycle unchanged; RSVLA enables the new mode.
 
 **Interfaces:** `Model = RSVLAModel(BaseModel)`, `Processor = RSVLAProcessor(BaseProcessor)`,
 `Trainer = RSVLATrainer(BaseTrainer)`; standard `from_config`, `prepare(training=...)`,
@@ -169,6 +183,12 @@ def test_inference_preparation_is_independent_of_future_labels(processor, sample
   training mechanisms fail early rather than being ignored.
 - [ ] Test real native heads/losses with controlled tensors, wrapper branching,
   strict checkpoint failures, optimizer LR trace, freeze state and resume.
+  Resume acceptance must use distinct successive samples and stochastic model
+  or processor operations: restore epoch/batch cursor and Python/NumPy/Torch RNG
+  in addition to optimizer/scheduler/scaler/accumulation state. Store rank-local
+  state when distributed; validate replay settings and reject unsupported or
+  mismatched replay modes rather than silently restart at the first sample.
+  Do not put an alternate training loop into the model-specific Trainer.
   Heavy Qwen integration is verified in Task 5; lightweight tests may inject a
   small native network only at the external asset boundary, not mock its results.
 - [ ] Run adapter and shared lifecycle tests and commit.

@@ -79,6 +79,9 @@ or load backbone/RSVLA weights.
    effective batch/gradient accumulation and checkpoint/resume state. Streaming
    and bucket mixing are explicit configurations, with bounded IO and reproducible
    rank/worker sharding; do not silently replace them with uniform sampling.
+   RSVLA resume also restores the data cursor and stochastic state. Implement
+   this as a narrowly scoped opt-in shared lifecycle feature, preserving the
+   existing six models' defaults. Unsupported replay conditions fail explicitly.
 5. Predictions declare absolute ego x-forward/y-left coordinates, interval and
    horizon. Export raw action predictions as well as integrated XY. Evaluation
    never obtains its ground truth from the prediction record.
