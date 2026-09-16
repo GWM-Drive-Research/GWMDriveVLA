@@ -7,6 +7,8 @@ from .errors import DatasetConfigError, MissingDependencyError
 from .multimodal import MultimodalConversationDataset
 from .navsim import NAVSIMDataset
 from .nuscenes import NuScenesDataset
+from .pd import PDDataset
+from .thoru import ThoruDataset
 from .transformed import TransformedDataset
 from .transforms import build_dataset_transforms
 from .waymo import WaymoDataset
@@ -17,6 +19,8 @@ DATASETS = {
     "multimodalconversation": MultimodalConversationDataset,
     "navsim": NAVSIMDataset,
     "nuscenes": NuScenesDataset,
+    "pd": PDDataset,
+    "thoru": ThoruDataset,
     "waymo": WaymoDataset,
 }
 
@@ -57,7 +61,7 @@ def _limit_dataset(dataset, loader_config):
         ) from exc
     original = dataset
     dataset = Subset(original, range(max_samples))
-    for name in ("sample_ids", "scene_ids"):
+    for name in ("sample_ids", "scene_ids", "bucket_ids", "source_shard_ids"):
         values = getattr(original, name, None)
         if callable(values):
             values = values()
@@ -110,7 +114,20 @@ def build_dataloader(
     loader_config = value.get("DATALOADER", {})
     if not isinstance(loader_config, dict):
         raise DatasetConfigError("DATALOADER configuration must be a mapping")
-    dataset = _limit_dataset(build_dataset(value), loader_config)
+    dataset = build_dataset(value)
+    native_sampling = training and str(loader_config.get("TRAIN_SAMPLER", "distributed")).lower() == "rsvla_source"
+    if isinstance(dataset, (PDDataset, ThoruDataset)) and training:
+        from .pd.index import split_name
+
+        if split_name(dataset.split) != "train":
+            raise DatasetConfigError("PD/Thoru training DataLoader requires the training split")
+        source_options = experiment_data_config(value).get("SOURCE", {})
+        mixing_requested = any(key in source_options for key in (
+            "MIX_STRATEGY", "INTERLEAVE_PROBS", "BUCKET_ORDER", "SHUFFLE_BUFFER_SIZE"))
+        if mixing_requested and not native_sampling:
+            raise DatasetConfigError("Native SOURCE sampling settings require TRAIN_SAMPLER=rsvla_source")
+    if not native_sampling:
+        dataset = _limit_dataset(dataset, loader_config)
     transform = build_dataset_transforms(
         experiment_data_config(value), training=training
     )
@@ -175,7 +192,22 @@ def build_dataloader(
 
         policy = str(loader_config.get("TRAIN_SAMPLER", "distributed")).lower()
         seed = sampler_seed
-        if policy == "same_prompt":
+        if policy == "rsvla_source":
+            from .pd.sampling import NativeSourceSampler
+
+            source_config = experiment_data_config(value).get("SOURCE", {})
+            buffer_size = int(source_config.get("SHUFFLE_BUFFER_SIZE", 0))
+            if bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False))) and not buffer_size:
+                raise DatasetConfigError("rsvla_source SHUFFLE requires explicit SOURCE.SHUFFLE_BUFFER_SIZE")
+            sampler = NativeSourceSampler(
+                dataset, strategy=source_config.get("MIX_STRATEGY", "concat"),
+                probabilities=source_config.get("INTERLEAVE_PROBS"),
+                bucket_order=source_config.get("BUCKET_ORDER"), seed=seed,
+                shuffle_buffer_size=buffer_size, rank=rank, world_size=world_size, training=True,
+                max_samples=loader_config.get("MAX_SAMPLES"),
+            )
+            shuffle = False
+        elif policy == "same_prompt":
             sampler = SamePromptSampler(dataset, seed=seed,
                 shuffle=bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False))))
             shuffle = False
