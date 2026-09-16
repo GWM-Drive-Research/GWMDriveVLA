@@ -1,0 +1,33 @@
+RSVLA native source inventory
+=============================
+
+Neural closure
+--------------
+The ``native`` package contains the transitive relative-import closure of the
+archived ``project/FlexDrive/flexdrive/seq_mv_model/model_query.py`` query
+model: its configuration dataclasses, query decoder and optional TL/LD heads,
+optional integrated-XY and centerline losses, Qwen family compatibility,
+vision patching, Flex scene/geometry pipeline, and timing helpers.
+
+Namespace changes are limited to relocating that tree beneath
+``cwmdrivevla.models.rsvla.native``. ``native.__init__`` exports only
+``SeqMVModelWithQueryHead``, ``SeqMVModelConfig``, and ``ActionDecoderHead``;
+the archived LLaMA-Factory adapter and unused base/action/cascade model variants
+are deliberately outside the closure. ``action_expert.__init__`` was narrowed
+to the sole query-model dependency ``posemb_sincos`` so importing the closure
+does not import the unrelated EMA training callback.
+
+Action and geometry closure
+---------------------------
+``native/action_space`` copies Alpamayo-R1's Apache-2.0 ``ActionSpace``,
+``UnicycleAccelCurvatureActionSpace``, and numerical helpers.
+``native/geometry/rotation.py`` is their sole geometry dependency. Relative
+imports resolve inside the relocated native namespace; the integration and
+normalization formulas are otherwise unchanged. The original Apache-2.0
+license is preserved at ``native/action_space/LICENSE`` and SPDX notices remain
+in copied source files.
+
+The repository archive under ``.review`` is provenance/test-reference material
+only and is never imported by production code. No checkpoint, release config,
+or dataset is bundled, and this package does not synthesize missing release
+statistics or model weights.
