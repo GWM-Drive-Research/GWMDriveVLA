@@ -11,9 +11,19 @@ import torch
 from .native.action_space import ActionSpace, UnicycleAccelCurvatureActionSpace
 
 
-_TARGET = (
-    "alpamayo_utils.alpamayo_r1.action_space.unicycle_accel_curvature."
-    "UnicycleAccelCurvatureActionSpace"
+_TARGETS = frozenset(
+    {
+        "alpamayo_r1.action_space.UnicycleAccelCurvatureActionSpace",
+        (
+            "alpamayo_r1.action_space.unicycle_accel_curvature."
+            "UnicycleAccelCurvatureActionSpace"
+        ),
+        "alpamayo_utils.alpamayo_r1.action_space.UnicycleAccelCurvatureActionSpace",
+        (
+            "alpamayo_utils.alpamayo_r1.action_space.unicycle_accel_curvature."
+            "UnicycleAccelCurvatureActionSpace"
+        ),
+    }
 )
 _REQUIRED_KEYS = {
     "_target_",
@@ -35,16 +45,20 @@ _REQUIRED_KEYS = {
     "kappa_ridge",
 }
 _MEANS = ("accel_mean", "curvature_mean")
-_POSITIVE = ("accel_std", "curvature_std", "dt")
+_POSITIVE = (
+    "accel_std",
+    "curvature_std",
+    "dt",
+    "theta_ridge",
+    "v_ridge",
+    "a_ridge",
+    "kappa_ridge",
+)
 _NONNEGATIVE = (
     "theta_lambda",
-    "theta_ridge",
     "v_lambda",
-    "v_ridge",
     "a_lambda",
-    "a_ridge",
     "kappa_lambda",
-    "kappa_ridge",
 )
 
 
@@ -88,8 +102,11 @@ def build_action_space(config: Mapping[str, Any]) -> UnicycleAccelCurvatureActio
     unknown = sorted(set(config).difference(_REQUIRED_KEYS))
     if unknown:
         raise ValueError(f"action_space_cfg has unsupported keys: {unknown}")
-    if config["_target_"] != _TARGET:
-        raise ValueError(f"action_space_cfg '_target_' must be {_TARGET!r}")
+    if config["_target_"] not in _TARGETS:
+        raise ValueError(
+            "action_space_cfg '_target_' must identify the native "
+            f"UnicycleAccelCurvatureActionSpace; got {config['_target_']!r}"
+        )
 
     kwargs: dict[str, Any] = {}
     for key in _MEANS:

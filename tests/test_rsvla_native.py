@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-import builtins
 import importlib
+import os
+import subprocess
 import sys
+import textwrap
 import types
 from pathlib import Path
 
@@ -10,14 +12,20 @@ import pytest
 import torch
 
 
-if importlib.util.find_spec("einops") is None:
+def _install_einops_import_stub() -> set[str]:
+    if importlib.util.find_spec("einops") is not None:
+        return set()
     einops_stub = types.ModuleType("einops")
     einops_stub.__path__ = []
 
     def _unused_einops(*args, **kwargs):
-        raise AssertionError("this focused test must not enter the smoothing-only einops path")
+        raise AssertionError("this focused test must not enter this einops path")
 
-    einops_stub.einsum = _unused_einops
+    def _torch_einsum(*args):
+        *operands, pattern = args
+        return torch.einsum(pattern.replace(" ", ""), *operands)
+
+    einops_stub.einsum = _torch_einsum
     einops_stub.rearrange = _unused_einops
     einops_stub.reduce = _unused_einops
     einops_stub.repeat = _unused_einops
@@ -25,6 +33,73 @@ if importlib.util.find_spec("einops") is None:
     einops_torch_stub = types.ModuleType("einops._torch_specific")
     einops_torch_stub._ops_were_registered_in_torchdynamo = True
     sys.modules["einops._torch_specific"] = einops_torch_stub
+    return {"einops", "einops._torch_specific"}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _isolate_local_action_import_support():
+    initial_modules = set(sys.modules)
+    stub_names = _install_einops_import_stub()
+    yield
+    for name in set(sys.modules).difference(initial_modules):
+        if name.startswith("cwmdrivevla.models.rsvla"):
+            sys.modules.pop(name, None)
+    for name in stub_names:
+        sys.modules.pop(name, None)
+
+
+_NEURAL_IMPORT_PREAMBLE = r'''
+import builtins
+import importlib
+import sys
+import types
+import warnings
+
+import torch
+
+einops = types.ModuleType("einops")
+einops.__path__ = []
+def unused_einops(*args, **kwargs):
+    raise AssertionError("import-only dependency stub was executed")
+einops.einsum = unused_einops
+einops.rearrange = unused_einops
+einops.reduce = unused_einops
+einops.repeat = unused_einops
+sys.modules["einops"] = einops
+einops_torch = types.ModuleType("einops._torch_specific")
+einops_torch._ops_were_registered_in_torchdynamo = True
+sys.modules["einops._torch_specific"] = einops_torch
+
+transformers = types.ModuleType("transformers")
+transformers.AutoModelForImageTextToText = type("AutoModelForImageTextToText", (), {})
+transformers.AutoModel = type("AutoModel", (), {})
+transformers.AutoModelForCausalLM = type("AutoModelForCausalLM", (), {})
+sys.modules["transformers"] = transformers
+sys.modules["transformers.models"] = types.ModuleType("transformers.models")
+sys.modules["transformers.models.qwen3"] = types.ModuleType("transformers.models.qwen3")
+modeling_qwen3 = types.ModuleType("transformers.models.qwen3.modeling_qwen3")
+modeling_qwen3.repeat_kv = lambda value, groups: value
+sys.modules["transformers.models.qwen3.modeling_qwen3"] = modeling_qwen3
+
+addict = types.ModuleType("addict")
+addict.Dict = dict
+sys.modules["addict"] = addict
+warnings.filterwarnings("ignore", message="enable_nested_tensor is True.*")
+'''
+
+
+def _run_stubbed_neural_subprocess(body: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", _NEURAL_IMPORT_PREAMBLE + textwrap.dedent(body)],
+        cwd=Path(__file__).resolve().parents[1],
+        env=os.environ.copy(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not result.stdout.strip(), result.stdout
+    assert not result.stderr.strip(), result.stderr
 
 
 _REFERENCE_RELATIVE = Path(
@@ -77,71 +152,44 @@ def history() -> tuple[torch.Tensor, torch.Tensor]:
     return xyz, rot
 
 
-def _stub_neural_import_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
-    transformers = types.ModuleType("transformers")
-    transformers.AutoModelForImageTextToText = type("AutoModelForImageTextToText", (), {})
-    transformers.AutoModel = type("AutoModel", (), {})
-    transformers.AutoModelForCausalLM = type("AutoModelForCausalLM", (), {})
-    transformers_models = types.ModuleType("transformers.models")
-    transformers_qwen3 = types.ModuleType("transformers.models.qwen3")
-    transformers_modeling_qwen3 = types.ModuleType("transformers.models.qwen3.modeling_qwen3")
-    transformers_modeling_qwen3.repeat_kv = lambda value, groups: value
-    monkeypatch.setitem(sys.modules, "transformers", transformers)
-    monkeypatch.setitem(sys.modules, "transformers.models", transformers_models)
-    monkeypatch.setitem(sys.modules, "transformers.models.qwen3", transformers_qwen3)
-    monkeypatch.setitem(
-        sys.modules,
-        "transformers.models.qwen3.modeling_qwen3",
-        transformers_modeling_qwen3,
+def test_native_query_closure_imports_without_llamafactory():
+    prior_transformers = sys.modules.get("transformers")
+    _run_stubbed_neural_subprocess(
+        r'''
+real_import = builtins.__import__
+def guarded_import(name, *args, **kwargs):
+    if name == "llamafactory" or name.startswith("llamafactory."):
+        raise AssertionError(f"native closure imported forbidden dependency {name}")
+    return real_import(name, *args, **kwargs)
+builtins.__import__ = guarded_import
+native = importlib.import_module("cwmdrivevla.models.rsvla.native")
+model_query = importlib.import_module("cwmdrivevla.models.rsvla.native.model_query")
+configs = importlib.import_module("cwmdrivevla.models.rsvla.native.configs")
+assert native.SeqMVModelWithQueryHead is model_query.SeqMVModelWithQueryHead
+assert native.ActionDecoderHead is model_query.ActionDecoderHead
+assert native.SeqMVModelConfig is configs.SeqMVModelConfig
+assert "llamafactory" not in sys.modules
+'''
     )
-
-    if importlib.util.find_spec("addict") is None:
-        addict = types.ModuleType("addict")
-        addict.Dict = dict
-        monkeypatch.setitem(sys.modules, "addict", addict)
+    assert sys.modules.get("transformers") is prior_transformers
+    assert "cwmdrivevla.models.rsvla.native.model_query" not in sys.modules
 
 
-def test_native_query_closure_imports_without_llamafactory(monkeypatch: pytest.MonkeyPatch):
-    _stub_neural_import_dependencies(monkeypatch)
-    real_import = builtins.__import__
-
-    def guarded_import(name, *args, **kwargs):
-        if name == "llamafactory" or name.startswith("llamafactory."):
-            raise AssertionError(f"native closure imported forbidden dependency {name}")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", guarded_import)
-    native = importlib.import_module("cwmdrivevla.models.rsvla.native")
-    model_query = importlib.import_module("cwmdrivevla.models.rsvla.native.model_query")
-    configs = importlib.import_module("cwmdrivevla.models.rsvla.native.configs")
-
-    assert native.SeqMVModelWithQueryHead is model_query.SeqMVModelWithQueryHead
-    assert native.ActionDecoderHead is model_query.ActionDecoderHead
-    assert native.SeqMVModelConfig is configs.SeqMVModelConfig
-    assert "llamafactory" not in sys.modules
-
-
-def test_optional_query_side_heads_and_losses_remain_importable(monkeypatch):
-    _stub_neural_import_dependencies(monkeypatch)
-    from cwmdrivevla.models.rsvla.native.centerline_attraction_loss import (
-        compute_centerline_attraction_loss,
+def test_optional_query_side_heads_and_losses_remain_importable():
+    _run_stubbed_neural_subprocess(
+        r'''
+from cwmdrivevla.models.rsvla.native.centerline_attraction_loss import compute_centerline_attraction_loss
+from cwmdrivevla.models.rsvla.native.integrated_xy_loss import UnicycleToXYIntegrator, compute_integrated_xy_loss
+from cwmdrivevla.models.rsvla.native.model_query import TlVisCrossAttention
+from cwmdrivevla.models.rsvla.native.perception.ld import SparseLDQueryDecoder, compute_ld_loss
+assert callable(compute_centerline_attraction_loss)
+assert callable(compute_integrated_xy_loss)
+assert issubclass(UnicycleToXYIntegrator, torch.nn.Module)
+assert issubclass(TlVisCrossAttention, torch.nn.Module)
+assert issubclass(SparseLDQueryDecoder, torch.nn.Module)
+assert callable(compute_ld_loss)
+'''
     )
-    from cwmdrivevla.models.rsvla.native.integrated_xy_loss import (
-        UnicycleToXYIntegrator,
-        compute_integrated_xy_loss,
-    )
-    from cwmdrivevla.models.rsvla.native.model_query import TlVisCrossAttention
-    from cwmdrivevla.models.rsvla.native.perception.ld import (
-        SparseLDQueryDecoder,
-        compute_ld_loss,
-    )
-
-    assert callable(compute_centerline_attraction_loss)
-    assert callable(compute_integrated_xy_loss)
-    assert issubclass(UnicycleToXYIntegrator, torch.nn.Module)
-    assert issubclass(TlVisCrossAttention, torch.nn.Module)
-    assert issubclass(SparseLDQueryDecoder, torch.nn.Module)
-    assert callable(compute_ld_loss)
 
 
 @pytest.mark.parametrize(
@@ -171,6 +219,66 @@ def test_build_action_space_rejects_missing_release_statistics(action_config):
     del config["curvature_mean"]
     with pytest.raises(ValueError, match="curvature_mean"):
         build_action_space(config)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "alpamayo_r1.action_space.UnicycleAccelCurvatureActionSpace",
+        (
+            "alpamayo_r1.action_space.unicycle_accel_curvature."
+            "UnicycleAccelCurvatureActionSpace"
+        ),
+        "alpamayo_utils.alpamayo_r1.action_space.UnicycleAccelCurvatureActionSpace",
+        (
+            "alpamayo_utils.alpamayo_r1.action_space.unicycle_accel_curvature."
+            "UnicycleAccelCurvatureActionSpace"
+        ),
+    ],
+)
+def test_build_action_space_accepts_verified_original_target_aliases(action_config, target):
+    from cwmdrivevla.models.rsvla.action_space import build_action_space
+
+    config = dict(action_config)
+    config["_target_"] = target
+    space = build_action_space(config)
+    assert space.get_action_space_dims() == (3, 2)
+
+
+@pytest.mark.parametrize(
+    "ridge_key", ["theta_ridge", "v_ridge", "a_ridge", "kappa_ridge"]
+)
+def test_build_action_space_rejects_zero_ridge_before_stationary_solver(
+    action_config, ridge_key
+):
+    from cwmdrivevla.models.rsvla.action_space import build_action_space
+
+    config = dict(action_config)
+    config[ridge_key] = 0.0
+    if ridge_key == "kappa_ridge":
+        config["kappa_lambda"] = 0.0
+    with pytest.raises(ValueError, match=ridge_key):
+        build_action_space(config)
+
+
+def test_stationary_trajectory_encoding_completes_with_safe_ridges(action_config, history):
+    from cwmdrivevla.models.rsvla.action_space import build_action_space
+
+    history_xyz, history_rot = history
+    future_xyz = torch.zeros(1, 3, 3)
+    future_rot = torch.eye(3).reshape(1, 1, 3, 3).repeat(1, 3, 1, 1)
+    space = build_action_space(action_config)
+
+    actions = space.traj_to_action(
+        history_xyz,
+        history_rot,
+        future_xyz,
+        future_rot,
+        t0_states={"v": torch.zeros(1)},
+    )
+
+    assert actions.shape == (1, 3, 2)
+    assert torch.isfinite(actions).all()
 
 
 def test_zero_normalized_actions_preserve_constant_speed(action_config, history):
@@ -243,31 +351,29 @@ def test_normalization_integration_and_gradients_match_archive(action_config, hi
     torch.testing.assert_close(copied_actions.grad, reference_actions.grad)
 
 
-@pytest.mark.filterwarnings(
-    "ignore:enable_nested_tensor is True, but self.use_nested_tensor is False.*:UserWarning"
+def test_action_decoder_head_preserves_distributional_shape_and_gradient():
+    _run_stubbed_neural_subprocess(
+        r'''
+from cwmdrivevla.models.rsvla.native.model_query import ActionDecoderHead
+head = ActionDecoderHead(
+    llm_hidden_size=8,
+    decoder_hidden_size=8,
+    num_queries=3,
+    chunk_size=2,
+    action_dim=2,
+    num_layers=1,
+    num_heads=2,
+    ffn_dim=16,
+    dropout=0.0,
+    mlp_hidden_dims=(6,),
+    predict_distribution=True,
 )
-def test_action_decoder_head_preserves_distributional_shape_and_gradient(monkeypatch):
-    _stub_neural_import_dependencies(monkeypatch)
-    from cwmdrivevla.models.rsvla.native.model_query import ActionDecoderHead
-
-    head = ActionDecoderHead(
-        llm_hidden_size=8,
-        decoder_hidden_size=8,
-        num_queries=3,
-        chunk_size=2,
-        action_dim=2,
-        num_layers=1,
-        num_heads=2,
-        ffn_dim=16,
-        dropout=0.0,
-        mlp_hidden_dims=(6,),
-        predict_distribution=True,
+query_hidden = torch.randn(2, 3, 8, requires_grad=True)
+outputs = head(query_hidden)
+assert set(outputs) == {"mean", "log_sigma"}
+assert outputs["mean"].shape == (2, 2, 2)
+assert outputs["log_sigma"].shape == (2, 2, 2)
+(outputs["mean"].sum() + outputs["log_sigma"].sum()).backward()
+assert query_hidden.grad is not None
+'''
     )
-    query_hidden = torch.randn(2, 3, 8, requires_grad=True)
-    outputs = head(query_hidden)
-
-    assert set(outputs) == {"mean", "log_sigma"}
-    assert outputs["mean"].shape == (2, 2, 2)
-    assert outputs["log_sigma"].shape == (2, 2, 2)
-    (outputs["mean"].sum() + outputs["log_sigma"].sum()).backward()
-    assert query_hidden.grad is not None
