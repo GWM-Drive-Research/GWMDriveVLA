@@ -148,3 +148,24 @@ def test_ordinary_bench2drive_reader_retains_default_folder_support(tmp_path):
     path.write_text(json.dumps([dict(frame_idx=0)]))
     cfg["DATA"]["SOURCE"]["ANN_FILE"] = str(path)
     assert next(iter(loader(cfg, world_size=1)))["meta"]["sample_id"] == ["route:00000"]
+
+
+@pytest.mark.parametrize("policy", ["same_prompt", "group_in_batch", "distributed"])
+@pytest.mark.parametrize("explicit", [None, 0])
+def test_integrated_run_seed_preserves_explicit_sampler_seed(tmp_path, policy, explicit):
+    from cwmdrivevla.utils.randomness import seed_runtime
+
+    cfg = config(tmp_path, policy)
+    cfg["RUN"] = {"SEED": 17}
+    if explicit is None:
+        cfg["DATALOADER"].pop("SAMPLER_SEED")
+    else:
+        cfg["DATALOADER"]["SAMPLER_SEED"] = explicit
+    expected = 17 if explicit is None else explicit
+    for rank in (0, 1):
+        value = loader(cfg, rank)
+        sampler = value.batch_sampler if policy == "group_in_batch" else value.sampler
+        assert sampler.seed == expected
+        assert value.generator.initial_seed() == 17 + rank
+        report = seed_runtime(cfg, rank=rank, world_size=2)
+        assert report["distributed_sampler_seed"] == expected

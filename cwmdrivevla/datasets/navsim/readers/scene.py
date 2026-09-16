@@ -148,6 +148,12 @@ class NAVSIMSceneReader:
                     path = _get(camera, "camera_path")
                     if path is not None:
                         paths.append(Path(str(path)).as_posix())
+                    else:
+                        image = _get(camera, "image")
+                        if isinstance(image, (str, Path)):
+                            paths.append(Path(image).as_posix())
+                        elif isinstance(image, np.ndarray) and image.ndim == 3:
+                            paths.append(image)
                     latest = {
                         "sensor_to_lidar_rotation": _get(camera, "sensor2lidar_rotation"),
                         "sensor_to_lidar_translation": _get(camera, "sensor2lidar_translation"),

@@ -1,0 +1,8 @@
+# Lightweight contract checks only; install the CPU Torch wheel separately.
+numpy==1.26.4
+PyYAML==6.0.2
+Pillow==10.4.0
+omegaconf==2.3.0
+pytest==8.3.5
+ruff==0.15.16
+black==26.5.1

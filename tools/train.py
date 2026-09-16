@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import random
 from collections.abc import Sequence
 from pathlib import Path
 import sys
@@ -24,6 +23,7 @@ from cwmdrivevla.engine.manifest import (
     write_run_manifest,
 )
 from cwmdrivevla.utils.config import experiment_data_config, load_configs, normalized_config
+from cwmdrivevla.utils.randomness import experiment_seed, seed_runtime
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume", type=Path, help="Framework training checkpoint")
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--epochs", type=int)
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seed", type=int, help="override RUN.SEED (training default: 42)")
     parser.add_argument("--checkpoint-every-steps", type=int, default=0)
     return parser
 
@@ -90,6 +90,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     manifest = None
     try:
         config = normalized_config(load_configs(args.config))
+        configured_seed = experiment_seed(config)
+        config.setdefault("RUN", {})["SEED"] = (
+            args.seed if args.seed is not None
+            else configured_seed if configured_seed is not None else 42
+        )
+        reproducibility = seed_runtime(config, rank=context.rank, world_size=context.world_size)
+        seed = reproducibility["effective_seed"]
         error = None
         if context.is_main:
             try:
@@ -99,15 +106,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         error = broadcast_error(error, context)
         if error is not None:
             raise ValueError(error)
-        import numpy as np
-        import torch
-        seed = args.seed + context.rank
-        random.seed(seed)
-        np.random.seed(seed)
-        torch.manual_seed(seed)
-        if torch.cuda.is_available():
-            torch.cuda.manual_seed_all(seed)
-        config.setdefault("RUN", {})["SEED"] = args.seed
         config.setdefault("TRAINER", {})["PROGRESS_PATH"] = str(args.output_dir / "progress.jsonl")
         config["TRAINER"]["CHECKPOINT_DIR"] = str(args.output_dir)
         config["TRAINER"]["CHECKPOINT_EVERY_STEPS"] = args.checkpoint_every_steps
@@ -119,6 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 checkpoint_path=args.resume,
                 argv=command,
                 distributed=context,
+                reproducibility=reproducibility,
             )
             write_run_manifest(args.output_dir, manifest)
 

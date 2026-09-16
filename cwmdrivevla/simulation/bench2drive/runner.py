@@ -431,7 +431,18 @@ def _model_attempt(attempt, carla_factory, config, routes, output_dir, worker, s
     )
 
 
+def _require_fresh_worker_output(config, output_dir, worker):
+    closed_loop = _mapping(config.get("CLOSED_LOOP"), "CLOSED_LOOP")
+    if not bool(closed_loop.get("RESUME", True)):
+        # Reject this worker's results/logs as well as progress markers, while
+        # allowing sibling workers to create their own files concurrently.
+        prefix = output_dir / "workers" / f"worker-{worker.global_worker_id:05d}"
+        if any(prefix.parent.glob(f"{prefix.name}.*")):
+            raise ValueError("CLOSED_LOOP.RESUME=False requires a fresh output directory")
+
+
 def _supervise_worker(config, routes, output_dir, worker, signature, deadline=None):
+    _require_fresh_worker_output(config, output_dir, worker)
     closed_loop = _mapping(config.get("CLOSED_LOOP"), "CLOSED_LOOP")
     route_ids = _route_result_ids(routes, int(closed_loop.get("REPETITIONS", 1)))
     if deadline is None:
@@ -460,6 +471,8 @@ def _supervise_worker(config, routes, output_dir, worker, signature, deadline=No
 def _worker_process(config, routes, output_dir, worker, signature, deadline=None):
     previous_handlers = _install_termination_handlers()
     try:
+        # Do not replace an existing failure record with the guard's own error.
+        _require_fresh_worker_output(config, output_dir, worker)
         try:
             _supervise_worker(config, routes, output_dir, worker, signature, deadline)
             # A successful resume supersedes the active failure marker, but

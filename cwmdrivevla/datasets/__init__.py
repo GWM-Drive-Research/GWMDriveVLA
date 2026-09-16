@@ -90,7 +90,8 @@ def build_dataloader(
     training=False,
 ):
     try:
-        from torch.utils.data import DataLoader, DistributedSampler
+        import torch
+        from torch.utils.data import DataLoader, DistributedSampler, RandomSampler
         from cwmdrivevla.engine.distributed import (
             ContinuousSceneDistributedEvalSampler,
             DistributedEvalSampler,
@@ -100,6 +101,12 @@ def build_dataloader(
             "PyTorch is required to build a DataLoader; Dataset objects can still be used directly"
         ) from exc
     value = normalized_config(config)
+    from cwmdrivevla.utils.randomness import (
+        experiment_seed, rank_seed, seed_worker, training_sampler_seed,
+    )
+
+    base_seed = experiment_seed(value)
+    sampler_seed = training_sampler_seed(value) if training else 0
     loader_config = value.get("DATALOADER", {})
     if not isinstance(loader_config, dict):
         raise DatasetConfigError("DATALOADER configuration must be a mapping")
@@ -128,7 +135,11 @@ def build_dataloader(
                 ) from exc
         if training:
             sampler = DistributedSampler(
-                dataset, num_replicas=world_size, rank=rank, shuffle=shuffle
+                dataset,
+                num_replicas=world_size,
+                rank=rank,
+                shuffle=shuffle,
+                seed=sampler_seed,
             )
         else:
             eval_sampler = str(loader_config.get("EVAL_SAMPLER", "strided")).lower()
@@ -146,17 +157,24 @@ def build_dataloader(
                     f"'scene_contiguous', got {eval_sampler!r}"
                 )
         shuffle = False
+    randomness = {}
+    if base_seed is not None:
+        randomness = {
+            "generator": torch.Generator().manual_seed(rank_seed(base_seed, rank)),
+            "worker_init_fn": seed_worker,
+        }
     batch_size = int(loader_config.get("BATCH_SIZE", value.get("BATCH_SIZE", 1)))
     worker_options = dict(
         num_workers=int(loader_config.get("NUM_WORKERS", value.get("NUM_WORKERS", 0))),
         pin_memory=bool(loader_config.get("PIN_MEMORY", False)),
         collate_fn=canonical_collate,
+        **randomness,
     )
     if training:
         from .samplers import GroupInBatchSampler, SamePromptSampler, SequenceAugmentedDataset
 
         policy = str(loader_config.get("TRAIN_SAMPLER", "distributed")).lower()
-        seed = int(loader_config.get("SAMPLER_SEED", 0))
+        seed = sampler_seed
         if policy == "same_prompt":
             sampler = SamePromptSampler(dataset, seed=seed,
                 shuffle=bool(loader_config.get("SHUFFLE", value.get("SHUFFLE", False))))
@@ -172,6 +190,12 @@ def build_dataloader(
             return DataLoader(SequenceAugmentedDataset(dataset), batch_sampler=batch_sampler, **worker_options)
         elif policy != "distributed":
             raise DatasetConfigError(f"Unknown DATALOADER.TRAIN_SAMPLER {policy!r}")
+        if sampler is None and shuffle and (base_seed is not None or "SAMPLER_SEED" in loader_config):
+            # Sample order and worker seeds have different explicit overrides.
+            sampler = RandomSampler(
+                dataset, generator=torch.Generator().manual_seed(sampler_seed)
+            )
+            shuffle = False
     return DataLoader(
         dataset,
         batch_size=batch_size,

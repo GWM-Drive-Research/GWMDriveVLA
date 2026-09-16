@@ -9,7 +9,7 @@ from .results import _write_atomic
 
 
 DRIVING_STATUSES = {
-    'Perfect', 'Completed', 'Failed - Agent got blocked',
+    'Perfect', 'Completed', 'Failed', 'Failed - Agent got blocked',
     'Failed - Agent deviated from the route', 'Failed - Agent timed out',
     'Failed - TickRuntimeError: RuntimeError, tick_count > 4000',
 }

@@ -169,12 +169,70 @@ def test_successful_worker_resume_archives_stale_failure(tmp_path, monkeypatch):
     assert json.loads(archives[0].read_text())['message'] == 'old native crash'
 
 
+@pytest.mark.parametrize('suffix', ['json', 'failed.json', 'recovery.jsonl', 'carla.log'])
+def test_nonresuming_worker_preserves_all_prior_artifacts(tmp_path, monkeypatch, suffix):
+    args = setup_case(tmp_path, monkeypatch)
+    args['config']['CLOSED_LOOP']['RESUME'] = False
+    artifact = args['output_dir'] / 'workers' / f'worker-00000.{suffix}'
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text('previous run evidence')
+    monkeypatch.setattr(runner, 'supervise', lambda *a, **kw: pytest.fail('launched with old state'))
+    with pytest.raises(ValueError, match='fresh output'):
+        runner._worker_process(args['config'], args['routes'], args['output_dir'], args['worker'], 'new')
+    assert artifact.read_text() == 'previous run evidence'
+    assert list(artifact.parent.iterdir()) == [artifact]
+
+
+def test_nonresuming_worker_accepts_sibling_worker_state(tmp_path, monkeypatch):
+    args = setup_case(tmp_path, monkeypatch)
+    args['config']['CLOSED_LOOP']['RESUME'] = False
+    sibling = args['output_dir'] / 'workers' / 'worker-00001.progress.json'
+    sibling.parent.mkdir(parents=True)
+    sibling.write_text('sibling evidence')
+    calls = []
+    monkeypatch.setattr(runner, 'supervise', lambda *a, **kw: calls.append(True))
+    runner._supervise_worker(args['config'], args['routes'], args['output_dir'], args['worker'], 'new')
+    assert calls == [True]
+    assert sibling.read_text() == 'sibling evidence'
+
+
 def test_inference_failure_cannot_be_checkpointed(tmp_path, monkeypatch):
     args = setup_case(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match='status'):
         runner._execute_worker(**args, carla_factory=Server,
             route_executor=lambda **kw: [stats('1', 'Failed - AgentError: CUDA out of memory')])
     assert not (args['output_dir']/'workers/worker-00000.progress.json').exists()
+
+
+def test_plain_driving_failure_is_checkpointed_and_not_rerun(tmp_path, monkeypatch):
+    args = setup_case(tmp_path, monkeypatch)
+    def first(**kwargs):
+        yield stats('1', 'Failed')
+        raise ValueError('later model error')
+    with pytest.raises(ValueError, match='later model error'):
+        runner._execute_worker(**args, carla_factory=Server, route_executor=first)
+    seen = []
+    def remaining(**kwargs):
+        seen.extend(route.route_id for route in kwargs['routes'])
+        yield stats('2')
+    runner._execute_worker(**args, carla_factory=Server, route_executor=remaining)
+    assert seen == ['2']
+    records = load_worker_results(args['output_dir'], 0, signature='same')
+    assert records[0]['predictions']['closed_loop']['status'] == 'Failed'
+
+
+@pytest.mark.parametrize('marker', ['progress', 'done'])
+def test_nonresuming_supervisor_requires_fresh_output_before_launch(tmp_path, monkeypatch, marker):
+    args = setup_case(tmp_path, monkeypatch)
+    args['config']['CLOSED_LOOP']['RESUME'] = False
+    path = args['output_dir'] / 'workers' / f'worker-00000.{marker}.json'
+    path.parent.mkdir(parents=True)
+    path.write_text('{"previous": "preserve this result"}')
+    monkeypatch.setattr(runner, 'supervise', lambda *a, **kw: pytest.fail('must reject before launching'))
+    with pytest.raises(ValueError, match='RESUME=False requires a fresh output directory'):
+        runner._supervise_worker(args['config'], args['routes'], args['output_dir'],
+                                 args['worker'], args['signature'])
+    assert path.read_text() == '{"previous": "preserve this result"}'
 
 
 def test_supervised_execution_disables_inner_native_retries(tmp_path, monkeypatch):

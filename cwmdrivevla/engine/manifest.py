@@ -262,6 +262,7 @@ def build_run_manifest(
     checkpoint_path: str | Path | None = None,
     argv: Sequence[str] | None = None,
     distributed: Any = None,
+    reproducibility: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     normalized = normalized_config(config)
     manifest = {
@@ -285,6 +286,11 @@ def build_run_manifest(
         "configured_paths": _configured_paths(normalized),
         "environment": _environment(),
         "distributed": _distributed(distributed),
+        "reproducibility": (
+            dict(reproducibility)
+            if reproducibility is not None
+            else {"applied": False, "reason": "not initialized by this entry point"}
+        ),
     }
     return manifest
 

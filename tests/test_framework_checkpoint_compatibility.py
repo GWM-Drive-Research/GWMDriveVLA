@@ -281,6 +281,31 @@ def _assert_optimizer_groups(
                 assert float(group["initial_lr"]) == pytest.approx(initial_lr)
 
 
+def _assert_scheduler_state(actual, expected):
+    actual = dict(actual)
+    # Torch 2.4 retains this logging default when loading a newer LambdaLR fixture.
+    if "verbose" not in expected and "verbose" in actual:
+        assert actual.pop("verbose") is False
+    assert actual == expected
+
+
+def test_scheduler_state_allows_only_the_absent_default_logging_field():
+    expected = {"last_epoch": 3, "_last_lr": [0.02]}
+    _assert_scheduler_state(expected, expected)
+    _assert_scheduler_state({**expected, "verbose": False}, expected)
+    for changed in (
+        {**expected, "verbose": True},
+        {**expected, "unexpected": False},
+        {**expected, "last_epoch": 4},
+        {**expected, "_last_lr": [0.01]},
+        {"last_epoch": 3},
+    ):
+        with pytest.raises(AssertionError):
+            _assert_scheduler_state(changed, expected)
+    with pytest.raises(AssertionError):
+        _assert_scheduler_state(expected, {**expected, "verbose": False})
+
+
 def _assert_legacy_load(
     trainer: BaseTrainer,
     fixture_name: str,

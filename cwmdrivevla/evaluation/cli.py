@@ -20,6 +20,7 @@ from cwmdrivevla.engine.manifest import (
     write_run_manifest,
 )
 from cwmdrivevla.utils.config import load_config, load_configs
+from cwmdrivevla.utils.randomness import experiment_seed, seed_runtime
 
 from .ground_truth import AssetGroundTruthProvider, DatasetGroundTruthProvider
 from .runner import evaluate_records
@@ -321,6 +322,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     command = list(sys.argv if argv is None else [sys.argv[0], *argv])
 
     if args.predictions is not None:
+        experiment_config = load_configs(experiment_paths) if experiment_paths else None
+        reproducibility = seed_runtime(experiment_config)
         records = _load_records(args.predictions)
         ground_truth = (
             _dataset_ground_truth(experiment_paths, records)
@@ -329,15 +332,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             else None
         )
         manifest_config = {
-            "EXPERIMENT_CONFIG": (
-                load_configs(experiment_paths) if experiment_paths else None
-            ),
+            "EXPERIMENT_CONFIG": experiment_config,
             "EVALUATION_CONFIGS": [load_config(path) for path in evaluation_paths]
         }
         manifest = build_run_manifest(
             manifest_config,
             config_paths=[*experiment_paths, *evaluation_paths],
             argv=command,
+            reproducibility=reproducibility,
         )
         write_run_manifest(output_dir, manifest)
         try:
@@ -385,6 +387,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     from cwmdrivevla.simulation import is_simulation_config, run_simulation
 
     if is_simulation_config(config):
+        if experiment_seed(config) is not None:
+            raise ValueError(
+                "RUN.SEED is not yet supported by simulation workers; "
+                "it does not replace the simulator's TRAFFIC_MANAGER_SEED"
+            )
         return run_simulation(
             config,
             config_paths=experiment_paths,
@@ -398,6 +405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     context = initialize_distributed()
     manifest = None
     try:
+        reproducibility = seed_runtime(config, rank=context.rank, world_size=context.world_size)
         if context.is_main:
             manifest = build_run_manifest(
                 config,
@@ -405,6 +413,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 checkpoint_path=args.checkpoint,
                 argv=command,
                 distributed=context,
+                reproducibility=reproducibility,
             )
             write_run_manifest(output_dir, manifest)
         from cwmdrivevla.datasets import build_dataloader

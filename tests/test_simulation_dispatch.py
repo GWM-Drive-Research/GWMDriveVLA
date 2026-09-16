@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 import cwmdrivevla.evaluation.cli as evaluation_cli
 import cwmdrivevla.simulation as simulation
 from tools import eval as eval_tool
@@ -66,3 +68,16 @@ def test_non_simulation_config_still_requires_scoring_or_predict_only(
         raise AssertionError("non-simulation evaluation must require an eval protocol")
 
     assert "--eval-config or --predict-only" in capsys.readouterr().err
+
+
+def test_process_seed_is_not_silently_claimed_for_carla_workers(tmp_path, monkeypatch):
+    config = _simulation_config(tmp_path / "closed_loop.yaml")
+    seed = tmp_path / "seed.yaml"
+    seed.write_text("RUN:\n  SEED: 7\n")
+    monkeypatch.setattr(
+        simulation,
+        "run_simulation",
+        lambda *_args, **_kwargs: pytest.fail("unsupported seed must fail before launch"),
+    )
+    with pytest.raises(ValueError, match="RUN.SEED.*simulation"):
+        eval_tool.main(["--config", str(config), "--config", str(seed), "--dry-run"])

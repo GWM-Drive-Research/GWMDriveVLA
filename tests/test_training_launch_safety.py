@@ -168,7 +168,9 @@ def test_cli_seed_and_train_split_guard(tmp_path):
     spec = importlib.util.spec_from_file_location('train_entry', ROOT / 'tools/train.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.build_parser().parse_args(['--config', 'a.yaml']).seed == 42
+    # Defer the default until YAML is loaded, so RUN.SEED is not overwritten.
+    # The public-runner test separately checks the effective v2 fallback of 42.
+    assert module.build_parser().parse_args(['--config', 'a.yaml']).seed is None
     with pytest.raises(ValueError, match='training split'):
         module.validate_training_run({'DATA': {'SPLIT': 'val'}}, tmp_path / 'new')
     module.validate_training_run({'DATA': {'SPLIT': 'train'}}, tmp_path / 'new')

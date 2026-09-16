@@ -12,6 +12,10 @@ their native model networks.
 
 ## What's New
 
+- **[September 2026, v2 candidate]**: Existing ReCogDrive/MindDrive adapters and
+  reproducible-experiment tools are migrated onto v2. ReCogDrive has a real-weight
+  two-sample inference and short IL/resume gate; MindDrive remains an unverified
+  CUDA inference candidate. Neither is a complete paper reproduction.
 - **[August 2026]**: The `release_v1` codebase integrates AutoVLA, DriveMoE,
   OpenDriveVLA, and UniDriveVLA in a unified framework, with model-grouped
   experiment configurations and protocol-aware evaluation.
@@ -64,6 +68,22 @@ model package. Runtime code does not depend on a repository-level
 The OpenDriveVLA 100-sample gate is migration/parity evidence, not proof of a
 full-validation official metric on a route that upstream does not expose in
 the same form. The model zoo states every route's exact claim boundary.
+
+### Candidate Integrations
+
+These additions follow the same Model/Processor/BaseTrainer template but have
+not completed upstream numerical or full-benchmark parity gates. Small real-weight
+engineering checks must not be reported as reproduced paper results.
+
+| Method | Implemented boundary | Remaining validation |
+|---|---|---|
+| [ReCogDrive](docs/recogdrive_integration.md) | 2B NAVSIM online/cached inference and frozen-VLM planner IL; online GPU smoke and short IL/resume verified | upstream output/PDMS parity and representative training; GRPO not exposed |
+| [MindDrive](docs/minddrive_integration.md) | 0.5B native inference, temporal reset, canonical trajectory/path export | dedicated CUDA build, official-weight parity, IL/PPO supervision, CARLA policy/controller |
+
+New model code lives under `cwmdrivevla/models/<name>/` with its source license
+and pinned upstream revision. Do not install MindDrive's custom MMCV into an
+existing model environment. Start with the small prediction checks in each
+integration guide; keep data, checkpoints and training on the GPU server.
 
 See the [model zoo](docs/1.model_zoo.md) and
 [dataset guide](docs/2.prepare_dataset.md) for the exact support boundaries,
@@ -128,6 +148,10 @@ workflow. Additional tutorials include:
 - [Evaluation](docs/5.evaluation.md)
 - [Architecture](docs/6.architecture.md)
 - [Advanced usage](docs/7.advanced_usages.md)
+- [CPU CI checks and required framework contracts](docs/CPU_CI.md)
+- [CVPR 2027 research roadmap and experiment gates](docs/CVPR2027_RESEARCH_PLAN.md)
+- [Two-week execution plan and team responsibilities](docs/CVPR2027_EXECUTION_PLAN.md)
+- [Lead research question: stale visual versus joint context](docs/research/2026-09-14-pinhan-question-card.md)
 
 ## Repository Layout
 

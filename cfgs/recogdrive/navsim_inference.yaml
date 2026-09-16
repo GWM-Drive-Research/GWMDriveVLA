@@ -1,0 +1,31 @@
+# Candidate integration; official-weight/PDMS parity has not been established.
+RUN: {MODE: eval}
+DATA:
+  NAME: navsim
+  SPLIT: navtest
+  SOURCE:
+    TYPE: scene_log
+    LOG_PATH: data/navsim/logs/test
+    SENSOR_ROOT: data/navsim/sensor_blobs/test
+    HISTORY_FRAMES: 4
+    FUTURE_FRAMES: 8
+  INPUTS: [images, ego_status, ego_history, navigation]
+  TASKS: {}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 0, SHUFFLE: false}
+MODEL:
+  NAME: ReCogDrive
+  ASSET_ROOT: weights/recogdrive
+  CHECKPOINT: ReCogDrive_Diffusion_Planner_2B_IL.ckpt
+  TRUST_CHECKPOINT: false
+  VLM_PATH: ReCogDrive-VLM-2B
+  INTERVAL_SECONDS: 0.5
+  CONFIG:
+    VLM_SIZE: 2b
+    SAMPLING_METHOD: ddim
+    USE_CACHED_VLM: false
+    TRAIN_BACKBONE: false
+    GRPO: false
+TRAINER:
+  AMP: false
+  MOVE_MODEL_TO_DEVICE: true
