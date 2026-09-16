@@ -8,6 +8,7 @@ import pytest
 
 import cwmdrivevla.simulation.bench2drive.runner as runner
 from cwmdrivevla.simulation.bench2drive.runtime.statistics import (
+    TrafficEvent,
     compute_route_statistics,
 )
 
@@ -196,7 +197,8 @@ def test_worker_writes_completion_marker_and_resume_skips_matching_routes(
         calls.append(kwargs["routes"][0].route_id)
         return [
             compute_route_statistics(
-                route_id="RouteScenario_route-1_rep0", events=[]
+                route_id="RouteScenario_route-1_rep0",
+                events=[TrafficEvent("ROUTE_COMPLETION", "done", {"route_completed": 100.0})],
             )
         ]
 

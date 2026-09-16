@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 import math
+import random
 from typing import Any
 
+import numpy as np
 import torch
 
 from cwmdrivevla.engine import BaseTrainer
@@ -118,6 +120,17 @@ def build_mmcv_iter_scheduler(
 
 class UniDriveVLATrainer(BaseTrainer):
     """Use the common lifecycle with the official UniDriveVLA policy hooks."""
+
+    def _prediction_pass(self, *, collect_ground_truth: bool):
+        seed = self.model_config.get("INFERENCE_SEED")
+        if seed is not None:
+            # The released nuScenes flow head uses the global RNG. Match v1:
+            # seed once after model construction, before iterating the loader.
+            random.seed(int(seed))
+            np.random.seed(int(seed))
+            torch.manual_seed(int(seed))
+            torch.cuda.manual_seed_all(int(seed))
+        return super()._prediction_pass(collect_ground_truth=collect_ground_truth)
 
     def build_optimizer(self) -> torch.optim.Optimizer:
         official = _official_config(self)

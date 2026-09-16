@@ -40,7 +40,20 @@ def _identities(parameters: Any) -> tuple[int, ...]:
 
 
 class DriveMoETrainer(BaseTrainer):
-    """Retain only DriveMoE's evidenced optimizer/scheduler policy."""
+    """Retain DriveMoE's optimizer policy and optional reproducible inference."""
+
+    def _prediction_pass(self, *, collect_ground_truth: bool):
+        seed = self.model_config.get("INFERENCE_SEED")
+        if seed is not None:
+            from .processor import _tensorflow_for_preprocessing
+
+            tf = _tensorflow_for_preprocessing()
+            # Match the v1 parity runs: seed after model construction and once
+            # per dataset pass, not per batch or with a rank-dependent offset.
+            torch.manual_seed(int(seed))
+            torch.cuda.manual_seed_all(int(seed))
+            tf.random.set_seed(int(seed))
+        return super()._prediction_pass(collect_ground_truth=collect_ground_truth)
 
     def build_optimizer(self):
         action_parameters = tuple(self.model.action_expert_parameters)

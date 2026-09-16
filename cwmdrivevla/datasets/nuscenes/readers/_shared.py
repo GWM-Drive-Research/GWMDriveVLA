@@ -133,8 +133,9 @@ def _info_motion_evaluation(raw, mask, *, interval_seconds=0.5):
         future = future.reshape(future.shape[0], future_mask.shape[1], 2)
     if mask is not None and len(mask) == len(future):
         future, future_mask = future[mask], future_mask[mask]
-    if future.size == 0:
+    if future.size == 0 and future.ndim == 1:
         future = future.reshape(0, 0, 2)
+        future_mask = future_mask.reshape(0, 0)
     if future.ndim != 3 or future.shape[-1] != 2:
         raise DatasetFormatError(
             f"nuScenes motion trajectories require shape [N, T, 2], got {future.shape}"

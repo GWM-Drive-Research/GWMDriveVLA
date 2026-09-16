@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 import signal
 import socket
@@ -18,8 +19,9 @@ def build_carla_command(
     *,
     rpc_port: int,
     offscreen: bool = True,
-    quality_level: str = "Low",
+    quality_level: str = "Epic",
     executable_name: str = "CarlaUE4.sh",
+    graphics_adapter: int | None = None,
 ) -> list[str]:
     """Build a CARLA command from an external installation root."""
 
@@ -29,11 +31,17 @@ def build_carla_command(
     command = [
         str(executable),
         f"-carla-rpc-port={int(rpc_port)}",
+        f"-carla-streaming-port={int(rpc_port) + 1}",
+        f"-carla-secondary-port={int(rpc_port) + 2}",
         f"-quality-level={quality_level}",
         "-nosound",
     ]
     if offscreen:
         command.append("-RenderOffScreen")
+    if graphics_adapter is not None:
+        if type(graphics_adapter) is not int or graphics_adapter < 0:
+            raise ValueError("graphics adapter must be a non-negative integer")
+        command.append(f"-graphicsadapter={graphics_adapter}")
     return command
 
 
@@ -57,21 +65,31 @@ class OwnedCarlaProcess:
         startup_timeout_seconds: float = 120.0,
         shutdown_timeout_seconds: float = 20.0,
         offscreen: bool = True,
-        quality_level: str = "Low",
+        quality_level: str = "Epic",
         log_path: str | Path | None = None,
+        graphics_adapter: int | None = None,
+        environment: Mapping[str, str] | None = None,
     ) -> None:
         self.command = build_carla_command(
             carla_root,
             rpc_port=rpc_port,
             offscreen=offscreen,
             quality_level=quality_level,
+            graphics_adapter=graphics_adapter,
         )
+        # Keep native renderer library overrides out of the model process.
+        self.environment = os.environ.copy()
+        self.environment.update(environment or {})
         self.rpc_port = int(rpc_port)
         self.host = str(host)
         self.startup_timeout_seconds = float(startup_timeout_seconds)
         self.shutdown_timeout_seconds = float(shutdown_timeout_seconds)
         self.log_path = Path(log_path).expanduser() if log_path is not None else None
         self.process: subprocess.Popen[Any] | None = None
+        # Keep authoritative evidence when startup cleanup clears Popen.
+        # This is never populated with an exit caused by our own stop().
+        self.observed_exit_code: int | None = None
+        self.pid: int | None = None
         self._process_group_id: int | None = None
         self._log_handle: Any = None
 
@@ -95,7 +113,9 @@ class OwnedCarlaProcess:
             stdout=output,
             stderr=subprocess.STDOUT,
             start_new_session=True,
+            env=self.environment,
         )
+        self.pid = self.process.pid
         if os.name == "posix":
             try:
                 self._process_group_id = os.getpgid(self.process.pid)
@@ -129,7 +149,10 @@ class OwnedCarlaProcess:
             self._close_log()
             return
         try:
-            if process.poll() is None:
+            observed = process.poll()
+            if observed is not None:
+                self.observed_exit_code = observed
+            if observed is None:
                 if os.name == "posix":
                     assert self._process_group_id is not None
                     try:
@@ -153,10 +176,26 @@ class OwnedCarlaProcess:
                     pass
             if process.poll() is None:
                 process.wait(timeout=self.shutdown_timeout_seconds)
+        except BaseException:
+            # Scheduler cancellation can arrive while the graceful wait is in
+            # progress. Reap the owned session before propagating that interrupt;
+            # otherwise finally would discard the only ownership references.
+            if os.name == "posix" and self._process_group_id is not None:
+                try:
+                    os.killpg(self._process_group_id, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            elif process.poll() is None:
+                process.kill()
+            process.wait(timeout=self.shutdown_timeout_seconds)
+            raise
         finally:
-            self.process = None
-            self._process_group_id = None
-            self._close_log()
+            # Retain ownership if even forced cleanup could not reap the child,
+            # allowing the supervisor's outer finally to make its final attempt.
+            if process.poll() is not None:
+                self.process = None
+                self._process_group_id = None
+                self._close_log()
 
     def _close_log(self) -> None:
         if self._log_handle is not None:

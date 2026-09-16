@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import random
 from collections.abc import Sequence
 from pathlib import Path
 import sys
@@ -11,7 +12,9 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cwmdrivevla.engine.distributed import (
+    broadcast_error,
     finalize_distributed,
+    gather_records,
     initialize_distributed,
 )
 from cwmdrivevla.engine.manifest import (
@@ -20,7 +23,7 @@ from cwmdrivevla.engine.manifest import (
     path_metadata,
     write_run_manifest,
 )
-from cwmdrivevla.utils.config import load_configs
+from cwmdrivevla.utils.config import experiment_data_config, load_configs, normalized_config
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,15 +39,70 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume", type=Path, help="Framework training checkpoint")
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--epochs", type=int)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--checkpoint-every-steps", type=int, default=0)
     return parser
+
+
+def validate_training_run(config, output_dir: Path) -> None:
+    split = str(experiment_data_config(config).get("SPLIT", "")).lower()
+    if split not in {"train", "navtrain", "training"}:
+        raise ValueError("Training requires an explicit training split; validation/test data are rejected")
+    if output_dir.exists() or output_dir.is_symlink():
+        raise FileExistsError(f"Use a new training output directory: {output_dir}")
+
+
+def claim_training_output(config, output_dir: Path) -> None:
+    """Reserve a fresh destination atomically; never adopt existing run data."""
+    validate_training_run(config, output_dir)
+    output_dir.mkdir(parents=True, exist_ok=False)
+
+
+def validate_training_imports(context) -> None:
+    """Every rank must pass before any rank can save a successful result."""
+    forbidden = {
+        name: str(getattr(module, "__file__", ""))
+        for name, module in list(sys.modules.items())
+        if "third_party" in Path(str(getattr(module, "__file__", ""))).parts
+    }
+    violations = gather_records(
+        [{"rank": context.rank, "imports": forbidden}] if forbidden else [], context
+    )
+    error = f"Training imported third_party code: {violations}" if violations else None
+    error = broadcast_error(error, context)
+    if error is not None:
+        raise RuntimeError(error)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.checkpoint_every_steps < 0:
+        raise ValueError("checkpoint-every-steps must be non-negative")
     context = initialize_distributed()
     manifest = None
     try:
-        config = load_configs(args.config)
+        config = normalized_config(load_configs(args.config))
+        error = None
+        if context.is_main:
+            try:
+                claim_training_output(config, args.output_dir)
+            except (ValueError, OSError) as exc:
+                error = f"{type(exc).__name__}: {exc}"
+        error = broadcast_error(error, context)
+        if error is not None:
+            raise ValueError(error)
+        import numpy as np
+        import torch
+        seed = args.seed + context.rank
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+        config.setdefault("RUN", {})["SEED"] = args.seed
+        config.setdefault("TRAINER", {})["PROGRESS_PATH"] = str(args.output_dir / "progress.jsonl")
+        config["TRAINER"]["CHECKPOINT_DIR"] = str(args.output_dir)
+        config["TRAINER"]["CHECKPOINT_EVERY_STEPS"] = args.checkpoint_every_steps
         command = list(sys.argv if argv is None else [sys.argv[0], *argv])
         if context.is_main:
             manifest = build_run_manifest(
@@ -64,6 +122,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             distributed=context,
             training=True,
         )
+        print(f"[train] rank={context.rank} dataset={len(loader.dataset)} batches={len(loader)} seed={seed}", flush=True)
         trainer = build_trainer(
             config,
             train_loader=loader,
@@ -71,13 +130,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if args.resume:
             trainer.load_checkpoint(args.resume)
+            print(f"[train] reloaded global_step={trainer.global_step}", flush=True)
         summary = trainer.train(max_steps=args.max_steps, epochs=args.epochs)
+        validate_training_imports(context)
         checkpoint_path = trainer.save_checkpoint(args.output_dir / "checkpoint.pt")
         if context.is_main:
             run = {
                 "mode": "train",
                 "steps": summary.steps,
                 "mean_loss": summary.mean_loss,
+                "third_party_imports": {},
+                "third_party_imports_checked_ranks": context.world_size,
             }
             runtime_num_gpus = getattr(trainer.model, "runtime_num_gpus", None)
             if isinstance(runtime_num_gpus, int):

@@ -324,7 +324,9 @@ class AutoVLASFTBatchBuilder:
             ]
             if not starts:
                 raise ValueError("AutoVLA tokenizer output has no assistant marker")
-            labels[row, : starts[-1]] = -100
+            # Upstream SFT masks before the first response, not the extra
+            # assistant header appended by add_generation_prompt=True.
+            labels[row, : starts[0]] = -100
         batch["labels"] = labels
         batch["gt_trajectory"] = _stack(
             [item["gt_trajectory"] for item in items], dtype=torch.float32

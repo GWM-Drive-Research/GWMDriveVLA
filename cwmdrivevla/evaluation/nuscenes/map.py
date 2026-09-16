@@ -7,6 +7,11 @@ from typing import Any
 
 import numpy as np
 
+try:
+    from scipy.spatial.distance import cdist as _cdist
+except ImportError:  # Keep the NumPy-only evaluation environment supported.
+    _cdist = None
+
 from ..contracts import EvaluationKey, ProtocolEvaluator
 
 MAP_CLASSES = ("divider", "ped_crossing", "boundary")
@@ -58,7 +63,11 @@ def interpolate_polyline(value: Any, points: int = 200) -> np.ndarray:
 def symmetric_chamfer_distance(first: Any, second: Any) -> float:
     first = np.asarray(first, dtype=np.float64)
     second = np.asarray(second, dtype=np.float64)
-    distances = np.linalg.norm(first[:, None, :] - second[None, :, :], axis=-1)
+    distances = (
+        _cdist(first, second, metric="euclidean")
+        if _cdist is not None
+        else np.linalg.norm(first[:, None, :] - second[None, :, :], axis=-1)
+    )
     return float((distances.min(axis=1).mean() + distances.min(axis=0).mean()) / 2.0)
 
 
@@ -127,23 +136,26 @@ class NuScenesMapEvaluator(ProtocolEvaluator):
         class_ap = {}
         for class_name in MAP_CLASSES:
             count = sum(len(value[class_name]) for value in targets.values())
-            threshold_ap = []
-            for threshold in MAP_THRESHOLDS:
-                outcomes = []
-                for sample_id, target in targets.items():
-                    target_lines = target[class_name]
+            threshold_outcomes = [[] for _ in MAP_THRESHOLDS]
+            for sample_id, target in targets.items():
+                target_lines = target[class_name]
+                sample_predictions = predictions[sample_id][class_name]
+                scores = np.asarray(
+                    [score for _line, score in sample_predictions], dtype=np.float64
+                )
+                order = np.argsort(-scores)
+                # Geometry is threshold-independent. Retain only one sample's
+                # pairwise distances so memory does not grow with dataset size.
+                pair_distances = [
+                    np.asarray([symmetric_chamfer_distance(line, item)
+                                for item in target_lines])
+                    for line, _score in sample_predictions
+                ]
+                for threshold, outcomes in zip(MAP_THRESHOLDS, threshold_outcomes, strict=True):
                     covered = np.zeros(len(target_lines), dtype=bool)
-                    sample_predictions = predictions[sample_id][class_name]
-                    scores = np.asarray(
-                        [score for _line, score in sample_predictions],
-                        dtype=np.float64,
-                    )
                     matches = np.zeros(len(sample_predictions), dtype=np.bool_)
-                    for prediction_index in np.argsort(-scores):
-                        line, _score = sample_predictions[prediction_index]
-                        distances = np.asarray(
-                            [symmetric_chamfer_distance(line, item) for item in target_lines]
-                        )
+                    for prediction_index in order:
+                        distances = pair_distances[prediction_index]
                         if len(distances):
                             closest = int(np.argmax(-distances))
                             match = (
@@ -160,7 +172,7 @@ class NuScenesMapEvaluator(ProtocolEvaluator):
                         (float(score), bool(match))
                         for score, match in zip(scores, matches, strict=True)
                     )
-                threshold_ap.append(_average_precision(outcomes, count))
+            threshold_ap = [_average_precision(outcomes, count) for outcomes in threshold_outcomes]
             class_ap[class_name] = float(np.mean(threshold_ap))
         return {
             "divider_ap": class_ap["divider"],

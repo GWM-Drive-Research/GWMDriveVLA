@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -140,11 +141,36 @@ def _official_augment_image(image: Any, tf: Any) -> Any:
     return tf.image.convert_image_dtype(image, original_dtype, saturate=True)
 
 
+@lru_cache(maxsize=1)
+def _tensorflow_for_preprocessing():
+    """Bind TensorFlow to the current Torch rank without preallocating its GPU."""
+    import tensorflow as tf
+
+    devices = tf.config.list_physical_devices("GPU")
+    if devices:
+        index = torch.cuda.current_device() if torch.cuda.is_available() else 0
+        if not 0 <= index < len(devices):
+            raise RuntimeError(f"TensorFlow has no GPU matching Torch device {index}")
+        selected = devices[index]
+        try:
+            tf.config.set_visible_devices([selected], "GPU")
+            tf.config.experimental.set_memory_growth(selected, True)
+        except RuntimeError as exc:
+            # An already initialized, correctly scoped client is safe to reuse.
+            if (tf.config.get_visible_devices("GPU") != [selected]
+                    or not tf.config.experimental.get_memory_growth(selected)):
+                raise RuntimeError(
+                    "TensorFlow initialized before DriveMoE GPU isolation; "
+                    "start a fresh evaluation process"
+                ) from exc
+    return tf
+
+
 def _official_image_loader(value: Any, size: tuple[int, int]) -> torch.Tensor:
     """Read and augment one image exactly at the official DriveMoE processor boundary."""
 
     try:
-        import tensorflow as tf
+        tf = _tensorflow_for_preprocessing()
         import torchvision.transforms as transforms
         from PIL import Image
     except ImportError as exc:

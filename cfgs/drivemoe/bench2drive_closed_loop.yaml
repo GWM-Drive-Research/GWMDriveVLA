@@ -127,7 +127,8 @@ SIMULATOR:
   ROOT: data/carla/CARLA_0.9.15
   HOST: 127.0.0.1
   OFFSCREEN: true
-  QUALITY_LEVEL: Low
+  # Preserve CARLA's default camera appearance for benchmark comparisons.
+  QUALITY_LEVEL: Epic
   STARTUP_TIMEOUT_SECONDS: 120
   SHUTDOWN_TIMEOUT_SECONDS: 30
   BASE_RPC_PORT: 30000

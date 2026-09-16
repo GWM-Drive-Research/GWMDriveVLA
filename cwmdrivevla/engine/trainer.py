@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import json
+import os
+import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -419,6 +422,15 @@ class BaseTrainer:
         for optimizer in self.optimizers:
             self.scaler.unscale_(optimizer)
         sync_gradients(self.model.parameters(), self.distributed)
+        if self.config.get("TRAINER", {}).get("CHECK_FINITE_GRADIENTS", False):
+            norms = [
+                torch.linalg.vector_norm(p.grad.detach().float())
+                for p in self._optimizer_parameters() if p.grad is not None
+            ]
+            norm = torch.linalg.vector_norm(torch.stack(norms)) if norms else torch.tensor(0.)
+            if not bool(torch.isfinite(norm).item()):
+                raise FloatingPointError(f"Non-finite training gradient at step {self.global_step}")
+            self.last_gradient_norm = float(norm.item())
         if self.max_grad_norm is not None:
             parameters = self._optimizer_parameters()
             if self.gradient_clip_algorithm == "value":
@@ -489,7 +501,10 @@ class BaseTrainer:
                 if not bool(torch.isfinite(loss).item()):
                     raise FloatingPointError(f"Non-finite training loss at micro-step {micro_step}")
                 losses.append(float(loss.detach().cpu().item()))
-                if self.backward_and_step(loss, micro_step):
+                stepped = self.backward_and_step(loss, micro_step)
+                self._record_train_progress(micro_step, losses[-1], stepped)
+                if stepped:
+                    self._save_periodic_checkpoint()
                     if max_steps is not None and self.global_step >= max_steps:
                         stop = True
                         break
@@ -504,6 +519,45 @@ class BaseTrainer:
             sum(losses), len(losses), self.distributed
         )
         return TrainSummary(self.global_step, total_loss / loss_count)
+
+    def _save_periodic_checkpoint(self) -> None:
+        cfg = self.config.get("TRAINER", {})
+        interval = int(cfg.get("CHECKPOINT_EVERY_STEPS", 0))
+        if interval <= 0 or self.global_step % interval:
+            return
+        error = None
+        if self.distributed.is_main:
+            try:
+                directory = cfg.get("CHECKPOINT_DIR")
+                if not directory:
+                    raise ValueError("Periodic checkpoint requires TRAINER.CHECKPOINT_DIR")
+                self.save_checkpoint(Path(directory) / "checkpoint_latest.pt")
+                print(f"[train] checkpoint saved at step={self.global_step}", flush=True)
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+        error = broadcast_error(error, self.distributed)
+        if error is not None:
+            raise RuntimeError(f"Periodic checkpoint failed: {error}")
+
+    def _record_train_progress(self, micro_step: int, loss: float, stepped: bool) -> None:
+        value = self.config.get("TRAINER", {}).get("PROGRESS_PATH")
+        if not value:
+            return
+        path = Path(str(value))
+        if self.distributed.enabled:
+            path = path.with_name(f"{path.stem}.rank{self.distributed.rank}{path.suffix}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        row = {
+            "timestamp": time.time(), "rank": self.distributed.rank,
+            "micro_step": micro_step, "global_step": self.global_step,
+            "optimizer_step": stepped, "loss": loss,
+            "gradient_l2": getattr(self, "last_gradient_norm", None) if stepped else None,
+            "learning_rates": [group["lr"] for opt in self.optimizers for group in opt.param_groups],
+        }
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(row, allow_nan=False) + "\n")
+        if self.distributed.is_main:
+            print(f"[train] batch={micro_step} step={self.global_step} loss={loss:.7g}", flush=True)
 
     def _resolve_training_limits(
         self,
@@ -718,7 +772,15 @@ class BaseTrainer:
             checkpoint["optimizer"] = self.optimizer.state_dict()
         if metadata:
             checkpoint["model_metadata"] = metadata
-        torch.save(checkpoint, destination)
+        handle, temporary = tempfile.mkstemp(
+            prefix=destination.name + ".", suffix=".tmp", dir=destination.parent
+        )
+        os.close(handle)
+        try:
+            torch.save(checkpoint, temporary)
+            os.replace(temporary, destination)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
         return destination
 
     def load_checkpoint(self, path: str | Path, *, strict: bool = True) -> Any:

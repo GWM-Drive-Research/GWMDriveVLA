@@ -189,12 +189,15 @@ class OpenDriveVLAReader(NuScenesInfoReader):
             mask = array(mask_value, np.bool_)
             if mask.ndim == 2 and mask.shape[0] == 1:
                 mask = mask[0]
-            if mask.ndim not in {1, 2} or len(mask) < 7:
+            if mask.ndim not in {1, 2} or len(mask) < 6:
                 raise DatasetFormatError(
-                    "OpenDriveVLA gt_ego_fut_masks must cover indices 1:7, "
+                    "OpenDriveVLA gt_ego_fut_masks must cover six future steps, "
                     f"got shape {mask.shape}"
                 )
-            mask = mask[1:7]
+            # Released context caches omit time zero from masks, but include
+            # it in positions. Also accept existing time-zero-inclusive masks.
+            if len(mask) >= 7:
+                mask = mask[1:7]
         return {
             "trajectory": trajectory[1:7, :2].astype(np.float32, copy=False),
             "mask": mask,

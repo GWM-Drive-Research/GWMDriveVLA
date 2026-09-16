@@ -190,7 +190,7 @@ class DriveMoEModel(BaseModel):
                 _value(official, "ckpt_path"),
                 "initializer",
             )
-        elif not training and stage_value == 2 and (
+        elif not training and stage_value in (1, 2) and (
             explicit or _value(official, "checkpoint_path")
         ):
             selected_kind, selected_path, selected_context = (
@@ -203,7 +203,7 @@ class DriveMoEModel(BaseModel):
                 f"DriveMoE Stage {stage_value} training requires exactly one valid initializer"
             )
         else:
-            raise ModelConfigError("DriveMoE evaluation requires a Stage 2 checkpoint")
+            raise ModelConfigError("DriveMoE evaluation requires a matching Stage 1 or Stage 2 checkpoint")
         selected_source = Path(str(selected_path)).expanduser()
         if selected_kind == "checkpoint" and not selected_source.is_file():
             raise ModelConfigError(f"DriveMoE checkpoint does not exist: {selected_source}")
@@ -357,8 +357,9 @@ class DriveMoEModel(BaseModel):
                 raise ModelConfigError("DriveMoE initializer must be Stage 1")
             return
         if context in {"framework", "evaluation"}:
-            if context == "evaluation" and stage != 2:
-                raise ModelConfigError("DriveMoE evaluation checkpoint must be Stage 2")
+            # Both stages use native infer_action; never relabel Stage 1 as 2.
+            if context == "evaluation" and stage not in (1, 2):
+                raise ModelConfigError("DriveMoE evaluation checkpoint must be Stage 1 or Stage 2")
             if (stage, horizon, conditioning) != (
                 self.stage,
                 self.horizon_steps,

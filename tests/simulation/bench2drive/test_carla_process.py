@@ -111,6 +111,23 @@ def test_owned_process_reports_early_exit_and_readiness_timeout(
     with pytest.raises(RuntimeError, match="exited with code 17"):
         process.start()
     assert process.process is None
+    assert process.observed_exit_code == 17
+    assert process.pid == 4321
+
+
+def test_deliberate_stop_does_not_report_termination_as_crash(tmp_path, monkeypatch):
+    (tmp_path / 'CarlaUE4.sh').write_text('#!/bin/sh\n')
+    fake = _FakeProcess()
+    monkeypatch.setattr(carla_process.subprocess, 'Popen', lambda *a, **kw: fake)
+    checks = iter((False, False, False, True))
+    monkeypatch.setattr(carla_process, '_port_is_open', lambda *a: next(checks))
+    if carla_process.os.name == 'posix':
+        monkeypatch.setattr(carla_process.os, 'getpgid', lambda pid: pid)
+        monkeypatch.setattr(carla_process.os, 'killpg', lambda *a: None)
+    owned = OwnedCarlaProcess(carla_root=tmp_path, rpc_port=30000)
+    owned.start()
+    owned.stop()
+    assert owned.observed_exit_code is None
 
 
 def test_build_carla_command_requires_executable(tmp_path):

@@ -8,6 +8,8 @@ from typing import Any
 
 import numpy as np
 
+from cwmdrivevla.datasets.transforms.trajectory import convert_trajectory_xy
+
 
 DEFAULT_CLASSES = (
     "car",
@@ -190,6 +192,7 @@ class UniDriveVLAOutputAdapter:
         classes: Sequence[str] | None = None,
         map_classes: Sequence[str] | None = None,
         interval_seconds: float = 0.5,
+        planning_coordinate_system: str = "x_forward_y_left_z_up",
         tracking_threshold: float = 0.2,
         motion_threshold: float = 0.2,
     ) -> None:
@@ -197,6 +200,7 @@ class UniDriveVLAOutputAdapter:
         self.classes = tuple(classes or DEFAULT_CLASSES)
         self.map_classes = tuple(map_classes or DEFAULT_MAP_CLASSES)
         self.interval_seconds = float(interval_seconds)
+        self.planning_coordinate_system = str(planning_coordinate_system)
         self.tracking_threshold = float(tracking_threshold)
         self.motion_threshold = float(motion_threshold)
 
@@ -254,7 +258,11 @@ class UniDriveVLAOutputAdapter:
         if trajectory.ndim != 2 or trajectory.shape[1] < 2:
             raise ValueError(f"planning must have shape [T, >=2], got {trajectory.shape}")
         prediction["planning"] = {
-            "trajectory": trajectory[:, :2],
+            "trajectory": convert_trajectory_xy(
+                trajectory[:, :2],
+                source_coordinate_system=self.planning_coordinate_system,
+                target_coordinate_system="x_forward_y_left_z_up",
+            ).numpy(),
             "representation": "absolute",
             "coordinate_system": "x_forward_y_left_z_up",
             "interval_seconds": self.interval_seconds,

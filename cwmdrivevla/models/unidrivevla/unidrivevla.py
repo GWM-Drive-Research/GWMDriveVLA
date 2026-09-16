@@ -103,6 +103,11 @@ class UniDriveVLAModel(BaseModel):
             classes=classes,
             map_classes=map_classes,
             interval_seconds=self.interval_seconds,
+            planning_coordinate_system=self.model_config.get(
+                "PLANNING_COORDINATE_SYSTEM",
+                "x_right_y_forward" if self.flavor == "nuscenes"
+                else "x_forward_y_left_z_up",
+            ),
             tracking_threshold=float(
                 self.model_config.get(
                     "TRACKING_THRESHOLD",
