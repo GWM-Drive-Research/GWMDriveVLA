@@ -38,6 +38,37 @@ def validate_scalars(block, name):
             raise ValueError(f"{key} must be in [0,1)")
 
 
+def validate_image(image):
+    """Validate optional fields explicitly; their None defaults imply no type."""
+    from .image_load_resize import normalize_image_load_scale
+    validate_scalars(image, "image")
+    for name, minimum in (("image_resolution", 1), ("image_min_pixels", 0),
+                          ("image_load_max_long_edge", 1)):
+        value = getattr(image, name)
+        if value is None and name != "image_resolution":
+            continue
+        # The source min-pixel normalizer accepts integer strings. Preserve
+        # that input without accepting float truncation or bool-as-int.
+        if name == "image_min_pixels" and isinstance(value, str):
+            try:
+                value = int(value)
+            except ValueError as exc:
+                raise ValueError(f"image.{name} must be an integer >= {minimum}") from exc
+        if type(value) is not int or value < minimum:
+            raise ValueError(f"image.{name} must be an integer >= {minimum}")
+    value = image.image_load_scale
+    values = value if isinstance(value, (list, tuple)) else [value]
+    if any(isinstance(item, bool) for item in values):
+        raise ValueError("image.image_load_scale must contain finite positive scales, not booleans")
+    try:
+        normalized = normalize_image_load_scale(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("image.image_load_scale must contain finite positive scales") from exc
+    scales = normalized if isinstance(normalized, (list, tuple)) else [normalized]
+    if normalized is not None and any(not math.isfinite(item) or item <= 0 for item in scales):
+        raise ValueError("image.image_load_scale must contain finite positive scales")
+
+
 def validate_native(native, auxiliary, backbone_document):
     for name in ("qwen","mv","scene","query_head","ld_head"):
         validate_scalars(getattr(native,name),name)

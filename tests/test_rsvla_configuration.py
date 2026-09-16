@@ -37,6 +37,57 @@ def test_consolidated_processor_layout_is_accepted_and_fingerprinted(config_asse
     assert compile_config(config).fingerprint != first.fingerprint
 
 
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf"),
+    [0.5, float("nan")], [float("inf"), 0.25], 0, -1, [], True, [False]])
+def test_nonfinite_or_invalid_image_scales_fail_before_allocation(config_assets, value):
+    from cwmdrivevla.models.rsvla.configuration import compile_config
+    config, _, _ = config_assets
+    config["CONFIG"]["IMAGE"] = {"image_load_scale":value}
+    with pytest.raises(ValueError, match="image_load_scale"):
+        compile_config(config)
+
+
+@pytest.mark.parametrize("key", ["image_min_pixels", "image_load_max_long_edge", "image_resolution"])
+@pytest.mark.parametrize("value", [True, 12.5, "12.5", float("nan"), float("inf"), -1])
+def test_invalid_image_dimension_types_fail_before_allocation(config_assets, key, value):
+    from cwmdrivevla.models.rsvla.configuration import compile_config
+    config, _, _ = config_assets
+    config["CONFIG"]["IMAGE"] = {key:value}
+    with pytest.raises(ValueError, match=key):
+        compile_config(config)
+
+
+@pytest.mark.parametrize("key", ["image_load_max_long_edge", "image_resolution"])
+def test_zero_image_caps_fail_before_allocation(config_assets, key):
+    from cwmdrivevla.models.rsvla.configuration import compile_config
+    config, _, _ = config_assets
+    config["CONFIG"]["IMAGE"] = {key:0}
+    with pytest.raises(ValueError, match=key):
+        compile_config(config)
+
+
+@pytest.mark.parametrize("scale", [None, 1, 0.125, [0.25, 0.125], "0.25", ["0.25", "0.125"]])
+@pytest.mark.parametrize("minimum,cap", [(None,None), (0,1), (1024,512), ("1024",512)])
+def test_valid_image_options_preserve_source_values(config_assets, scale, minimum, cap):
+    from cwmdrivevla.models.rsvla.configuration import compile_config
+    config, _, _ = config_assets
+    config["CONFIG"]["IMAGE"] = {"image_load_scale":scale, "image_min_pixels":minimum,
+                                 "image_load_max_long_edge":cap}
+    result = compile_config(config).image
+    assert result.image_load_scale == scale
+    assert result.image_min_pixels == minimum
+    assert result.image_load_max_long_edge == cap
+
+
+@pytest.mark.parametrize("key", ["image_load_max_long_edge", "image_resolution"])
+def test_image_caps_reject_strings_that_source_resize_cannot_compare(config_assets, key):
+    from cwmdrivevla.models.rsvla.configuration import compile_config
+    config, _, _ = config_assets
+    config["CONFIG"]["IMAGE"] = {key:"32"}
+    with pytest.raises(ValueError, match=key):
+        compile_config(config)
+
+
 def test_consolidated_processor_requires_image_processor(config_assets):
     from cwmdrivevla.models.rsvla.configuration import compile_config
     config,backbone,_ = config_assets

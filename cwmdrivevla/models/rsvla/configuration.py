@@ -140,12 +140,10 @@ def compile_config(config, *, device=None):
     if unknown:
         raise ValueError(f"Unsupported CONFIG.HISTORY fields: {sorted(unknown)}")
     history_options = HistoryOptions(**{k:v for k,v in history.items() if k in prompt_fields})
-    from .image_load_resize import normalize_image_load_scale, normalize_image_min_pixels, resolve_image_load_resample
-    normalize_image_load_scale(image.image_load_scale)
-    normalize_image_min_pixels(image.image_min_pixels)
+    from .validation import validate_image
+    from .image_load_resize import resolve_image_load_resample
+    validate_image(image)
     resolve_image_load_resample(image.image_load_resample)
-    if image.image_resolution < 1 or (image.image_load_max_long_edge is not None and image.image_load_max_long_edge < 1):
-        raise ValueError("Image resolution/long edge must be positive")
     required = ["config.json", "tokenizer_config.json"]
     # Transformers 5 consolidated saves and older standalone image configs
     # are both supported native processor layouts.
@@ -163,7 +161,6 @@ def compile_config(config, *, device=None):
     from .validation import validate_native, validate_scalars, validate_backbone_assets
     validate_backbone_assets(backbone)
     validate_native(native,auxiliary,json.loads((backbone/"config.json").read_text(encoding="utf-8")))
-    validate_scalars(image,"image")
     validate_scalars(history_options,"history")
     if auxiliary.enable_alpamayo_future_traj_tokens and not isinstance(document.get("traj_tokenizer_cfg", {}).get("num_bins"), int):
         raise ValueError("Trajectory tokenizer extension requires traj_tokenizer_cfg.num_bins")

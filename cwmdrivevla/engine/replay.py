@@ -51,6 +51,27 @@ def _dataset_identity(dataset):
     return result
 
 
+def _precision_identity(trainer):
+    # BF16 autocast has no enabled GradScaler, so scaler state alone cannot
+    # distinguish it from FP32. Record effective runtime settings as well as
+    # the request, including backend switches that change arithmetic.
+    model = trainer.model
+    result = {
+        "device_type": trainer.device.type,
+        "autocast_enabled": trainer._amp_enabled,
+        "autocast_dtype": str(trainer.amp_dtype) if trainer._amp_enabled else None,
+        "parameter_dtypes": sorted({str(value.dtype) for value in model.parameters()}),
+        "buffer_dtypes": sorted({str(value.dtype) for value in model.buffers()}),
+        "float32_matmul_precision": torch.get_float32_matmul_precision(),
+    }
+    if trainer.device.type == "cuda":
+        result["cuda_matmul"] = {name: getattr(torch.backends.cuda.matmul, name) for name in (
+            "allow_tf32", "allow_fp16_reduced_precision_reduction",
+            "allow_bf16_reduced_precision_reduction")}
+        result["cudnn_allow_tf32"] = torch.backends.cudnn.allow_tf32
+    return result
+
+
 def capture_rng(loader):
     state = np.random.get_state()
     generators = {}
@@ -120,8 +141,10 @@ class ReplayState:
         config_identity = {key:trainer.config.get(key) for key in (
             "DATA","DATA_CONFIG","DATASET","DATALOADER","SEED","RANDOMNESS","MODEL","OPTIMIZATION")}
         config_identity["run_seed"] = trainer.config.get("RUN",{}).get("SEED")
-        config_identity["schedule"] = {key:cfg.get(key) for key in ("MAX_STEPS","EPOCHS","AMP_DTYPE","MAX_GRAD_NORM")}
+        config_identity["schedule"] = {key:cfg.get(key) for key in (
+            "MAX_STEPS","EPOCHS","AMP","AMP_DTYPE","MODEL_DTYPE","MAX_GRAD_NORM")}
         return {"version": 2, "data_id": identity,
+                "precision":_precision_identity(trainer),
                 "config_sha256":_identity_hash(config_identity),
                 "dataset_sha256":_identity_hash(_dataset_identity(dataset)),
                 "source_sampling_sha256":_identity_hash(source_sampling),

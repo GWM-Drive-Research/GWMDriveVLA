@@ -119,6 +119,45 @@ def test_replay_rejects_data_identity_mismatch(tmp_path):
         resumed.load_checkpoint(path)
 
 
+@pytest.mark.parametrize("change", ["requested_amp", "effective_amp", "autocast_dtype",
+    "model_dtype", "matmul_precision", "cuda_tf32", "cudnn_tf32", "bf16_reduction", "fp16_reduction"])
+def test_replay_rejects_changed_precision_identity(monkeypatch, change):
+    active = trainer()
+    active.config["TRAINER"].update(AMP=False, AMP_DTYPE="bfloat16")
+    active.amp_dtype = torch.bfloat16
+    # Exercise replay validation without allocating a CUDA model. The effective
+    # flags below are the runtime boundary populated by BaseTrainer on CUDA.
+    if change in {"effective_amp", "autocast_dtype", "cuda_tf32", "cudnn_tf32",
+                  "bf16_reduction", "fp16_reduction"}:
+        active.device = torch.device("cuda")
+    if change == "autocast_dtype":
+        active._amp_enabled = True
+    state = {"settings":active._replay.settings(), "epoch":0, "batch":0}
+    active._replay.validate(state)  # Unchanged precision remains resumable.
+    if change == "requested_amp":
+        active.config["TRAINER"]["AMP"] = True
+    elif change == "effective_amp":
+        active._amp_enabled = True
+    elif change == "autocast_dtype":
+        active.amp_dtype = torch.float16
+    elif change == "model_dtype":
+        active.model.double()
+    elif change == "matmul_precision":
+        previous = torch.get_float32_matmul_precision()
+        monkeypatch.setattr(torch, "get_float32_matmul_precision",
+                            lambda: "medium" if previous != "medium" else "highest")
+    else:
+        backend, field = {
+            "cuda_tf32": (torch.backends.cuda.matmul, "allow_tf32"),
+            "cudnn_tf32": (torch.backends.cudnn, "allow_tf32"),
+            "bf16_reduction": (torch.backends.cuda.matmul, "allow_bf16_reduced_precision_reduction"),
+            "fp16_reduction": (torch.backends.cuda.matmul, "allow_fp16_reduced_precision_reduction"),
+        }[change]
+        monkeypatch.setattr(backend, field, not getattr(backend, field))
+    with pytest.raises(ValueError, match="replay.*settings|replay.*identity"):
+        active._replay.validate(state)
+
+
 @pytest.mark.parametrize("change", ["source", "horizon", "sampler_seed", "loader", "dataset"])
 def test_unchanged_user_identity_cannot_hide_changed_runtime(tmp_path, change):
     source = trainer(shuffle=True)
