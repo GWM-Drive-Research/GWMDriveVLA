@@ -10,7 +10,8 @@ class PDDataset(DatasetTemplate):
     def __init__(self, config):
         value = normalized_config(config)
         value.setdefault("INPUTS", ["IMAGES", "EGO", "NAVIGATION"])
-        value.setdefault("TASKS", {"PLANNING": {}})
+        if "TASKS" not in value and "TARGETS" not in value:
+            value["TASKS"] = {"PLANNING": {}}
         super().__init__(value)
 
     def build_reader(self, config):

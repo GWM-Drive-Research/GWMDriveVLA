@@ -410,6 +410,53 @@ def test_no_future_annotation_required_when_targets_disabled(anchor_source):
     assert sample["meta"]["native_input"]["text_history_xy"] == [[-1., 0.], [-.5, 0.]]
 
 
+@pytest.mark.parametrize("dataset_name", ["pd", "thoru"])
+def test_targets_alias_disables_future_annotations(anchor_source, dataset_name):
+    anchor_source.config["DATASET"] = dataset_name
+    anchor_source.config.pop("TASKS")
+    anchor_source.config["TARGETS"] = {}
+    for key in ("waypoints", "waypoints_unicycle"):
+        del anchor_source.record[key]
+    write_jsonl(anchor_source.path, [anchor_source.record])
+    sample = build_dataset(anchor_source.config)[0]
+    assert sample["targets"] == {}
+    assert sample["meta"]["native_input"]["text_history_xy"] == [[-1., 0.], [-.5, 0.]]
+
+
+@pytest.mark.parametrize("dataset_name", ["pd", "thoru"])
+def test_targets_alias_preserves_planning_horizon_and_interval(anchor_source, dataset_name):
+    anchor_source.config["DATASET"] = dataset_name
+    anchor_source.config["TARGETS"] = anchor_source.config.pop("TASKS")
+    sample = build_dataset(anchor_source.config)[0]
+    target = sample["targets"]["planning"]
+    assert target["trajectory"].shape == (2, 2)
+    assert target["interval_seconds"] == .5
+    assert target["horizon_seconds"] == 1.
+    assert sample["meta"]["native_input"]["render_config"]["horizon_n_future"] == 2
+    np.testing.assert_array_equal(target["source"]["waypoints_unicycle"], anchor_source.normalized_actions)
+
+
+@pytest.mark.parametrize("dataset_name", ["pd", "thoru"])
+def test_targets_alias_interval_mismatch_is_not_ignored(anchor_source, dataset_name):
+    anchor_source.config["DATASET"] = dataset_name
+    anchor_source.config["TARGETS"] = anchor_source.config.pop("TASKS")
+    anchor_source.config["SOURCE"]["HORIZON_N_FUTURE"] = 2
+    anchor_source.config["TARGETS"]["PLANNING"]["INTERVAL_SECONDS"] = .1
+    with pytest.raises(DatasetConfigError, match="interval"):
+        build_dataset(anchor_source.config)[0]
+
+
+@pytest.mark.parametrize("dataset_name", ["pd", "thoru"])
+def test_explicit_tasks_still_takes_precedence_over_targets_alias(anchor_source, dataset_name):
+    anchor_source.config["DATASET"] = dataset_name
+    anchor_source.config["TARGETS"] = anchor_source.config["TASKS"]
+    anchor_source.config["TASKS"] = {}
+    for key in ("waypoints", "waypoints_unicycle"):
+        del anchor_source.record[key]
+    write_jsonl(anchor_source.path, [anchor_source.record])
+    assert build_dataset(anchor_source.config)[0]["targets"] == {}
+
+
 def test_case_sensitive_remaps_are_values_not_normalized_keys(anchor_source):
     anchor_source.record["frames_index"] = "/OldCase/clip_index.jsonl.gz"
     write_jsonl(anchor_source.path, [anchor_source.record])
