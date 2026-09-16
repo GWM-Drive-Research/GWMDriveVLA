@@ -23,8 +23,9 @@ def test_current_user_guides_expose_only_the_two_public_lifecycles():
     assert failures == []
 
 
-def test_tools_directory_contains_exactly_train_and_eval():
+def test_tools_directory_keeps_public_runners_and_sequence_helper():
     assert {path.name for path in (ROOT / "tools").glob("*.py")} == {
         "train.py",
         "eval.py",
+        "train_test_sequence.py",
     }

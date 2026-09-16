@@ -58,6 +58,14 @@ def claim_training_output(config, output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=False)
 
 
+def _length_for_logging(value):
+    """Progress diagnostics must also support unsized iterable datasets/loaders."""
+    try:
+        return len(value)
+    except TypeError:
+        return "unknown"
+
+
 def validate_training_imports(context) -> None:
     """Every rank must pass before any rank can save a successful result."""
     forbidden = {
@@ -122,7 +130,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             distributed=context,
             training=True,
         )
-        print(f"[train] rank={context.rank} dataset={len(loader.dataset)} batches={len(loader)} seed={seed}", flush=True)
+        print(
+            f"[train] rank={context.rank} "
+            f"dataset={_length_for_logging(getattr(loader, 'dataset', None))} "
+            f"batches={_length_for_logging(loader)} seed={seed}",
+            flush=True,
+        )
         trainer = build_trainer(
             config,
             train_loader=loader,

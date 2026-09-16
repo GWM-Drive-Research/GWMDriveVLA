@@ -11,6 +11,7 @@ import torch
 from cwmdrivevla.engine import BaseProcessor, BaseTrainer
 from cwmdrivevla.models.base import BaseModel
 from cwmdrivevla.models.drivemoe.trainer import DriveMoETrainer
+from tests.scheduler_assertions import assert_scheduler_state_equal
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "checkpoints"
@@ -306,7 +307,7 @@ def _assert_legacy_load(
     _assert_optimizer_moments(_optimizer_moments(trainer), expected_moments)
     for index, scheduler in enumerate(trainer.schedulers):
         assert scheduler.optimizer is trainer.optimizers[index]
-        assert scheduler.state_dict() == checkpoint["schedulers"][index]
+        assert_scheduler_state_equal(scheduler.state_dict(), checkpoint["schedulers"][index])
     assert trainer.scaler.state == checkpoint["scaler"]
     assert trainer.global_step == checkpoint["global_step"]
     return checkpoint

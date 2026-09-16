@@ -84,6 +84,8 @@ class _ToyDataset:
 
 
 class _ToyLoader:
+    # An iterable need not implement __len__; progress logging must not prevent
+    # a valid bounded training run from consuming it.
     dataset = _ToyDataset()
 
     def __iter__(self):
@@ -217,6 +219,7 @@ def test_public_runners_keep_training_and_evaluation_configs_independent(
     evaluation_config = load_config(EVAL_CONFIG)
     assert "EVALUATION" not in train_config
     assert "MODEL" not in evaluation_config
+    assert train_config["DATA"]["SPLIT"] == "train"
 
     train_output = tmp_path / "train"
     assert train_tool.main(

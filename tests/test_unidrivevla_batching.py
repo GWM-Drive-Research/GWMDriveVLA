@@ -513,8 +513,10 @@ def test_prediction_decode_validates_batch_lengths_nesting_and_task_payloads():
     predictions = model.get_predictions(outputs, native_batch, canonical)
     assert len(predictions) == 2
     np.testing.assert_array_equal(
-        predictions[1]["planning"]["trajectory"], np.asarray([[5, 6], [7, 8]], dtype=np.float32)
+        predictions[1]["planning"]["trajectory"], np.asarray([[6, -5], [8, -7]], dtype=np.float32)
     )
+    assert predictions[1]["planning"]["coordinate_system"] == "x_forward_y_left_z_up"
+    np.testing.assert_array_equal(outputs[1]["img_bbox"]["final_planning"], [[5, 6], [7, 8]])
     assert predictions[0]["planning"]["representation"] == "absolute"
     with pytest.raises(ValueError, match="outputs=1.*metas=2.*samples=2"):
         model.get_predictions(outputs[:1], native_batch, canonical)

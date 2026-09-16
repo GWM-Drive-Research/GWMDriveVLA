@@ -4,12 +4,16 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 import torch
+import pytest
 
 from cwmdrivevla.engine import BaseTrainer
 from cwmdrivevla.models.unidrivevla.trainer import UniDriveVLATrainer
 from cwmdrivevla.models.unidrivevla.unidrivevla import UniDriveVLAModel
 from cwmdrivevla.datasets.nuscenes.readers._shared import _info_motion_evaluation
 from cwmdrivevla.datasets.errors import DatasetFormatError
+from cwmdrivevla.evaluation.contracts import EvaluationKey
+from cwmdrivevla.evaluation.ground_truth import DatasetGroundTruthProvider
+from cwmdrivevla.evaluation.nuscenes.planning import NuScenesPlanningEvaluator
 
 
 class EvaluationRegressions(unittest.TestCase):
@@ -71,6 +75,45 @@ class EvaluationRegressions(unittest.TestCase):
         raw['gt_agent_fut_masks'] = np.ones((1, 5))
         with self.assertRaises(DatasetFormatError):
             _info_motion_evaluation(raw, np.ones(1, dtype=bool))
+
+
+@pytest.mark.parametrize('protocol, obstacle_row', [('uniad', 119), ('stp3', 80)])
+@pytest.mark.parametrize('gt_frame, gt_point', [
+    ('x_right_y_forward', [-1., 6.]),
+    ('x_forward_y_left_z_up', [6., 1.]),
+])
+def test_native_planning_to_metrics_converts_once(protocol, obstacle_row, gt_frame, gt_point):
+    # Official nuScenes converter/head: +x right, +y forward, absolute points.
+    # Right=2, forward=10 must become forward=10, left=-2. The independent
+    # GT is left=1, forward=6: the displacement is (4, -3), so L2 must be 5.
+    model = EvaluationRegressions().model('nuscenes')
+    native = np.repeat([[2., 10.]], 6, axis=0).astype(np.float32)
+    prediction = {}
+    model.output_adapter._planning({'final_planning': native}, prediction)
+    np.testing.assert_array_equal(prediction['planning']['trajectory'], [[10., -2.]] * 6)
+    np.testing.assert_array_equal(native, [[2., 10.]] * 6)
+
+    # Raw asset pixels: after each protocol's occupancy flip the obstacle is
+    # at [119, 95], i.e. forward=10, left=-2 on the 0.5m/200px grid. It is
+    # away from the GT footprint. A mirrored/sign-swapped trajectory misses it.
+    occupancy = np.zeros((6, 200, 200), dtype=bool)
+    occupancy[:, obstacle_row, 104] = True
+    truth = DatasetGroundTruthProvider([{
+        'meta': {'sample_id': 'asymmetric'},
+        'targets': {'planning': {
+            'trajectory': np.repeat([gt_point], 6, axis=0),
+            'coordinate_system': gt_frame,
+            'representation': 'absolute', 'interval_seconds': 0.5,
+            'mask': np.ones((6, 2)), 'occupancy': {protocol: occupancy},
+        }},
+    }])
+    evaluator = NuScenesPlanningEvaluator(
+        EvaluationKey('nuscenes', 'planning', protocol, 'v1'), ground_truth=truth)
+    metrics = evaluator.evaluate([{'sample_id': 'asymmetric', 'predictions': prediction}])
+    for horizon in ('1s', '2s', '3s', 'avg'):
+        assert metrics[f'l2_{horizon}'] == pytest.approx(5.)
+        assert metrics[f'point_collision_{horizon}_pct'] == pytest.approx(100.)
+        assert metrics[f'box_collision_{horizon}_pct'] == pytest.approx(100.)
 
 
 if __name__ == '__main__': unittest.main()

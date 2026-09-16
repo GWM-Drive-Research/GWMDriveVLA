@@ -3,7 +3,7 @@ MODEL:
 DATA:
   NAME: bench2drive
   VERSION: v1
-  SPLIT: val
+  SPLIT: train
 DATALOADER:
   BATCH_SIZE: 2
   NUM_WORKERS: 0

@@ -68,30 +68,50 @@ or simulator installation was changed.
 | Source | Passed | Failed | Skipped | Passed subtests |
 | --- | ---: | ---: | ---: | ---: |
 | Original target branch (`0d2f393`) | 750 | 2 | 1 | 12 |
-| Current shared-Trainer snapshot | 896 | 11 | 1 | 41 |
+| Initial shared-Trainer snapshot (`76b9e91`) | 896 | 11 | 1 | 41 |
+| Regression fixes, Python 3.10 / Torch 2.6 CPU | 919 | 0 | 2 | 41 |
 
-This is **not a green test suite**. The outstanding failures are exposed for
-review, not removed or weakened to obtain a passing report:
+The two core-suite skips require optional environments: the real TensorFlow RNG
+test and an existing pinned UniDriveVLA MMCV/OpenCV integration test. The TensorFlow
+test was additionally run with **real TensorFlow 2.15 and Torch 2.11**, together
+with legacy-checkpoint and UniDriveVLA scheduler tests: **29 passed, 0 skipped**.
+Both Torch and TensorFlow were explicitly checked to have no visible CUDA device.
+No dependencies were installed into the existing environments.
 
-- **2 existing checkpoint compatibility failures:** UniDriveVLA scheduler
-  dictionaries contain an additional `verbose=False` entry in this test
-  environment. Both failures also occur on the original target branch.
-- **1 dependency failure:** the new DriveMoE deterministic-inference test
-  imports TensorFlow, which is absent from this CPU test environment.
-- **3 Trainer-surface contract failures:** existing tests allow exactly the
-  optimizer/scheduler methods; current DriveMoE/UniDriveVLA subclasses also
-  override `_prediction_pass`. They still inherit the common training loop.
-- **2 public-tool contract failures:** existing tests require exactly
-  `tools/train.py` and `tools/eval.py`; the snapshot also has the train/test
-  sequencing helper `tools/train_test_sequence.py`.
-- **2 runner-wiring failures:** older synthetic configurations omit an explicit
-  training split, and the current safety guard rejects them.
-- **1 UniDriveVLA output-contract failure:** an older batching assertion expects
-  unconverted coordinates, while the current adapter converts them to the
-  canonical frame. The coordinate convention and test expectations need joint
-  review before considering this contract settled.
+### What was fixed or reconciled
 
-The synchronization intentionally preserves the current implementation for
-architecture review. These CPU results do not establish full-data accuracy,
-GPU/distributed correctness, closed-loop simulator success, or official-training
-equivalence.
+- **Model Trainer extensions are allowed.** DriveMoE/UniDriveVLA keep their
+  `_prediction_pass` seed setup. Tests verify inheritance of the shared training
+  and checkpoint lifecycle, instead of requiring exactly two subclass methods.
+- **The train/test sequencing helper is retained.** Public-tool checks allow
+  `tools/train_test_sequence.py`; its execution tests still verify that failed
+  training cannot trigger evaluation and that successful evaluation receives
+  the newly saved checkpoint.
+- **The training fixture now actually selects `train`.** It previously selected
+  `val` (not a missing split). The production guard rejecting validation/test
+  training remains intact. Once past that guard, the tests exposed a real
+  `len(loader)` logging failure for unsized iterables. Logging now reports
+  `unknown` without consuming the iterator or blocking training. The failure
+  was reproduced before the production fix.
+- **Scheduler compatibility checks ignore only logging metadata.** Older/newer
+  Torch scheduler states differ in the presence of `verbose`. All other fields
+  remain strictly compared; new checks reject drift in LR values, counters and
+  unexpected state. The committed UniDriveVLA checkpoint is also checked through
+  three subsequent LR updates, plus resume tests with and without `verbose`.
+  No training checkpoint or scheduler implementation was rewritten.
+- **UniDriveVLA coordinates are converted exactly once.** Clean official
+  revision `a93c175af893b35dc16618e659eca4d18bb1ec86` establishes the source
+  contract: `nuScenes/tools/data_converter/vad_nuscenes_converter.py` defines
+  positive lateral X as right; `qwenvl3_vla_planning_head.py` cumulatively sums
+  predicted deltas; the detector forwards those points as `final_planning`.
+  The framework's canonical frame is forward/left, so `(x, y) -> (y, -x)` is
+  required. The older batching expectation was corrected. New end-to-end tests
+  check asymmetric points, native/canonical GT, L2 and point/box collisions in
+  both ST-P3 and UniAD protocols. An in-memory mutation omitting the conversion
+  makes all four new cases fail; the actual implementation passes.
+- **Optional dependencies are explicit.** The real DriveMoE Torch/TF RNG test
+  skips only when TensorFlow is absent and passes in the supplementary actual-TF
+  environment. Runtime TensorFlow requirements are not bypassed or mocked away.
+
+These CPU results do not establish full-data accuracy, GPU/distributed
+correctness, closed-loop simulator success, or official-training equivalence.

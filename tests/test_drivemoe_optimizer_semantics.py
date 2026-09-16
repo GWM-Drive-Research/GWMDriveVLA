@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import builtins
 import importlib
 from pathlib import Path
@@ -388,20 +387,11 @@ def test_legacy_oracles_restore_name_mapped_optimizer_scheduler_and_model_state(
         torch.testing.assert_close(value, expected_model[name])
 
 
-def test_thin_trainer_class_body_contains_only_policy_methods():
-    module = ast.parse(
-        Path(importlib.import_module("cwmdrivevla.models.drivemoe.trainer").__file__).read_text(
-            encoding="utf-8"
-        )
-    )
-    class_node = next(
-        node
-        for node in module.body
-        if isinstance(node, ast.ClassDef) and node.name == "DriveMoETrainer"
-    )
-    methods = [
-        node.name
-        for node in class_node.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    ]
-    assert methods == ["build_optimizer", "build_scheduler"]
+def test_drivemoe_policy_and_prediction_hooks_keep_common_training():
+    from cwmdrivevla.engine import BaseTrainer
+
+    trainer = _trainer_class()
+    assert issubclass(trainer, BaseTrainer)
+    assert trainer.train is BaseTrainer.train
+    assert trainer.save_checkpoint is BaseTrainer.save_checkpoint
+    assert trainer.load_checkpoint is BaseTrainer.load_checkpoint

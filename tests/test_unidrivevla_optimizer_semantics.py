@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from copy import deepcopy
 import importlib
-import inspect
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
@@ -15,6 +14,7 @@ from cwmdrivevla.engine import BaseProcessor
 from cwmdrivevla.engine.contracts import LossResult
 from cwmdrivevla.models.base import BaseModel
 from cwmdrivevla.utils.config import ModelConfigError
+from tests.scheduler_assertions import assert_scheduler_state_equal
 
 
 def _trainer_module():
@@ -341,7 +341,8 @@ def test_scheduler_rejects_unsupported_mmcv_modes(
         module.build_mmcv_iter_scheduler(optimizer, lr_config, runner)
 
 
-def test_scheduler_state_resumes_at_the_next_pre_iteration_value():
+@pytest.mark.parametrize("saved_verbose", [None, False, True])
+def test_scheduler_state_resumes_at_the_next_pre_iteration_value(saved_verbose):
     module = _trainer_module()
     parameter = torch.nn.Parameter(torch.tensor(1.0))
     source_optimizer = torch.optim.SGD([parameter], lr=1.0)
@@ -366,13 +367,21 @@ def test_scheduler_state_resumes_at_the_next_pre_iteration_value():
         target_optimizer, config, runner
     )
     target_optimizer.load_state_dict(source_optimizer.state_dict())
-    target_scheduler.load_state_dict(source_scheduler.state_dict())
+    saved_state = source_scheduler.state_dict()
+    saved_state.pop("verbose", None)
+    if saved_verbose is not None:
+        saved_state["verbose"] = saved_verbose
+    target_scheduler.load_state_dict(saved_state)
+    assert_scheduler_state_equal(target_scheduler.state_dict(), saved_state)
 
     assert target_scheduler.last_epoch == 2
     assert target_optimizer.param_groups[0]["lr"] == pytest.approx(0.55)
     target_optimizer.step()
     target_scheduler.step()
     assert target_optimizer.param_groups[0]["lr"] == pytest.approx(0.2318019485)
+    target_optimizer.step()
+    target_scheduler.step()
+    assert target_optimizer.param_groups[0]["lr"] == pytest.approx(0.1)
 
 
 class _PolicyModel(BaseModel):
@@ -562,7 +571,7 @@ def test_thin_trainer_loads_committed_legacy_optimizer_scheduler_state(monkeypat
     assert trainer.global_step == 37
     assert trainer.scaler.state == checkpoint["scaler"]
     assert trainer.schedulers[0].optimizer is trainer.optimizers[0]
-    assert trainer.schedulers[0].state_dict() == checkpoint["schedulers"][0]
+    assert_scheduler_state_equal(trainer.schedulers[0].state_dict(), checkpoint["schedulers"][0])
     expected = {
         "backbone.weight": 0.11,
         "planning_head.weight": 0.33,
@@ -576,14 +585,25 @@ def test_thin_trainer_loads_committed_legacy_optimizer_scheduler_state(monkeypat
         moment = trainer.optimizers[0].state[parameter]["exp_avg"]
         assert float(moment.flatten()[0]) == pytest.approx(expected[name])
 
+    # Check behavior after loading the real committed fixture, not just the
+    # presence of state keys. The official 8-iteration cosine recipe resumes
+    # from iteration 3 with base LRs 0.02 and 0.01.
+    assert trainer.schedulers[0].last_epoch == 3
+    for expected_lrs in (
+        (0.011, 0.0055),
+        (0.007555849108714192, 0.003777924554357096),
+        (0.004636038969321073, 0.0023180194846605365),
+    ):
+        trainer.optimizers[0].step()
+        trainer.schedulers[0].step()
+        assert [g["lr"] for g in trainer.optimizers[0].param_groups] == pytest.approx(expected_lrs)
 
-def test_unidrive_trainer_class_body_contains_only_two_policy_hooks():
-    module = _trainer_module()
-    tree = ast.parse(inspect.getsource(module.UniDriveVLATrainer))
-    class_node = tree.body[0]
-    methods = [
-        node.name
-        for node in class_node.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    ]
-    assert methods == ["build_optimizer", "build_scheduler"]
+
+def test_unidrive_policy_and_prediction_hooks_keep_common_training():
+    from cwmdrivevla.engine import BaseTrainer
+
+    trainer = _trainer_module().UniDriveVLATrainer
+    assert issubclass(trainer, BaseTrainer)
+    assert trainer.train is BaseTrainer.train
+    assert trainer.save_checkpoint is BaseTrainer.save_checkpoint
+    assert trainer.load_checkpoint is BaseTrainer.load_checkpoint

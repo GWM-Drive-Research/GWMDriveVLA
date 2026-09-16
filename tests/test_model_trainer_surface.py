@@ -24,11 +24,6 @@ OBSOLETE_BASE_METHODS = {
     "configure_optimizers",
     "configure_schedulers",
 }
-DEDICATED_TRAINERS = {
-    "cwmdrivevla/models/autovla/trainer.py": "AutoVLATrainer",
-    "cwmdrivevla/models/drivemoe/trainer.py": "DriveMoETrainer",
-    "cwmdrivevla/models/unidrivevla/trainer.py": "UniDriveVLATrainer",
-}
 
 
 def _tree(relative_path: str) -> ast.Module:
@@ -83,15 +78,14 @@ def test_base_trainer_exposes_only_the_stable_model_and_optimizer_contracts():
     assert Trainer is BaseTrainer
 
 
-def test_dedicated_trainers_only_own_optimizer_and_scheduler_policy():
-    for relative_path, class_name in DEDICATED_TRAINERS.items():
-        trainer = _class(_tree(relative_path), class_name)
-        methods = {
-            node.name
-            for node in trainer.body
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        }
-        assert methods == {"build_optimizer", "build_scheduler"}, relative_path
+def test_model_trainers_extend_hooks_without_replacing_shared_training_lifecycle():
+    # Model-specific prediction setup is allowed. What must stay unified is
+    # the loop and checkpoint lifecycle, not the count of subclass methods.
+    for model_name in ("AutoVLA", "OpenDriveVLA", "DriveMoE", "UniDriveVLA"):
+        trainer_class = resolve_model_components(model_name).trainer_class
+        assert issubclass(trainer_class, BaseTrainer)
+        for method in ("train", "save_checkpoint", "load_checkpoint"):
+            assert getattr(trainer_class, method) is getattr(BaseTrainer, method), model_name
 
 
 def test_opendrivevla_has_no_dedicated_trainer():

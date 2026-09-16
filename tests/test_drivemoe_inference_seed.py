@@ -2,13 +2,14 @@
 import unittest
 from unittest.mock import patch
 import torch
+import pytest
 
 from cwmdrivevla.engine import Trainer
 from cwmdrivevla.models.drivemoe.trainer import DriveMoETrainer
 
 
 def test_configured_seed_repeats_torch_and_tensorflow_draws():
-    import tensorflow as tf
+    tf = pytest.importorskip("tensorflow", reason="DriveMoE real-RNG integration requires TensorFlow")
 
     def draws(self, *, collect_ground_truth):
         return torch.rand(5), tf.random.uniform([5]).numpy()

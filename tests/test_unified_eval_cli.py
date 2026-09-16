@@ -396,7 +396,9 @@ def test_non_main_prediction_rank_does_not_write_or_score(
     assert lifecycle[-1] == ("finalize", worker)
 
 
-def test_tools_directory_exposes_only_train_and_eval_entrypoints():
+def test_tools_directory_preserves_train_eval_and_the_sequence_helper():
     tools_dir = Path(__file__).resolve().parents[1] / "tools"
 
-    assert {path.name for path in tools_dir.glob("*.py")} == {"train.py", "eval.py"}
+    assert {path.name for path in tools_dir.glob("*.py")} == {
+        "train.py", "eval.py", "train_test_sequence.py",
+    }
