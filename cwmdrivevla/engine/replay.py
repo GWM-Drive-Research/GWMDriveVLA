@@ -108,9 +108,6 @@ class ReplayState:
         if count <= 0:
             raise ValueError("exact replay requires nonempty finite data")
         dataset = getattr(loader, "dataset", None)
-        sample_ids = getattr(dataset, "sample_ids", None)
-        if callable(sample_ids):
-            sample_ids = sample_ids()
         source_sampling = None
         if type(sampler) is NativeSourceSampler:
             source_sampling = {name:getattr(sampler,name) for name in (
@@ -122,13 +119,14 @@ class ReplayState:
         # cannot mask a changed physical source, mix, horizon, transform or loader.
         config_identity = {key:trainer.config.get(key) for key in (
             "DATA","DATA_CONFIG","DATASET","DATALOADER","SEED","RANDOMNESS","MODEL","OPTIMIZATION")}
+        config_identity["run_seed"] = trainer.config.get("RUN",{}).get("SEED")
+        config_identity["schedule"] = {key:cfg.get(key) for key in ("MAX_STEPS","EPOCHS","AMP_DTYPE","MAX_GRAD_NORM")}
         return {"version": 2, "data_id": identity,
                 "config_sha256":_identity_hash(config_identity),
                 "dataset_sha256":_identity_hash(_dataset_identity(dataset)),
                 "source_sampling_sha256":_identity_hash(source_sampling),
                 "loader_class":_qualified(loader),
                 "collate":_qualified(loader.collate_fn) if isinstance(loader,DataLoader) else None,
-                "sample_ids": list(sample_ids) if sample_ids is not None else None,
                 "batch_size": getattr(loader, "batch_size", None),
                 "drop_last": getattr(loader, "drop_last", False),
                 "sampler": _qualified(sampler),
@@ -169,6 +167,13 @@ class ReplayState:
     def state_dict(self):
         return {"settings": self.settings(), "epoch": self.epoch, "batch": self.batch,
                 "epoch_rng": self.epoch_rng, "rng": capture_rng(self.trainer.train_loader)}
+
+    def metadata(self):
+        settings = self.settings()  # A request flag alone never proves support.
+        return {"exact_resume_requested":True,"exact_resume_supported":True,
+                "replay_validation":"validated","replay_state_version":settings["version"],
+                "replay_settings_sha256":_identity_hash(settings),
+                "replay_limits":"finite known sampler; num_workers=0; immutable data revision; unchanged runtime/world size"}
 
     def validate(self, state):
         if not isinstance(state, Mapping) or state.get("settings") != self.settings():

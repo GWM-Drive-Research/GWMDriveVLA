@@ -13,6 +13,8 @@ def _mapped(key, targets):
     if key not in targets and "seqmv_model." + key in targets:
         key = "seqmv_model." + key
     for name in ("scene_encoder", "camera_embedding", "timestep_embedder"):
+        if key.startswith(name + "."):
+            key = "seqmv_model." + key
         old = f"seqmv_model.{name}."
         if key.startswith(old):
             key = f"seqmv_model.flex_pipeline.{name}." + key[len(old):]
@@ -50,6 +52,8 @@ def load_native_checkpoint(model, path):
         if file.suffix == ".safetensors":
             from safetensors import safe_open
             with safe_open(str(file),framework="pt",device="cpu") as shard:
+                if keys is not None and set(keys) != set(shard.keys()):
+                    raise ValueError(f"Checkpoint shard inventory differs from index: {file.name}")
                 for key in keys if keys is not None else shard.keys():
                     if key in tensors:
                         raise ValueError(f"Duplicate checkpoint key {key}")

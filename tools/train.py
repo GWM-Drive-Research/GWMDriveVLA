@@ -140,6 +140,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             train_loader=loader,
             distributed=context,
         )
+        if context.is_main and manifest is not None:
+            replay_hook = getattr(trainer,"replay_metadata",None)
+            replay_metadata = replay_hook() if callable(replay_hook) else {}
+            if replay_metadata:
+                manifest["reproducibility"].update(replay_metadata)
+                write_run_manifest(args.output_dir, manifest)
         if args.resume:
             trainer.load_checkpoint(args.resume)
             print(f"[train] reloaded global_step={trainer.global_step}", flush=True)

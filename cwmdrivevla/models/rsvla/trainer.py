@@ -10,6 +10,45 @@ from cwmdrivevla.engine.trainer import BaseTrainer
 from cwmdrivevla.utils.config import normalized_config
 
 
+_OPTIMIZATION_OPTIONS = {"NAME","LR","WEIGHT_DECAY","BETAS","EPS","WARMUP_RATIO","WARMUP_STEPS","LR_SCHEDULER_TYPE"}
+
+
+def _validate_policy(config):
+    optimization, trainer = config.get("OPTIMIZATION",{}),config["TRAINER"]
+    unknown = set(optimization)-_OPTIMIZATION_OPTIONS
+    if unknown:
+        raise ValueError(f"Unsupported RSVLA optimization options: {unknown}")
+    if str(optimization.get("NAME","adamw_torch")).lower() not in {"adamw","adamw_torch","adamw_torch_fused"}:
+        raise ValueError("OPTIMIZATION.NAME supports only source AdamW policies")
+    for key,default in (("LR",3e-5),("WEIGHT_DECAY",0.),("EPS",1e-8),("WARMUP_RATIO",.03)):
+        value = optimization.get(key,default)
+        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"OPTIMIZATION.{key} must be finite and nonnegative")
+    if optimization.get("WARMUP_RATIO",.03) > 1:
+        raise ValueError("OPTIMIZATION.WARMUP_RATIO must be in [0,1]")
+    betas = optimization.get("BETAS",(.9,.999))
+    if not isinstance(betas,(list,tuple)) or len(betas) != 2 or any(
+        isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or not 0 <= v < 1 for v in betas):
+        raise ValueError("OPTIMIZATION.BETAS requires two finite numbers in [0,1)")
+    if optimization.get("LR_SCHEDULER_TYPE","cosine") != "cosine":
+        raise ValueError("OPTIMIZATION.LR_SCHEDULER_TYPE must be cosine")
+    for key in ("MAX_STEPS","EPOCHS","GRADIENT_ACCUMULATION_STEPS"):
+        if key in trainer and (type(trainer[key]) is not int or trainer[key] <= 0):
+            raise ValueError(f"TRAINER.{key} must be a positive integer")
+    if trainer.get("GRADIENT_ACCUMULATION_STEPS",1) != 1:
+        raise ValueError("RSVLA GRADIENT_ACCUMULATION_STEPS must be 1, as in both selected source recipes; "
+                         "HF token-count/streaming accumulation semantics for larger values are unsupported")
+    if trainer.get("AVERAGE_TOKENS_ACROSS_DEVICES",False):
+        raise ValueError("RSVLA AVERAGE_TOKENS_ACROSS_DEVICES must be false, matching the source action-loss recipe")
+    warmup = optimization.get("WARMUP_STEPS",0)
+    if type(warmup) is not int or warmup < 0:
+        raise ValueError("OPTIMIZATION.WARMUP_STEPS must be a nonnegative integer")
+    if "MAX_STEPS" in trainer and warmup > trainer["MAX_STEPS"]:
+        raise ValueError("OPTIMIZATION.WARMUP_STEPS exceeds TRAINER.MAX_STEPS")
+    if "MAX_MICRO_STEPS" in trainer:
+        raise ValueError("RSVLA MAX_MICRO_STEPS has no source cosine horizon; use MAX_STEPS or EPOCHS")
+
+
 class RSVLATrainer(BaseTrainer):
     def __init__(self, config, **kwargs):
         config = normalized_config(config)
@@ -20,15 +59,22 @@ class RSVLATrainer(BaseTrainer):
                     raise ValueError(f"RSVLA unsupported training mechanism: {name}")
         if trainer.get("MODEL_DTYPE"):
             raise ValueError("RSVLA ordinary mixed precision uses AMP_DTYPE, not MODEL_DTYPE")
+        _validate_policy(config)
         trainer.setdefault("EXACT_REPLAY",True)
         trainer.setdefault("MAX_GRAD_NORM",5.)
         if trainer.get("SCHEDULER_INTERVAL","optimizer_step") != "optimizer_step":
             raise ValueError("RSVLA cosine scheduler requires optimizer_step interval")
+        eval_only = kwargs.get("train_loader") is None and kwargs.get("eval_loader") is not None and kwargs.get("optimizer") is None
+        if not eval_only and trainer["EXACT_REPLAY"]:
+            if not isinstance(trainer.get("REPLAY_DATA_ID"),str) or not trainer["REPLAY_DATA_ID"]:
+                raise ValueError("exact replay requires immutable TRAINER.REPLAY_DATA_ID")
+            if getattr(kwargs.get("train_loader"),"num_workers",0) != 0:
+                raise ValueError("exact replay requires num_workers=0")
         super().__init__(config,**kwargs)
 
     def build_optimizer(self):
         cfg = self.config.get("OPTIMIZATION",{})
-        supported = {"NAME","LR","WEIGHT_DECAY","BETAS","EPS","WARMUP_RATIO","WARMUP_STEPS","LR_SCHEDULER_TYPE"}
+        supported = _OPTIMIZATION_OPTIONS
         if set(cfg)-supported:
             raise ValueError(f"Unsupported RSVLA optimization options: {set(cfg)-supported}")
         name = str(cfg.get("NAME","adamw_torch")).lower()

@@ -3,6 +3,7 @@
 import copy
 import importlib
 import sys
+import random
 from types import SimpleNamespace
 
 import pytest
@@ -105,7 +106,8 @@ def processor_sample(tmp_path):
         query_head=SimpleNamespace(chunk_size=3,use_integrated_xy_loss=False,use_centerline_attraction_loss=False,
                                    if_parra_tl=False,use_navi_conditioning=False),
         ld_head=SimpleNamespace(use_ld_head=False))
-    compiled = SimpleNamespace(native=native, history={}, image=ImageOptions(), action_document={})
+    compiled = SimpleNamespace(native=native, history={}, image=ImageOptions(),
+        action_document={"action_space_cfg":{"dt":.1,"n_waypoints":3}})
     proc = module.RSVLAProcessor({}, processor=AssetBoundaryProcessor(), compiled=compiled)
     context = {"source_type":"prepared_jsonl","camera_order":["front","rear"],"image_paths":paths,
                "system":"drive","speed_mps":4.,"navi_info":{"goal_category":[7],"distance_remain":23.},
@@ -150,6 +152,83 @@ def test_training_rejects_resampled_native_source(processor_sample):
     sample["targets"]["planning"]["source"]["waypoints_unicycle"]=[[0.,0.]]
     with pytest.raises(ValueError, match="horizon|resampl"):
         proc.prepare([sample],training=True)
+
+
+@pytest.mark.parametrize("key,value",[("native_interval_seconds",.2),("horizon_n_future",9)])
+def test_inference_rejects_input_action_contract_mismatch(processor_sample,key,value):
+    proc,sample = processor_sample
+    sample["meta"]["native_input"]["render_config"][key] = value
+    with pytest.raises(ValueError,match="horizon|interval"):
+        proc.prepare([sample],training=False)
+
+
+def test_prepared_input_still_validates_reader_history_selection(processor_sample):
+    proc,sample = processor_sample
+    proc.compiled.history["horizon_n_future"] = 9
+    with pytest.raises(ValueError,match="HISTORY|horizon"):
+        proc.prepare([sample],training=False)
+
+
+def test_disabled_ego_augmentation_does_not_consume_rng():
+    from cwmdrivevla.models.rsvla.rendering import render_input
+    context = {"source_type":"anchor_jsonl","camera_order":["front"],"text_history_xy":[[-1,0]],
+        "render_config":{"history_frames":1,"history_interval_seconds":.1,"native_interval_seconds":.1,
+            "text_history_frames":1,"text_history_interval_seconds":.1,"horizon_n_future":3,
+            "prompt":{"query_head_slim":True,"use_ego_state":False,"ego_state_drop_prob":.5}}}
+    state = random.getstate()
+    render_input(context,training=True)
+    assert random.getstate() == state
+
+
+def test_slim_training_keeps_all_21_images_with_one_placeholder(processor_sample):
+    proc,sample = processor_sample
+    context = sample["meta"]["native_input"]
+    context["image_paths"] = (context["image_paths"]*6)[:21]
+    context["camera_order"] = [f"camera{i}" for i in range(7)]
+    proc.compiled.native.mv.mv_num_cameras = 7
+    batch = proc.prepare([sample],training=True)
+    assert batch["image_grid_thw"].shape == (21,3)
+    assert batch["mv_camera_ids"].tolist() == list(range(7))*3
+    assert batch["mv_timesteps"].tolist() == [0]*7+[1]*7+[2]*7
+    assert (batch["input_ids"] == proc.image_token_id).sum() == 3
+
+
+def test_prope_calibration_preserves_camera_frame_order(processor_sample):
+    proc,sample = processor_sample
+    proc.compiled.native.scene.use_prope = True
+    sample["sensors"]["calibration"] = {name:{"K":(torch.eye(3)*scale).tolist(),
+        "R":torch.eye(3).tolist(),"t":[scale,0.,0.],"src_wh":[64,32]}
+        for name,scale in (("front",1.),("rear",2.))}
+    batch = proc.prepare([sample],training=False)
+    assert batch["prope_K"].shape == (1,4,3,3)
+    assert batch["prope_K"][0,:,0,0].tolist() == [1.,2.,1.,2.]
+    assert batch["prope_t"][0,:,0].tolist() == [1.,2.,1.,2.]
+    assert batch["prope_valid"].tolist() == [True]
+
+
+def test_null_explicit_speed_uses_source_history_fallback(processor_sample):
+    proc,sample = processor_sample
+    sample["meta"]["native_input"]["speed_mps"] = None
+    assert proc.prepare([sample],training=False)["decode_context"][0].get("speed_mps") is None
+
+
+def test_batch_rejects_unequal_image_counts_before_native_equal_split(processor_sample):
+    proc,sample = processor_sample
+    other = copy.deepcopy(sample)
+    other["meta"]["native_input"]["image_paths"] = other["meta"]["native_input"]["image_paths"][:2]
+    with pytest.raises(ValueError,match="equal.*image|image.*count"):
+        proc.prepare([sample,other],training=False)
+
+
+def test_batch_packing_preserves_native_sample_boundaries(processor_sample):
+    proc,sample = processor_sample
+    other = copy.deepcopy(sample)
+    other["meta"]["native_input"]["conversations"][0]["value"] += " Different input length."
+    batch = proc.prepare([sample,other],training=True)
+    assert batch["input_ids"].shape[0] == 2
+    assert batch["attention_mask"][0].sum() < batch["attention_mask"][1].sum()
+    assert batch["pixel_values"][:,0].tolist() == [0,1,2,3]*2
+    assert batch["actions"].shape == (2,3,2)
 
 
 def test_optional_supervision_is_required_and_disabled_keys_stay_absent(processor_sample):

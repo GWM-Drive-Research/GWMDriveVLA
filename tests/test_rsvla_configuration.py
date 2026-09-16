@@ -16,7 +16,8 @@ def config_assets(tmp_path):
     backbone = tmp_path/"backbone"
     backbone.mkdir()
     for name, document in {"config.json":{"model_type":"qwen3_5","text_config":{"hidden_size":32}},
-        "tokenizer_config.json":{}, "processor_config.json":{"image_processor":{"image_processor_type":"Qwen2VLImageProcessor"}}}.items():
+        "tokenizer_config.json":{"chat_template":"generated fixture"}, "tokenizer.json":{},
+        "processor_config.json":{"image_processor":{"image_processor_type":"Qwen2VLImageProcessor"}}}.items():
         (backbone/name).write_text(json.dumps(document),encoding="utf-8")
     # Inventory boundary only; tests never load this synthetic marker as weights.
     (backbone/"model.safetensors").touch()
@@ -62,3 +63,51 @@ def test_action_identity_is_independent_of_model_and_includes_integration(config
         different = dict(action)
         different[key] *= 2
         assert action_space_fingerprint(different) != first.action_fingerprint
+
+
+@pytest.mark.parametrize("section,key,value",[
+    ("SCENE","mv_flex_depth",0), ("SCENE","mv_flex_num_heads",3),
+    ("SCENE","mv_flex_attn_backend","unknown"), ("SCENE","mv_flex_dropout",float("nan")),
+    ("SCENE","use_prope","false"), ("SCENE","prope_proj_frac",1.5),
+    ("QUERY_HEAD","decoder_num_heads",3), ("QUERY_HEAD","num_queries",0),
+    ("QUERY_HEAD","mlp_hidden_dims",[0]), ("QUERY_HEAD","point_loss_type","ignored"),
+    ("QUERY_HEAD","log_sigma_min",3.), ("QUERY_HEAD","integrated_xy_loss_weight",-1.),
+    ("QUERY_HEAD","navi_dist_max",-1.), ("LD_HEAD","num_stages",2),
+    ("LD_HEAD","num_queries",7), ("AUXILIARY","freeze_vision_tower","false"),
+    ("AUXILIARY","gradient_checkpointing",True),
+])
+def test_invalid_native_settings_fail_before_allocation(config_assets,section,key,value):
+    from cwmdrivevla.models.rsvla.configuration import compile_config
+    config,_,_ = config_assets
+    config["CONFIG"].setdefault(section,{})[key] = value
+    with pytest.raises(ValueError,match=key):
+        compile_config(config)
+
+
+def test_unknown_top_level_and_case_collisions_are_rejected(config_assets):
+    from cwmdrivevla.models.rsvla.configuration import compile_config
+    config,_,_ = config_assets
+    config["IGNORED_FEATURE"] = True
+    with pytest.raises(ValueError,match="IGNORED_FEATURE"):
+        compile_config(config)
+    config.pop("IGNORED_FEATURE")
+    config["CONFIG"]["query_head"] = {"chunk_size":32}
+    with pytest.raises(ValueError,match="duplicate|collision"):
+        compile_config(config)
+
+
+@pytest.mark.parametrize("case",["tokenizer","template","shard","history_boolean"])
+def test_incomplete_asset_and_history_contract_fails_preallocation(config_assets,case):
+    from cwmdrivevla.models.rsvla.configuration import compile_config
+    config,backbone,_ = config_assets
+    if case == "tokenizer":
+        (backbone/"tokenizer.json").unlink()
+    elif case == "template":
+        (backbone/"tokenizer_config.json").write_text('{}')
+    elif case == "shard":
+        (backbone/"model.safetensors").unlink()
+        (backbone/"model.safetensors.index.json").write_text(json.dumps({"weight_map":{"weight":"missing.safetensors"}}))
+    else:
+        config["CONFIG"]["HISTORY"] = {"use_ego_state":"false"}
+    with pytest.raises(ValueError,match="tokenizer|template|shard|boolean"):
+        compile_config(config)

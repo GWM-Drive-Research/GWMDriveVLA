@@ -38,3 +38,18 @@ def test_unsupported_training_mechanism_is_not_silently_ignored():
     cls = importlib.import_module("cwmdrivevla.models.rsvla.trainer").RSVLATrainer
     with pytest.raises(ValueError,match="FSDP|unsupported"):
         cls({"TRAINER":{"FSDP":True}},model=Parameters(),device="cpu")
+
+
+@pytest.mark.parametrize("section,option,value",[("OPTIMIZATION","LR",float("nan")),
+    ("OPTIMIZATION","WARMUP_RATIO",1.5),("OPTIMIZATION","BETAS",[.9,1.]),
+    ("OPTIMIZATION","LR_SCHEDULER_TYPE","linear"),("TRAINER","EPOCHS",1.5),
+    ("TRAINER","PACKING",True),("TRAINER","MAX_MICRO_STEPS",10),
+    ("TRAINER","GRADIENT_ACCUMULATION_STEPS",2)])
+def test_invalid_training_policy_fails_before_model_allocation(section,option,value):
+    cls = importlib.import_module("cwmdrivevla.models.rsvla.trainer").RSVLATrainer
+    class ForbiddenAllocation:
+        @classmethod
+        def from_config(cls,*args,**kwargs):
+            raise AssertionError("Model allocated before training policy validation")
+    with pytest.raises(ValueError,match=option):
+        cls({section:{option:value}},model_class=ForbiddenAllocation,device="cpu")

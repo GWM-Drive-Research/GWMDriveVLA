@@ -830,6 +830,10 @@ class BaseTrainer:
             tuple(ground_truth_samples) if collect_ground_truth else None,
         )
 
+    def replay_metadata(self) -> dict[str, Any]:
+        """Validated opt-in replay declaration; legacy/eval-only shape is unchanged."""
+        return self._replay.metadata() if self._replay is not None else {}
+
     def save_checkpoint(self, path: str | Path) -> Path:
         destination = Path(path)
         replay_states = None
@@ -863,6 +867,7 @@ class BaseTrainer:
             checkpoint["model_metadata"] = metadata
         if replay_states is not None:
             checkpoint["replay_states"] = replay_states
+            checkpoint["replay_metadata"] = self.replay_metadata()
         handle, temporary = tempfile.mkstemp(
             prefix=destination.name + ".", suffix=".tmp", dir=destination.parent
         )

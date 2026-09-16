@@ -65,6 +65,15 @@ HISTORY_SELECTION = {"history_len": "history_frames", "history_dt_seconds": "his
 
 def render_input(context, history=None, *, format_note=None, training=False):
     """Render exact prepared or reader-selected anchor input, without resampling."""
+    render = context.get("render_config",{})
+    for key,value in (history or {}).items():
+        key = key.lower()
+        if key in HISTORY_SELECTION and value != render.get(HISTORY_SELECTION[key]):
+            raise ValueError(f"CONFIG.HISTORY.{key} conflicts with reader render_config")
+        if key == "view_order":
+            values = value.split(",") if isinstance(value,str) else value
+            if list(values) != context["camera_order"]:
+                raise ValueError("CONFIG.HISTORY.view_order conflicts with reader cameras")
     if context.get("source_type") == "prepared_jsonl":
         turns = context.get("conversations", [])
         users = [turn.get("value", turn.get("content", "")) for turn in turns
@@ -74,7 +83,8 @@ def render_input(context, history=None, *, format_note=None, training=False):
         return str(context.get("system", "")), str(users[0])
     if context.get("source_type") != "anchor_jsonl":
         raise ValueError("native_input source_type must be prepared_jsonl or anchor_jsonl")
-    render = context["render_config"]
+    if (history or {}).get("enable") is False:
+        raise ValueError("Anchor native_input requires CONFIG.HISTORY.enable")
     raw = {str(k).lower(): v for k, v in render.get("prompt", {}).items()}
     for key, value in (history or {}).items():
         key = key.lower()
@@ -91,7 +101,7 @@ def render_input(context, history=None, *, format_note=None, training=False):
             raw[key] = value
     options = HistoryOptions(**raw)
     state_sentence = None
-    dropped = training and options.ego_state_drop_prob > 0 and random.random() < options.ego_state_drop_prob
+    dropped = options.use_ego_state and training and options.ego_state_drop_prob > 0 and random.random() < options.ego_state_drop_prob
     if options.use_ego_state and not dropped:
         state = context["ego_state"]
         speed = float(state["speed_mps"])

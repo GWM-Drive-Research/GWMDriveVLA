@@ -71,3 +71,13 @@ The framework wrapper, strict checkpoint mapping, annotation packing and
 optimizer hooks are new integration code. The decode action space is kept
 outside the network state_dict, retaining original neural checkpoint names.
 No LLaMA-Factory or private data module is imported by this runtime.
+
+RSVLATrainer supports the selected source recipes' gradient accumulation of 1
+only. Larger values are rejected explicitly: HF's token-count loss-kwargs and
+streaming window behavior cannot be replaced with a generic mean-tail rule.
+Shared opt-in replay supports separately tested partial accumulation for other
+callers; that does not assert RSVLA source parity for unsupported accumulation.
+The original query wrapper inherits supports_gradient_checkpointing=False.
+LLaMA-Factory's preparation therefore does not enable it despite its generic
+default request. AUXILIARY.gradient_checkpointing=true is rejected instead of
+enabling an unverified inner-Qwen-only extension; false preserves source behavior.

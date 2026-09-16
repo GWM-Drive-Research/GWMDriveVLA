@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from cwmdrivevla.utils.config import model_config
+from cwmdrivevla.utils.config import model_config, to_plain_mapping
 from .native.configs import (QwenLoadConfig, MVConfig, SceneConfig, DepthConfig,
     ActionExpertConfig, CascadeExpertConfig, QueryHeadConfig, LDHeadConfig, SeqMVModelConfig)
 from .rendering import HistoryOptions, HISTORY_SELECTION
@@ -51,6 +51,8 @@ class RSVLAConfig:
 
 def _lower(value):
     if isinstance(value, dict):
+        if len({str(k).lower() for k in value}) != len(value):
+            raise ValueError("RSVLA configuration has a duplicate case-normalized key collision")
         return {str(k).lower(): _lower(v) for k,v in value.items()}
     if isinstance(value, list):
         return [_lower(v) for v in value]
@@ -69,7 +71,11 @@ def _asset(root, value, name, *, directory=False):
 
 
 def compile_config(config, *, device=None):
+    _lower(to_plain_mapping(config))  # Check collisions before shared normalization.
     cfg = model_config(config)
+    unknown = set(cfg)-{"NAME","ASSET_ROOT","BACKBONE_PATH","CHECKPOINT","ACTION_SPACE_CONFIG","CONFIG"}
+    if unknown:
+        raise ValueError(f"Unsupported RSVLA model options: {sorted(unknown)}")
     root = _asset(Path.cwd(), cfg.get("ASSET_ROOT"), "ASSET_ROOT", directory=True)
     backbone = _asset(root, cfg.get("BACKBONE_PATH"), "BACKBONE_PATH", directory=True)
     action_path = _asset(root, cfg.get("ACTION_SPACE_CONFIG"), "ACTION_SPACE_CONFIG")
@@ -79,7 +85,9 @@ def compile_config(config, *, device=None):
     action = validate_action_space_config(document.get("action_space_cfg"))
     raw = _lower(cfg.get("CONFIG", {}))
     allowed = {"qwen", "mv", "scene", "depth", "action", "cascade", "query_head", "ld_head", "history", "image", "auxiliary"}
-    if not isinstance(raw, dict) or set(raw) - allowed:
+    if not isinstance(raw, dict):
+        raise ValueError("RSVLA CONFIG must be a mapping")
+    if set(raw) - allowed:
         raise ValueError(f"Unsupported RSVLA CONFIG sections: {set(raw) - allowed}")
     qwen = dict(raw.get("qwen", {}))
     if "model_name_or_path" in qwen and _asset(root, qwen.pop("model_name_or_path"), "QWEN.model_name_or_path", directory=True) != backbone:
@@ -121,16 +129,17 @@ def compile_config(config, *, device=None):
         raise ValueError("Only ordinary full finetuning is supported")
     if auxiliary.freeze_language_model:
         raise ValueError("freeze_language_model is unsupported; use QWEN.freeze_qwen")
+    if auxiliary.gradient_checkpointing:
+        raise ValueError("AUXILIARY.gradient_checkpointing=true is unsupported: the source query wrapper "
+                         "does not support gradient checkpointing; preserve its effective false default")
     if native.query_head.chunk_size != action["n_waypoints"] or native.query_head.action_dim != 2:
         raise ValueError("Query horizon/action dimension must match action_space_cfg")
-    if min(native.mv.mv_num_cameras, native.scene.mv_num_scene_tokens, native.query_head.num_queries) <= 0:
-        raise ValueError("Camera/scene/query counts must be positive")
     history = dict(raw.get("history", {}))
     prompt_fields = {field.name for field in fields(HistoryOptions)}
     unknown = set(history) - prompt_fields - set(HISTORY_SELECTION) - {"enable", "view_order"}
     if unknown:
         raise ValueError(f"Unsupported CONFIG.HISTORY fields: {sorted(unknown)}")
-    HistoryOptions(**{k:v for k,v in history.items() if k in prompt_fields})
+    history_options = HistoryOptions(**{k:v for k,v in history.items() if k in prompt_fields})
     from .image_load_resize import normalize_image_load_scale, normalize_image_min_pixels, resolve_image_load_resample
     normalize_image_load_scale(image.image_load_scale)
     normalize_image_min_pixels(image.image_min_pixels)
@@ -151,11 +160,16 @@ def compile_config(config, *, device=None):
     missing = [name for name in required if not (backbone/name).is_file()]
     if missing or not any((backbone/name).is_file() for name in ("model.safetensors", "model.safetensors.index.json", "pytorch_model.bin", "pytorch_model.bin.index.json")):
         raise ValueError(f"BACKBONE_PATH lacks complete pretrained assets: {missing or 'weights'}")
+    from .validation import validate_native, validate_scalars, validate_backbone_assets
+    validate_backbone_assets(backbone)
+    validate_native(native,auxiliary,json.loads((backbone/"config.json").read_text(encoding="utf-8")))
+    validate_scalars(image,"image")
+    validate_scalars(history_options,"history")
     if auxiliary.enable_alpamayo_future_traj_tokens and not isinstance(document.get("traj_tokenizer_cfg", {}).get("num_bins"), int):
         raise ValueError("Trajectory tokenizer extension requires traj_tokenizer_cfg.num_bins")
     digest = hashlib.sha256(json.dumps(raw, sort_keys=True).encode())
     digest.update(action_path.read_bytes())
-    for name in (*required, *processor_files, "tokenizer.json", "chat_template.jinja", "chat_template.json"):
+    for name in (*required, *processor_files, "tokenizer.json", "vocab.json", "merges.txt", "chat_template.jinja", "chat_template.json"):
         if (backbone/name).is_file():
             digest.update(name.encode() + (backbone/name).read_bytes())
     return RSVLAConfig(native, history, image, auxiliary, backbone, checkpoint, action_path, document,

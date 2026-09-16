@@ -55,8 +55,13 @@ def seed_worker(worker_id: int) -> None:
 
 def seed_runtime(config, *, rank: int = 0, world_size: int = 1) -> dict:
     seed = experiment_seed(config)
+    value = normalized_config(config)
+    replay_requested = value.get("TRAINER",{}).get("EXACT_REPLAY",
+        str(value.get("MODEL",{}).get("NAME","")).lower() == "rsvla")
+    replay = ({"exact_resume_requested":True,"exact_resume_supported":False,
+               "replay_validation":"pending_trainer_validation"} if replay_requested else {})
     if seed is None:
-        return {"applied": False, "reason": "RUN.SEED is unset"}
+        return {"applied": False, "reason": "RUN.SEED is unset", **replay}
     effective = rank_seed(seed, rank)
     if (
         isinstance(world_size, bool)
@@ -84,6 +89,7 @@ def seed_runtime(config, *, rank: int = 0, world_size: int = 1) -> dict:
         "worker_policy": "torch.initial_seed() % 2**32 for Python and NumPy",
         "sample_id_invariant": False,
         "exact_resume_supported": False,
+        **replay,
         "backend": {
             "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
             "cudnn_deterministic": torch.backends.cudnn.deterministic,

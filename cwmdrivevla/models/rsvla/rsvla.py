@@ -84,11 +84,6 @@ class RSVLAModel(BaseModel):
             merger.requires_grad_(False)
         if options.freeze_language_model:
             raise ValueError("freeze_language_model is unsupported for the archived Qwen3 registry; use QWEN.freeze_qwen")
-        if options.gradient_checkpointing:
-            qwen = self.seqmv_model.qwen
-            qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant":True})
-            qwen.enable_input_require_grads()
-            qwen.config.use_cache = False
 
     def forward(self, batch):
         inputs = {key:value for key,value in batch.items() if key != "decode_context"}

@@ -1,11 +1,15 @@
 """Exact replay must continue distinct stochastic inputs, not restart an epoch."""
 
 import random
+import multiprocessing as mp
+import socket
+from pathlib import Path
 
 import numpy as np
 import pytest
 import torch
 from torch.utils.data import DataLoader, Dataset
+import torch.distributed as dist
 
 from cwmdrivevla.engine.contracts import LossResult
 from cwmdrivevla.engine.trainer import BaseTrainer
@@ -80,6 +84,31 @@ def test_replay_rejects_worker_rng_without_state_protocol():
         trainer(workers=1)
 
 
+def test_replay_metadata_only_claims_validated_opt_in_support(tmp_path):
+    from cwmdrivevla.utils.randomness import seed_runtime
+    config = {"MODEL":{"NAME":"rsvla"},"RUN":{"SEED":5}}
+    requested = seed_runtime(config)
+    assert requested["exact_resume_requested"] is True
+    assert requested["exact_resume_supported"] is False
+    assert requested["replay_validation"] == "pending_trainer_validation"
+    active = trainer()
+    metadata = active.replay_metadata()
+    assert metadata["exact_resume_supported"] is True
+    assert metadata["replay_validation"] == "validated"
+    assert metadata["replay_state_version"] == 2
+    assert len(metadata["replay_settings_sha256"]) == 64
+    assert "sample_ids" not in str(metadata) and "generated-v1" not in str(metadata)
+    path = active.save_checkpoint(tmp_path/"active.pt")
+    assert torch.load(path,weights_only=True)["replay_metadata"] == metadata
+    legacy = trainer(replay=False)
+    assert legacy.replay_metadata() == {}
+    path = legacy.save_checkpoint(tmp_path/"legacy.pt")
+    assert "replay_metadata" not in torch.load(path,weights_only=True)
+    evaluation = BaseTrainer({"TRAINER":{"EXACT_REPLAY":True}},model=StochasticModel(),
+                             device="cpu",eval_loader=[])
+    assert evaluation.replay_metadata() == {}
+
+
 def test_replay_rejects_data_identity_mismatch(tmp_path):
     source = trainer()
     source.train(max_steps=1)
@@ -146,3 +175,102 @@ def test_native_mixing_replays_across_variable_length_epochs(tmp_path):
     changed.train_loader.sampler.probabilities = np.array([.5,.5])
     with pytest.raises(ValueError,match="replay.*settings|replay.*identity"):
         changed.load_checkpoint(path)
+
+
+class ScheduledTrainer(BaseTrainer):
+    def build_scheduler(self):
+        return torch.optim.lr_scheduler.LambdaLR(self.optimizer,lambda step: max(0.,1-step/8))
+
+
+def scheduled_trainer(distributed=None):
+    dataset = BucketDataset() if distributed else StochasticDataset()
+    sampler = None
+    if distributed:
+        sampler = torch.utils.data.DistributedSampler(dataset,num_replicas=2,
+            rank=distributed.rank,shuffle=True,seed=13,drop_last=True)
+    return ScheduledTrainer({"TRAINER":{"EXACT_REPLAY":True,"REPLAY_DATA_ID":"partial-v1",
+        "GRADIENT_ACCUMULATION_STEPS":2,"FLUSH_PARTIAL_ACCUMULATION":False},
+        "OPTIMIZATION":{"NAME":"AdamW","LR":.01}},model=StochasticModel(),device="cpu",
+        distributed=distributed, train_loader=DataLoader(dataset,batch_size=1,sampler=sampler,
+            generator=torch.Generator().manual_seed(51)))
+
+
+def assert_partial_replay(tmp_path, distributed=None):
+    rank = distributed.rank if distributed else 0
+    def local_seed():
+        random.seed(100+rank)
+        np.random.seed(100+rank)
+        torch.manual_seed(100+rank)
+    local_seed()
+    continuous = scheduled_trainer(distributed)
+    continuous.train(epochs=3)
+    expected = continuous.model.weight.detach().clone()
+    expected_gradient = continuous.model.weight.grad.clone()
+    expected_rng = (random.random(),np.random.rand(),torch.rand(()))
+    local_seed()
+    interrupted = scheduled_trainer(distributed)
+    interrupted.config["TRAINER"].update(CHECKPOINT_EVERY_STEPS=1,CHECKPOINT_DIR=str(tmp_path))
+    interrupted.train(epochs=1)
+    assert (tmp_path/"checkpoint_latest.pt").is_file()
+    assert interrupted._pending_micro_steps == 1
+    path = interrupted.save_checkpoint(tmp_path/"checkpoint.pt")
+    if distributed:
+        dist.barrier()
+    random.random()
+    np.random.rand(19)
+    torch.rand(21)
+    resumed = scheduled_trainer(distributed)
+    resumed.load_checkpoint(path)
+    resumed.train(epochs=3)
+    torch.testing.assert_close(resumed.model.weight,expected,rtol=0,atol=0)
+    torch.testing.assert_close(resumed.model.weight.grad,expected_gradient,rtol=1e-6,atol=1e-7)
+    assert resumed.schedulers[0].state_dict() == continuous.schedulers[0].state_dict()
+    assert resumed.optimizer.param_groups[0]["lr"] == continuous.optimizer.param_groups[0]["lr"]
+    assert resumed.micro_step == continuous.micro_step == 9
+    for key,value in continuous.optimizer.state[continuous.model.weight].items():
+        torch.testing.assert_close(resumed.optimizer.state[resumed.model.weight][key],value,rtol=0,atol=0)
+    assert random.random() == expected_rng[0]
+    assert np.random.rand() == expected_rng[1]
+    assert torch.equal(torch.rand(()),expected_rng[2])
+
+
+def test_resume_preserves_partial_accumulation_adamw_scheduler_and_rng(tmp_path):
+    assert_partial_replay(tmp_path)
+
+
+def _replay_worker(rank,port,output,queue):
+    try:
+        from datetime import timedelta
+        from cwmdrivevla.engine.distributed import DistributedContext
+        dist.init_process_group("gloo",init_method=f"tcp://127.0.0.1:{port}",rank=rank,
+                                world_size=2,timeout=timedelta(seconds=35))
+        context = DistributedContext(True,rank,2,rank,torch.device("cpu"),"gloo")
+        assert_partial_replay(Path(output),context)
+        queue.put({"rank":rank})
+    except Exception as exc:
+        import traceback
+        queue.put({"rank":rank,"error":traceback.format_exc()})
+    finally:
+        if dist.is_initialized():
+            dist.destroy_process_group()
+
+
+@pytest.mark.skipif(not dist.is_available() or not dist.is_gloo_available(),reason="Gloo unavailable")
+def test_two_rank_replay_keeps_rank_local_rng_and_partial_gradients(tmp_path):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        port = sock.getsockname()[1]
+    context = mp.get_context("spawn")
+    queue = context.Queue()
+    processes = [context.Process(target=_replay_worker,args=(rank,port,str(tmp_path),queue)) for rank in range(2)]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=45)
+    for process in processes:
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+        assert process.exitcode == 0
+    results = [queue.get(timeout=5) for _ in range(2)]
+    assert not [result for result in results if "error" in result],results

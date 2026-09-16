@@ -1,7 +1,6 @@
 """Canonical-to-native RSVLA input boundary; training labels never enter inference."""
 from __future__ import annotations
 
-from dataclasses import asdict
 import hashlib
 import math
 from types import SimpleNamespace
@@ -86,6 +85,12 @@ class RSVLAProcessor(BaseProcessor):
 
     def _one(self, sample, training):
         context = sample["meta"]["native_input"]
+        render = context.get("render_config",{})
+        action = self.compiled.action_document["action_space_cfg"]
+        if render.get("horizon_n_future") != self.compiled.native.query_head.chunk_size:
+            raise ValueError("Native input horizon differs from configured action horizon")
+        if render.get("native_interval_seconds") != action["dt"]:
+            raise ValueError("Native input interval differs from action-space integration interval")
         system, human = render_input(context, self.compiled.history, format_note=self.format_note, training=training)
         _, original_human = render_input(context, self.compiled.history, format_note=self.format_note, training=False)
         cfg = self.compiled.native
@@ -140,8 +145,12 @@ class RSVLAProcessor(BaseProcessor):
                 raise ValueError("Native raw goal fallback exceeds configured category count; V3 mapping is unavailable")
             result["navi_goal"] = torch.tensor(goal,dtype=torch.long)
             result["navi_dist"] = torch.tensor(float(navi.get("distance_remain",0.)),dtype=torch.float32)
+            if not torch.isfinite(result["navi_dist"]):
+                raise ValueError("Native navigation distance must be finite")
         decode = {"human_text":original_human}
-        if "speed_mps" in context:
+        if context.get("speed_mps") is not None:
+            if not math.isfinite(float(context["speed_mps"])):
+                raise ValueError("Native decode speed_mps must be finite")
             decode["speed_mps"] = context["speed_mps"]
         result["decode_context"] = decode
         return result
@@ -150,6 +159,8 @@ class RSVLAProcessor(BaseProcessor):
         samples = list(canonical_batch) if isinstance(canonical_batch,(list,tuple)) else unbatch_canonical(canonical_batch)
         if not samples:
             raise ValueError("RSVLA requires a nonempty batch")
+        if len({len(sample["meta"]["native_input"]["image_paths"]) for sample in samples}) != 1:
+            raise ValueError("Native batch splitting requires equal image counts per sample")
         from .supervision import calibration_batch, optional_targets
         calibration = calibration_batch(samples,self.compiled.native)
         supervision = optional_targets(samples,self.compiled.native) if training else {}
