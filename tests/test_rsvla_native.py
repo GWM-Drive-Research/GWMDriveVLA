@@ -38,12 +38,38 @@ def _install_einops_import_stub() -> set[str]:
 
 @pytest.fixture(scope="module", autouse=True)
 def _isolate_local_action_import_support():
-    initial_modules = set(sys.modules)
+    initial_modules = dict(sys.modules)
+    initial_parent_attrs = {
+        name: dict(module.__dict__)
+        for name, module in initial_modules.items()
+        if name == "cwmdrivevla.models"
+        or name.startswith("cwmdrivevla.models.rsvla")
+    }
     stub_names = _install_einops_import_stub()
     yield
-    for name in set(sys.modules).difference(initial_modules):
-        if name.startswith("cwmdrivevla.models.rsvla"):
-            sys.modules.pop(name, None)
+    new_rsvla_modules = sorted(
+        (
+            name
+            for name in set(sys.modules).difference(initial_modules)
+            if name.startswith("cwmdrivevla.models.rsvla")
+        ),
+        key=lambda name: name.count("."),
+        reverse=True,
+    )
+    missing = object()
+    for name in new_rsvla_modules:
+        module = sys.modules.get(name)
+        parent_name, _, child_name = name.rpartition(".")
+        parent = sys.modules.get(parent_name)
+        if parent is not None and getattr(parent, child_name, missing) is module:
+            previous = initial_parent_attrs.get(parent_name, {}).get(
+                child_name, missing
+            )
+            if previous is missing:
+                delattr(parent, child_name)
+            else:
+                setattr(parent, child_name, previous)
+        sys.modules.pop(name, None)
     for name in stub_names:
         sys.modules.pop(name, None)
 
@@ -100,6 +126,52 @@ def _run_stubbed_neural_subprocess(body: str) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert not result.stdout.strip(), result.stdout
     assert not result.stderr.strip(), result.stderr
+
+
+def test_action_import_teardown_removes_stale_parent_package_attribute():
+    _run_stubbed_neural_subprocess(
+        r'''
+import importlib.util
+from pathlib import Path
+
+from cwmdrivevla import models
+
+sys.modules["einops"].__spec__ = importlib.util.spec_from_loader(
+    "einops", loader=None, is_package=True
+)
+sentinel = object()
+models._rsvla_fixture_sentinel = sentinel
+assert "cwmdrivevla.models.rsvla" not in sys.modules
+assert not hasattr(models, "rsvla"), "probe started with an rsvla package attribute"
+
+test_path = Path.cwd() / "tests" / "test_rsvla_native.py"
+spec = importlib.util.spec_from_file_location("_rsvla_fixture_probe", test_path)
+test_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(test_module)
+fixture_run = (
+    test_module._isolate_local_action_import_support.__pytest_wrapped__.obj()
+)
+next(fixture_run)
+from cwmdrivevla.models import rsvla as stubbed_rsvla
+stubbed_builder = stubbed_rsvla.build_action_space
+
+try:
+    next(fixture_run)
+except StopIteration:
+    pass
+else:
+    raise AssertionError("fixture teardown did not finish")
+
+assert "cwmdrivevla.models.rsvla" not in sys.modules
+assert not hasattr(models, "rsvla"), "teardown left the stale rsvla package attribute"
+assert sys.modules["cwmdrivevla.models"] is models
+assert models._rsvla_fixture_sentinel is sentinel
+
+from cwmdrivevla.models import rsvla as fresh_rsvla
+assert fresh_rsvla is not stubbed_rsvla
+assert fresh_rsvla.build_action_space is not stubbed_builder
+'''
+    )
 
 
 _REFERENCE_RELATIVE = Path(
