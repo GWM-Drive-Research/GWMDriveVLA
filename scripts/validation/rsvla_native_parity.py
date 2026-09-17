@@ -28,6 +28,14 @@ from typing import Optional
 import torch
 
 
+def require_assertions():
+    """Never produce acceptance evidence with Python's assertion gates disabled."""
+    if not __debug__:
+        raise RuntimeError(
+            "RSVLA acceptance requires Python assertions; remove -O/-OO and unset PYTHONOPTIMIZE"
+        )
+
+
 class ParityReport:
     """Strict recursive comparator; persist the failing gate before raising."""
 
@@ -35,6 +43,7 @@ class ParityReport:
         self.results = {}
 
     def compare(self, gate, actual, expected):
+        require_assertions()
         result = {
             "passed": False,
             "max_abs": 0.0,
@@ -789,6 +798,7 @@ def metric_parity(reference_root, report):
 
 
 def main(argv=None):
+    require_assertions()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference-root", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)

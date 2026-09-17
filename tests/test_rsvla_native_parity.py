@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 import torch
@@ -105,3 +108,57 @@ def test_cli_duplicate_check_accepts_the_real_provider_rejection(tmp_path):
                     "--eval-config", str(tmp_path / "protocol.yaml"), "--predictions", str(predictions),
                     "--output-dir", str(tmp_path / "invalid")], tmp_path / "duplicate.log", [],
                    expected_error=("duplicate sample_id", "duplicate ground-truth sample_id"))
+
+
+@pytest.mark.parametrize("optimization", ["flag", "environment"])
+@pytest.mark.parametrize("target", ["native_entrypoint", "cli_entrypoint", "comparator", "execute"])
+def test_optimized_python_refuses_acceptance_before_work(tmp_path, optimization, target):
+    root = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment.pop("PYTHONOPTIMIZE", None)
+    command = [sys.executable]
+    if optimization == "flag":
+        command.append("-O")
+    else:
+        environment["PYTHONOPTIMIZE"] = "1"
+    log_path = tmp_path / "unexpected-command.log"
+    if target.endswith("entrypoint"):
+        script = "rsvla_native_parity" if target == "native_entrypoint" else "rsvla_cli_acceptance"
+        command += [str(root / f"scripts/validation/{script}.py"), "--help"]
+    elif target == "comparator":
+        command += ["-c", "from scripts.validation.rsvla_native_parity import ParityReport; "
+                    "report = ParityReport(); report.compare('corruption', [1.0, 2.125], [1.0, 2.0]); "
+                    "print(report.results)"]
+    else:
+        command += ["-c", "import sys; from pathlib import Path; "
+                    "from scripts.validation.rsvla_cli_acceptance import execute; "
+                    f"execute([sys.executable, '-c', 'pass'], Path({str(log_path)!r}), [], "
+                    "expected_error='duplicate sample_id')"]
+    result = subprocess.run(command, cwd=root, env=environment, capture_output=True, text=True)
+    assert result.returncode != 0, result.stdout
+    assert "requires Python assertions" in result.stderr
+    assert "PYTHONOPTIMIZE" in result.stderr
+    assert not log_path.exists()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("script", ["rsvla_native_parity", "rsvla_cli_acceptance"])
+def test_normal_python_acceptance_entrypoint_help_remains_available(script):
+    root = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment.pop("PYTHONOPTIMIZE", None)
+    result = subprocess.run([sys.executable, str(root / f"scripts/validation/{script}.py"), "--help"],
+                            cwd=root, env=environment, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "--output-dir" in result.stdout
+
+
+@pytest.mark.parametrize("code,expected_error,message", [
+    ("pass", "duplicate sample_id", "unexpectedly accepted"),
+    ("raise SystemExit('unrelated')", "duplicate sample_id", "Wrong rejection"),
+    ("raise SystemExit('failed')", None, "Public command failed"),
+])
+def test_normal_cli_execute_preserves_strict_exit_and_error_checks(tmp_path, code, expected_error, message):
+    with pytest.raises(AssertionError, match=message):
+        tool("rsvla_cli_acceptance").execute([sys.executable, "-c", code],
+                                              tmp_path / "command.log", [], expected_error=expected_error)

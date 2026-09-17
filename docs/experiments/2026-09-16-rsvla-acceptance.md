@@ -78,6 +78,16 @@ All numerical tolerances are `rtol=0, atol=0`. The recursive checker rejects
 shape/dtype/None-mask/key mismatches and nonfinite values, and records maximum
 absolute error, observed tensor dtypes and tensor counts for every gate.
 
+Run both acceptance tools with ordinary Python, without `-O`, `-OO` or a
+nonzero `PYTHONOPTIMIZE`. Their assertion-based gates require normal mode.
+Both entrypoints, the reusable comparator and the callable CLI subprocess gate
+explicitly reject optimized execution before acceptance work or output creation.
+Review reproduced a false pass under optimization before this guard was added;
+the recorded normal-mode numerical and lifecycle results are unaffected.
+Subprocess regressions cover `-O` and `PYTHONOPTIMIZE=1`, including corrupted
+values and a successful child command where rejection was required. Normal-mode
+corruption, subprocess exit and specific rejection-message checks remain strict.
+
 1. Initial state is compared **before** copying state, using seed 17. Random
    backbone creation uses seed 4. Inner input/output embeddings remain tied;
    the wrapper compatibility head and entire vision tower are frozen.

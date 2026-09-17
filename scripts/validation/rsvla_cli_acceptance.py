@@ -27,6 +27,7 @@ from scripts.validation.rsvla_native_parity import (
     digest,
     fixture,
     model_config,
+    require_assertions,
     write_json,
 )
 
@@ -197,6 +198,7 @@ def prepare_case(output, dataset, backbone, action_config, *, bf16=False):
 
 
 def execute(command, log_path, commands, *, expected_error=None):
+    require_assertions()
     environment = os.environ.copy()
     environment.pop("VISION_SHAPE_LOG", None)
     commands.append(command)
@@ -306,6 +308,7 @@ def run_case(root, output, report, commands):
 
 
 def main(argv=None):
+    require_assertions()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--backbone-path", type=Path, required=True)
