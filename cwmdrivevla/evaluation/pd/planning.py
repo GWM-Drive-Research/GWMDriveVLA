@@ -302,9 +302,15 @@ class RSVLAPlanningEvaluator(ProtocolEvaluator):
         if not isinstance(decode, Mapping) or not isinstance(decode.get("native_input"), Mapping):
             raise ValueError(f"sample {sample_id!r} ground truth lacks decode_context")
         present = decode.get("speed_mps_present")
+        # Canonical collation/unbatching turns Python scalars into NumPy scalars.
+        # Restore their scalar type without coercing integer/string flags to bool.
+        if isinstance(present, np.generic):
+            present = present.item()
         if not isinstance(present, bool):
             raise ValueError(f"sample {sample_id!r} decode speed presence must be explicit")
         speed = decode.get("speed_mps")
+        if isinstance(speed, np.generic):
+            speed = speed.item()
         use_speed = speed is not None
         if use_speed:
             if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not math.isfinite(float(speed)):

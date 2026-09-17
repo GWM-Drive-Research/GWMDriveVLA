@@ -280,6 +280,40 @@ def test_native_protocol_scores_action_reconstructed_gt_not_raw_xy(tmp_path):
     assert all(np.isfinite(value) for value in metrics.values())
 
 
+@pytest.mark.parametrize("speed,present", [(0.0, True), (2.0, True), (None, False)])
+def test_batch_collected_ground_truth_keeps_strict_decode_scalars(tmp_path, speed, present):
+    """Public online scoring must accept NumPy scalars produced by canonical collation."""
+    from cwmdrivevla.datasets.collate import canonical_collate
+    from cwmdrivevla.engine.batch import unbatch_canonical
+    from cwmdrivevla.models.rsvla.action_space import action_space_fingerprint
+
+    action_path = _action_config(tmp_path / "action.json")
+    source = _planning_source(speed=speed, source_speed=speed, speed_present=present)
+    offline = _provider(source)
+    sample = {"meta": {"sample_id": "one"}, "sensors": {}, "ego": {},
+              "navigation": {}, "features": {},
+              "targets": {"planning": offline.get("one", "planning")}}
+    samples = unbatch_canonical(canonical_collate([sample]))
+    flag = samples[0]["targets"]["planning"]["source"]["decode_context"]["speed_mps_present"]
+    assert isinstance(flag, np.bool_)
+    fingerprint = action_space_fingerprint(json.loads(action_path.read_text())["action_space_cfg"])
+    prediction = _prediction(speed=2.0 if speed is None else speed, fingerprint=fingerprint)
+    expected = build_evaluator(_eval_config(action_path), ground_truth=offline).evaluate([prediction])
+    actual = build_evaluator(_eval_config(action_path),
+        ground_truth=DatasetGroundTruthProvider(samples)).evaluate([prediction])
+    assert actual == expected
+
+
+@pytest.mark.parametrize("flag", [0, 1, "true", np.int64(1)])
+def test_decode_presence_does_not_accept_nonboolean_flags(tmp_path, flag):
+    source = _planning_source()
+    source["decode_context"]["speed_mps_present"] = flag
+    suite = build_evaluator(_eval_config(_action_config(tmp_path / "action.json")),
+                            ground_truth=_provider(source))
+    with pytest.raises(ValueError, match="presence must be explicit"):
+        suite.evaluate([_prediction()])
+
+
 @pytest.mark.parametrize("source, message", [
     (_planning_source(speed=2.0, source_speed=3.0), "speed"),
     (_planning_source(source_history="Historical Trajectory: [(-9.000, 0.000), (0.000, 0.000)]"), "history"),
