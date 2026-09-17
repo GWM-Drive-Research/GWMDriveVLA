@@ -466,13 +466,14 @@ def test_rsvla_scoring_extra_declares_native_action_dependencies():
         from pip._vendor import tomli as tomllib
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     dependencies = project["project"]["optional-dependencies"]["rsvla"]
-    assert dependencies == ["torch>=2", "einops==0.8.2"]
+    assert dependencies == ["torch>=2", "einops==0.8.2", "scipy>=1.11"]
     ci_dependencies = {
         line.strip()
         for line in (ROOT / "requirements-ci.txt").read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     }
     assert "einops==0.8.2" in ci_dependencies
+    assert "scipy==1.15.3" in ci_dependencies
 
 
 def test_public_protocol_configs_select_dataset_ground_truth():

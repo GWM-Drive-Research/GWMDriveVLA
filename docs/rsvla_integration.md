@@ -59,6 +59,9 @@ untracked override such as `local.yaml`:
 python -m pip install -e ".[rsvla]"
 ```
 
+The `rsvla` extra installs Torch, einops, and SciPy for the native action-space
+decoder used by standalone scoring.
+
 ```yaml
 MODEL:
   ASSET_ROOT: /local/rsvla-assets
