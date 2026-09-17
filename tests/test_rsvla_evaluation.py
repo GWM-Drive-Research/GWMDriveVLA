@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import json
 import ast
+import importlib
 import os
+import subprocess
+import sys
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -115,7 +119,8 @@ def test_sub_interval_plan_seconds_are_rejected_instead_of_indexing_from_end():
         summarize_native_samples([_sample([1, 2])], interval=0.5, plan_seconds=[0.1])
 
 
-def test_metric_primitives_match_independent_random_numpy_oracle():
+def test_metric_primitives_match_independent_random_torch_oracle():
+    import torch
     from cwmdrivevla.evaluation.pd.planning import (
         compute_l2_per_step, compute_min_ade, compute_min_ade_at_horizon,
     )
@@ -123,11 +128,21 @@ def test_metric_primitives_match_independent_random_numpy_oracle():
     for _ in range(20):
         prediction = rng.normal(size=(3, 64, 2)).astype(np.float32)
         target = rng.normal(size=(64, 2)).astype(np.float32)
-        distances = np.linalg.norm(prediction - target[None], axis=-1)
-        np.testing.assert_allclose(compute_l2_per_step(prediction[0], target), distances[0])
-        assert compute_min_ade(prediction, target) == pytest.approx(distances.mean(axis=1).min())
-        assert compute_min_ade_at_horizon(prediction, target, horizon_steps=30) == pytest.approx(
-            distances[:, :30].mean(axis=1).min()
+        prediction_t = torch.from_numpy(prediction)
+        target_t = torch.from_numpy(target)
+        distances = torch.linalg.norm(
+            prediction_t - target_t.unsqueeze(0), dim=-1
+        )
+        np.testing.assert_array_equal(
+            compute_l2_per_step(prediction[0], target), distances[0].numpy()
+        )
+        assert compute_min_ade(prediction, target) == float(
+            distances.mean(dim=1).min().item()
+        )
+        assert compute_min_ade_at_horizon(
+            prediction, target, horizon_steps=30
+        ) == float(
+            distances[:, :30].mean(dim=1).min().item()
         )
     assert compute_min_ade_at_horizon(
         np.zeros((1, 20, 2)), np.zeros((20, 2)), horizon_steps=30
@@ -166,15 +181,17 @@ def test_controlled_original_metric_functions_match_random_fixtures():
         target = torch.randn((64, 2), generator=generator)
         prediction_actions = torch.randn((64, 2), generator=generator)
         target_actions = torch.randn((64, 2), generator=generator)
-        np.testing.assert_allclose(
+        np.testing.assert_array_equal(
             compute_l2_per_step(prediction[0], target),
             namespace["compute_l2_per_step"](prediction[0], target).numpy(),
         )
-        assert compute_min_ade(prediction, target) == pytest.approx(
-            namespace["compute_min_ade"](prediction, target)
+        assert compute_min_ade(prediction, target) == namespace["compute_min_ade"](
+            prediction, target
         )
-        assert compute_min_ade_at_horizon(prediction, target, horizon_steps=30) == pytest.approx(
-            namespace["compute_min_ade_at_horizon"](prediction, target, horizon_steps=30)
+        assert compute_min_ade_at_horizon(
+            prediction, target, horizon_steps=30
+        ) == namespace["compute_min_ade_at_horizon"](
+            prediction, target, horizon_steps=30
         )
         source_l2 += namespace["compute_l2_per_step"](prediction[0], target)
         source_minade += namespace["compute_min_ade"](prediction, target)
@@ -195,7 +212,7 @@ def test_controlled_original_metric_functions_match_random_fixtures():
     translated = summarize_native_samples(samples, interval=0.1)["overall"]
     for name in ("l2_1s", "l2_2s", "l2_3s", "l2_all", "l2_avg123",
                  "minade", "minade_3s", "minade_6p4s", "action_mse"):
-        assert translated[name] == pytest.approx(source[name], rel=1e-6, abs=1e-7)
+        assert translated[name] == source[name]
 
 
 def _planning_source(*, speed=2.0, source_speed=2.0, source_history=None, speed_present=True):
@@ -295,6 +312,97 @@ def test_native_gt_without_source_speed_uses_history_fallback(tmp_path):
     assert metrics["planning/rsvla@1/l2_all"] < 0.01
 
 
+@pytest.mark.parametrize("speed_mps", [3.25, None])
+def test_native_gt_curved_accelerating_decode_matches_bound_action_space(
+    tmp_path, speed_mps,
+):
+    import torch
+    from cwmdrivevla.models.rsvla.action_space import (
+        action_space_fingerprint,
+    )
+    from cwmdrivevla.models.rsvla.decoding import history_to_tensors
+
+    action_path = _action_config(tmp_path / "action.json")
+    action_config = json.loads(action_path.read_text())["action_space_cfg"]
+    actions = np.asarray([
+        [0.20, -0.10], [0.05, 0.25], [-0.15, 0.30],
+        [0.40, -0.20], [-0.25, 0.15], [0.10, -0.05],
+    ], dtype=np.float32)
+    source = _planning_source(
+        speed=speed_mps, source_speed=speed_mps, speed_present=True,
+    )
+    source["waypoints_unicycle"] = actions.tolist()
+    human = source["decode_context"]["native_input"]["conversations"][0]["value"]
+    history_xyz, history_rot = history_to_tensors(human)
+    explicit_speed = (
+        None if speed_mps is None else torch.tensor([speed_mps], dtype=torch.float32)
+    )
+    source_root = os.environ.get("RSVLA_SOURCE_ROOT")
+    if not source_root:
+        pytest.skip("Optional source decoder oracle requires RSVLA_SOURCE_ROOT")
+    archive_python_root = str(Path(source_root) / "alpamayo_utils")
+    sys.path.insert(0, archive_python_root)
+    try:
+        reference_module = importlib.import_module(
+            "alpamayo_r1.action_space.unicycle_accel_curvature"
+        )
+    finally:
+        sys.path.remove(archive_python_root)
+    kwargs = {key: value for key, value in action_config.items() if key != "_target_"}
+    reference = reference_module.UnicycleAccelCurvatureActionSpace(**kwargs)
+    t0_states = None if explicit_speed is None else {"v": explicit_speed}
+    expected_xyz, _ = reference.action_to_traj(
+        torch.from_numpy(actions).unsqueeze(0),
+        history_xyz,
+        history_rot,
+        t0_states=t0_states,
+    )
+    expected = expected_xyz[0, :, :2].numpy()
+    prediction = _prediction(fingerprint=action_space_fingerprint(action_config))
+    prediction["predictions"]["planning"]["trajectory"] = expected
+    prediction["predictions"]["planning"]["native_actions"] = actions
+    suite = build_evaluator(
+        _eval_config(action_path), ground_truth=_provider(source)
+    )
+
+    metrics = suite.evaluate([prediction])
+
+    assert metrics["planning/rsvla@1/l2_all"] == 0.0
+    assert metrics["planning/rsvla@1/action_mse"] == 0.0
+
+
+def test_native_scoring_binding_imports_no_transformers_or_query_model(tmp_path):
+    action_path = _action_config(tmp_path / "action.json")
+    code = r"""
+import json
+import sys
+from pathlib import Path
+
+assert "transformers" not in sys.modules
+from cwmdrivevla.models.rsvla.action_space import build_action_space
+config = json.loads(Path(sys.argv[1]).read_text())["action_space_cfg"]
+space = build_action_space(config)
+assert space.get_action_space_dims() == (6, 2)
+assert not any(name == "transformers" or name.startswith("transformers.") for name in sys.modules)
+for forbidden in (
+    "cwmdrivevla.models.rsvla.rsvla",
+    "cwmdrivevla.models.rsvla.model",
+    "cwmdrivevla.models.rsvla.native.model_query",
+    "cwmdrivevla.models.rsvla.native.flex",
+):
+    assert forbidden not in sys.modules, forbidden
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(action_path)],
+        cwd=ROOT,
+        env=os.environ.copy(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_present_native_actions_with_wrong_horizon_are_rejected():
     from cwmdrivevla.evaluation.pd.planning import summarize_native_samples
     sample = _sample(
@@ -335,12 +443,36 @@ def test_public_recipes_parse_and_require_explicit_missing_assets():
         assert config["TRAINER"]["GRADIENT_ACCUMULATION_STEPS"] == 1
         assert config["TRAINER"]["AVERAGE_TOKENS_ACROSS_DEVICES"] is False
         assert config["DATALOADER"]["NUM_WORKERS"] == 0
+        if path.name.endswith("_train.yaml"):
+            from cwmdrivevla.utils.randomness import training_sampler_seed
+            assert config["RUN"]["SEED"] == 42
+            assert "SAMPLER_SEED" not in config["DATALOADER"]
+            assert training_sampler_seed(config) == 42
+            changed = deepcopy(config)
+            changed["RUN"]["SEED"] = 19
+            assert training_sampler_seed(changed) == 19
         if path.name.endswith("_eval.yaml"):
             assert config["DATALOADER"]["SHUFFLE"] is False
             assert config["DATALOADER"]["DROP_LAST"] is False
     from cwmdrivevla.models.rsvla.configuration import compile_config
     with pytest.raises(ValueError, match="ASSET_ROOT.*does not exist"):
         compile_config(yaml.safe_load(paths[0].read_text(encoding="utf-8")))
+
+
+def test_rsvla_scoring_extra_declares_native_action_dependencies():
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10
+        from pip._vendor import tomli as tomllib
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    dependencies = project["project"]["optional-dependencies"]["rsvla"]
+    assert dependencies == ["torch>=2", "einops==0.8.2"]
+    ci_dependencies = {
+        line.strip()
+        for line in (ROOT / "requirements-ci.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert "einops==0.8.2" in ci_dependencies
 
 
 def test_public_protocol_configs_select_dataset_ground_truth():

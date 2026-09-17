@@ -1,6 +1,6 @@
 # Source-effective P03 FF network/loss/mixing recipe. Shared exact replay uses
 # workers=0; source DeepSpeed/Liger/launcher orchestration is not implied.
-RUN: {MODE: train}
+RUN: {MODE: train, SEED: 42}
 DATA:
   NAME: thoru
   SPLIT: train
@@ -51,7 +51,6 @@ DATALOADER:
   NUM_WORKERS: 0
   SHUFFLE: true
   TRAIN_SAMPLER: rsvla_source
-  SAMPLER_SEED: 0
   DROP_LAST: true
   PIN_MEMORY: true
 MODEL:

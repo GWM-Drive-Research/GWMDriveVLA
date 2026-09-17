@@ -56,7 +56,7 @@ the release acceptance report publishes it. Keep all machine paths in an
 untracked override such as `local.yaml`:
 
 ```bash
-python -m pip install -e .
+python -m pip install -e ".[rsvla]"
 ```
 
 ```yaml
@@ -172,7 +172,9 @@ Exact replay is enabled for training. Supply an immutable
 `TRAINER.REPLAY_DATA_ID`, keep `NUM_WORKERS: 0`, and preserve physical
 source/shard order. The source recipes used four workers; zero workers is the
 intentional shared exact-replay boundary, not a claim of identical loader
-orchestration.
+orchestration. Both maintained train recipes set the source-default run seed
+42; the native sampler inherits `RUN.SEED`, so a CLI seed override controls
+model and data randomness together.
 
 ## Optional labels and unsupported routes
 

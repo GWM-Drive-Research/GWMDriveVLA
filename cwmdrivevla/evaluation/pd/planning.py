@@ -65,7 +65,10 @@ def compute_l2_per_step(prediction: Any, ground_truth: Any) -> np.ndarray:
     ground_truth = _trajectory(ground_truth, owner="ground truth")
     if prediction.shape != ground_truth.shape:
         raise ValueError("prediction and ground truth trajectories must have equal shape")
-    return np.linalg.norm(prediction - ground_truth, axis=-1)
+    import torch
+    return torch.linalg.norm(
+        torch.from_numpy(prediction) - torch.from_numpy(ground_truth), dim=-1
+    ).numpy()
 
 
 def compute_min_ade(candidate_trajectories: Any, ground_truth: Any) -> float:
@@ -74,7 +77,11 @@ def compute_min_ade(candidate_trajectories: Any, ground_truth: Any) -> float:
     ground_truth = _trajectory(ground_truth, owner="ground truth")
     if candidates.shape[1:] != ground_truth.shape:
         raise ValueError("candidate and ground truth trajectories must have equal dense shape")
-    return float(np.linalg.norm(candidates - ground_truth[None], axis=-1).mean(axis=-1).min())
+    import torch
+    prediction = torch.from_numpy(candidates)
+    target = torch.from_numpy(ground_truth)
+    distance = torch.linalg.norm(prediction - target.unsqueeze(0), dim=-1)
+    return float(distance.mean(dim=-1).min().item())
 
 
 def compute_min_ade_at_horizon(
@@ -117,15 +124,19 @@ def _sample_metrics(sample: Mapping[str, Any], *, interval: float, plan_seconds:
     if not np.allclose(candidates[0], prediction, rtol=0.0, atol=1e-7):
         raise ValueError("candidate trajectory 0 must equal the top-1 prediction")
 
-    metrics: dict[str, float] = {}
+    import torch
+    l2 = torch.linalg.norm(
+        torch.from_numpy(prediction) - torch.from_numpy(ground_truth), dim=-1
+    )
+    metrics: dict[str, Any] = {}
     for name, horizon in (("l2_1s", 1.0), ("l2_2s", 2.0), ("l2_3s", 3.0)):
         selected = [second for second in plan_seconds if second <= horizon + 1e-9]
         indices = [int(round(second / interval)) - 1 for second in selected]
         if indices and max(indices) < min(len(prediction), len(ground_truth)):
-            metrics[name] = float(np.linalg.norm(prediction[indices] - ground_truth[indices], axis=-1).mean())
+            metrics[name] = l2[indices]
     indices = [int(round(second / interval)) - 1 for second in plan_seconds]
     if indices and max(indices) < min(len(prediction), len(ground_truth)):
-        metrics["l2_all"] = float(np.linalg.norm(prediction[indices] - ground_truth[indices], axis=-1).mean())
+        metrics["l2_all"] = l2[indices]
 
     if candidates.shape[1:] == ground_truth.shape:
         metrics["minade"] = compute_min_ade(candidates, ground_truth)
@@ -144,12 +155,15 @@ def _sample_metrics(sample: Mapping[str, Any], *, interval: float, plan_seconds:
         ground_truth_actions = _actions(ground_truth_actions, owner="ground-truth normalized actions")
         if prediction_actions.shape != ground_truth_actions.shape:
             raise ValueError("prediction and ground-truth normalized actions must have equal shape")
-        metrics["action_mse"] = float(np.square(prediction_actions - ground_truth_actions).mean())
+        metrics["action_mse"] = float(torch.nn.functional.mse_loss(
+            torch.from_numpy(prediction_actions),
+            torch.from_numpy(ground_truth_actions),
+        ).item())
     return metrics, int(candidates.shape[0])
 
 
 def _summarize(samples: Sequence[Mapping[str, Any]], *, interval: float, plan_seconds: tuple[float, ...]):
-    values: dict[str, list[float]] = defaultdict(list)
+    values: dict[str, list[Any]] = defaultdict(list)
     candidate_counts: list[int] = []
     for sample in samples:
         sample_values, candidate_count = _sample_metrics(
@@ -162,19 +176,25 @@ def _summarize(samples: Sequence[Mapping[str, Any]], *, interval: float, plan_se
         "count": float(len(samples)),
         "candidate_count_min": float(min(candidate_counts)),
         "candidate_count_max": float(max(candidate_counts)),
-        "candidate_count_mean": float(np.mean(candidate_counts)),
+        "candidate_count_mean": float(sum(candidate_counts) / len(candidate_counts)),
     }
     for name in _METRICS:
         result[f"{name}_count"] = float(len(values[name]))
         if values[name]:
-            result[name] = float(np.mean(values[name]))
+            if name.startswith("l2_") and name != "l2_avg123":
+                total = values[name][0].clone()
+                for value in values[name][1:]:
+                    total += value
+                result[name] = float((total / len(values[name])).mean().item())
+            else:
+                result[name] = float(sum(values[name]) / len(values[name]))
     available = [result[name] for name in ("l2_1s", "l2_2s", "l2_3s") if name in result]
     result["l2_avg123_count"] = float(min(
         (result[f"{name}_count"] for name in ("l2_1s", "l2_2s", "l2_3s") if name in result),
         default=0.0,
     ))
     if available:
-        result["l2_avg123"] = float(np.mean(available))
+        result["l2_avg123"] = float(sum(available) / len(available))
     return result
 
 
@@ -234,88 +254,6 @@ def _bucket_prefix(bucket: str) -> str:
     return f"bucket_{bucket.encode('utf-8').hex()}__"
 
 
-def _third_order_dtd(length: int, *, dtype, device, scale: float):
-    """Native third-difference penalty without importing the neural runtime."""
-    import torch
-    rows = max(length - 3, 0)
-    difference = torch.zeros((rows, length), dtype=dtype, device=device)
-    if rows:
-        index = torch.arange(rows, device=device)
-        difference[index, index] = -1.0
-        difference[index, index + 1] = 3.0
-        difference[index, index + 2] = -3.0
-        difference[index, index + 3] = 1.0
-    return scale * difference.transpose(0, 1).matmul(difference)
-
-
-def _history_speed(history_xyz, history_rot, action_config: Mapping[str, Any]):
-    """Source estimate_t0_states velocity solve, specialized to one sample."""
-    import torch
-    xy = history_xyz[0, :, :2]
-    if len(xy) < 2:
-        raise ValueError("native action decode needs two history poses when speed is absent")
-    delta = xy[1:] - xy[:-1]
-    yaw = torch.atan2(history_rot[0, :, 1, 0], history_rot[0, :, 0, 0])
-    if len(yaw) > 1:
-        change = torch.remainder(yaw[1:] - yaw[:-1] + math.pi, 2 * math.pi) - math.pi
-        yaw = torch.cat([yaw[:1], yaw[:1] + torch.cumsum(change, dim=0)])
-    count = len(delta)
-    matrix = torch.zeros((2 * count, count + 1), dtype=xy.dtype, device=xy.device)
-    columns = torch.arange(count, device=xy.device)
-    matrix[2 * columns, columns] = torch.cos(yaw[:-1])
-    matrix[2 * columns, columns + 1] = torch.cos(yaw[1:])
-    matrix[2 * columns + 1, columns] = torch.sin(yaw[:-1])
-    matrix[2 * columns + 1, columns + 1] = torch.sin(yaw[1:])
-    rhs_data = (2.0 / float(action_config["dt"]) * delta).reshape(-1)
-    lhs = matrix.transpose(0, 1).matmul(matrix)
-    lhs += _third_order_dtd(
-        count + 1, dtype=xy.dtype, device=xy.device,
-        scale=float(action_config["v_lambda"]) / float(action_config["dt"]) ** 6,
-    )
-    lhs += float(action_config["v_ridge"]) * torch.eye(
-        count + 1, dtype=xy.dtype, device=xy.device
-    )
-    velocity = torch.cholesky_solve(
-        matrix.transpose(0, 1).matmul(rhs_data).unsqueeze(-1),
-        torch.linalg.cholesky(lhs),
-    ).squeeze(-1)
-    return velocity[-1]
-
-
-def _decode_actions(actions, history_xyz, history_rot, action_config, *, speed_mps=None):
-    """Exact native action_to_traj integration, free of Qwen/einops imports."""
-    import torch
-    action = torch.as_tensor(actions, dtype=torch.float32)
-    acceleration = action[:, 0] * float(action_config["accel_std"]) + float(action_config["accel_mean"])
-    curvature = action[:, 1] * float(action_config["curvature_std"]) + float(action_config["curvature_mean"])
-    velocity0 = (
-        torch.tensor(float(speed_mps), dtype=action.dtype)
-        if speed_mps is not None
-        else _history_speed(history_xyz, history_rot, action_config)
-    )
-    interval = float(action_config["dt"])
-    velocity = torch.cat([
-        velocity0.reshape(1),
-        velocity0.reshape(1) + torch.cumsum(acceleration * interval, dim=0),
-    ])
-    theta = torch.cat([
-        torch.zeros(1, dtype=action.dtype),
-        torch.cumsum(
-            curvature * velocity[:-1] * interval
-            + curvature * acceleration * (0.5 * interval**2), dim=0,
-        ),
-    ])
-    x = torch.cumsum(
-        velocity[:-1] * torch.cos(theta[:-1]) * (0.5 * interval)
-        + velocity[1:] * torch.cos(theta[1:]) * (0.5 * interval), dim=0,
-    )
-    y = torch.cumsum(
-        velocity[:-1] * torch.sin(theta[:-1]) * (0.5 * interval)
-        + velocity[1:] * torch.sin(theta[1:]) * (0.5 * interval), dim=0,
-    )
-    return torch.stack([x, y], dim=-1).numpy()
-
-
 class RSVLAPlanningEvaluator(ProtocolEvaluator):
     """Native FF scoring with dataset-owned action-decoded ground truth."""
 
@@ -332,12 +270,15 @@ class RSVLAPlanningEvaluator(ProtocolEvaluator):
         document = json.loads(action_path.read_text(encoding="utf-8"))
         if not isinstance(document, Mapping) or not isinstance(document.get("action_space_cfg"), Mapping):
             raise ValueError("RSVLA ACTION_SPACE_CONFIG requires an action_space_cfg mapping")
-        from cwmdrivevla.models.rsvla.action_space import action_space_fingerprint, validate_action_space_config
+        from cwmdrivevla.models.rsvla.action_space import (
+            action_space_fingerprint,
+            build_action_space,
+        )
         self.action_config = document["action_space_cfg"]
         self.action_fingerprint = action_space_fingerprint(self.action_config)
-        constants = validate_action_space_config(self.action_config)
-        self.interval = float(constants["dt"])
-        self.n_waypoints = int(constants["n_waypoints"])
+        self.action_space = build_action_space(self.action_config)
+        self.interval = float(self.action_space.dt)
+        self.n_waypoints = int(self.action_space.n_waypoints)
         self.plan_seconds = _plan_seconds(
             _case_get(self.protocol_config, "PLAN_SECONDS"),
             interval=self.interval, steps=self.n_waypoints,
@@ -385,10 +326,19 @@ class RSVLAPlanningEvaluator(ProtocolEvaluator):
                 raise ValueError(f"sample {sample_id!r} source history mismatches decode context")
         from cwmdrivevla.models.rsvla.decoding import history_to_tensors
         history_xyz, history_rot = history_to_tensors(human)
-        xy = _decode_actions(
-            actions, history_xyz, history_rot, self.action_config,
-            speed_mps=float(speed) if use_speed else None,
+        import torch
+        from cwmdrivevla.models.rsvla.action_space import actions_to_trajectory
+        speed_tensor = (
+            torch.tensor([float(speed)], dtype=history_xyz.dtype)
+            if use_speed else None
         )
+        xy = actions_to_trajectory(
+            torch.from_numpy(actions).unsqueeze(0),
+            history_xyz,
+            history_rot,
+            self.action_space,
+            speed_mps=speed_tensor,
+        )[0].detach().cpu().numpy()
         return xy, actions, str(source.get("bucket", "") or "_unknown")
 
     def _prediction(self, payload: Mapping[str, Any], sample_id: str):

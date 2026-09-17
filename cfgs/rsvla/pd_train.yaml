@@ -1,6 +1,6 @@
 # Source-effective FF network/loss recipe. Shared exact replay intentionally
 # replaces source workers=4 with workers=0; DeepSpeed/Liger are unsupported.
-RUN: {MODE: train}
+RUN: {MODE: train, SEED: 42}
 DATA:
   NAME: pd
   SPLIT: train
@@ -26,7 +26,6 @@ DATALOADER:
   NUM_WORKERS: 0
   SHUFFLE: true
   TRAIN_SAMPLER: rsvla_source
-  SAMPLER_SEED: 0
   DROP_LAST: true
   PIN_MEMORY: false
 MODEL:
