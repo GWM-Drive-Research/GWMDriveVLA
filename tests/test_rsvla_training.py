@@ -40,6 +40,23 @@ def test_unsupported_training_mechanism_is_not_silently_ignored():
         cls({"TRAINER":{"FSDP":True}},model=Parameters(),device="cpu")
 
 
+def test_ordinary_adamw_preserves_automatic_kernel_selection():
+    """Explicit fused=False disables CUDA foreach, unlike HF ordinary AdamW."""
+    cls = importlib.import_module("cwmdrivevla.models.rsvla.trainer").RSVLATrainer
+    trainer = cls({"TRAINER": {"MAX_STEPS": 6, "EXACT_REPLAY": False}},
+                  model=Parameters(), device="cpu")
+    assert trainer.optimizer.defaults["fused"] is None
+    assert trainer.optimizer.defaults["foreach"] is None
+
+
+def test_explicit_fused_adamw_rejects_cpu():
+    cls = importlib.import_module("cwmdrivevla.models.rsvla.trainer").RSVLATrainer
+    with pytest.raises(ValueError, match="requires a compatible CUDA"):
+        cls({"OPTIMIZATION": {"NAME": "adamw_torch_fused"},
+             "TRAINER": {"MAX_STEPS": 6, "EXACT_REPLAY": False}},
+            model=Parameters(), device="cpu")
+
+
 @pytest.mark.parametrize("section,option,value",[("OPTIMIZATION","LR",float("nan")),
     ("OPTIMIZATION","WARMUP_RATIO",1.5),("OPTIMIZATION","BETAS",[.9,1.]),
     ("OPTIMIZATION","LR_SCHEDULER_TYPE","linear"),("TRAINER","EPOCHS",1.5),

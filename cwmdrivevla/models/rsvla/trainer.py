@@ -98,8 +98,10 @@ class RSVLATrainer(BaseTrainer):
                 groups[int(id(param) in no_decay)]["params"].append(param)
         if not any(g["params"] for g in groups):
             raise ValueError("RSVLA has no trainable parameters")
+        # HF omits the ordinary AdamW flag: False disables CUDA foreach selection.
+        kernel_options = {"fused": True} if fused else {}
         return torch.optim.AdamW(groups,lr=float(cfg.get("LR",3e-5)),
-            betas=tuple(cfg.get("BETAS",(.9,.999))),eps=float(cfg.get("EPS",1e-8)),fused=fused)
+            betas=tuple(cfg.get("BETAS",(.9,.999))),eps=float(cfg.get("EPS",1e-8)),**kernel_options)
 
     def build_scheduler(self):
         cfg = self.config.get("OPTIMIZATION",{})
