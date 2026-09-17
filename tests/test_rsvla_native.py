@@ -180,6 +180,12 @@ _REFERENCE_RELATIVE = Path(
 
 
 def _archive_root() -> Path:
+    explicit = os.environ.get("RSVLA_SOURCE_ROOT")
+    if explicit:
+        path = Path(explicit)
+        if not path.is_dir():
+            pytest.fail(f"Explicit RSVLA_SOURCE_ROOT is not a directory: {path}")
+        return path
     worktree_root = Path(__file__).resolve().parents[1]
     candidates = (
         worktree_root / _REFERENCE_RELATIVE,

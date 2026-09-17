@@ -1,0 +1,24 @@
+# Isolated Linux Python 3.10.19 / CUDA 12.8 acceptance runtime.
+# Install Torch/torchvision separately from the cu128 wheel index; never upgrade
+# an existing six-model environment. See docs/experiments/2026-09-16-rsvla-acceptance.md.
+# Tested SDPA + native linear-attention fallback; FlashAttention2 is NOT included.
+torch==2.8.0+cu128
+torchvision==0.23.0+cu128
+numpy==2.2.6
+transformers==5.3.0
+tokenizers==0.22.2
+huggingface-hub==1.31.0
+safetensors==0.8.0
+Pillow==12.0.0
+einops==0.8.2
+addict==2.4.0
+scipy==1.15.3
+PyYAML==6.0.3
+pytest==8.3.5
+setuptools==79.0.1
+wheel==0.45.1
+# Reference sampling oracle only, not production model/scorer dependencies.
+datasets==3.2.0
+# Full/CI tests, not the neural acceptance runtime.
+omegaconf==2.3.0
+antlr4-python3-runtime==4.9.3

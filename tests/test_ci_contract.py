@@ -1,5 +1,6 @@
 from configparser import ConfigParser
 from pathlib import Path
+import shlex
 
 import pytest
 import yaml
@@ -51,6 +52,18 @@ def test_ci_selection_is_explicit_and_all_modules_exist():
     assert all((ROOT / path).is_file() for path in paths)
     assert "tests/test_public_runner_wiring.py" in paths
     assert "tests/test_trainer_distributed_records.py" in paths
+
+
+def test_ci_excludes_only_private_archive_oracles_not_self_contained_checks():
+    config = ConfigParser()
+    config.read(ROOT / "pytest-ci.ini")
+    options = shlex.split(config["pytest"]["addopts"])
+    exclusions = [value.partition("=")[2] for value in options if value.startswith("--deselect=")]
+    assert exclusions == [
+        "tests/test_rsvla_evaluation.py::test_controlled_original_metric_functions_match_random_fixtures",
+        "tests/test_rsvla_evaluation.py::test_native_gt_curved_accelerating_decode_matches_bound_action_space",
+    ]
+    assert "tests/test_rsvla_native_parity.py" in config["pytest"]["testpaths"].split()
 
 
 def test_workflow_is_cpu_only_read_only_and_retains_evidence():

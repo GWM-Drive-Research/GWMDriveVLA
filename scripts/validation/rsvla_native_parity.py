@@ -660,8 +660,132 @@ def native_parity(args, report, config, sample):
                 {k: source_full[k] for k in ("ld", "tl_logits")},
             )
     report.compare("inference_actions", actual["mean"], expected)
-    assert model.get_predictions(actual, batch)[0]["planning"]["trajectory"].shape == (64, 2)
+    from cwmdrivevla.models.rsvla.decoding import history_to_tensors
+
+    sys.path.insert(0, str(args.reference_root / "alpamayo_utils"))
+    try:
+        action_class = importlib.import_module(
+            "alpamayo_r1.action_space.unicycle_accel_curvature"
+        ).UnicycleAccelCurvatureActionSpace
+    finally:
+        sys.path.pop(0)
+    action_config = dict(json.loads(args.action_config.read_text())["action_space_cfg"])
+    action_config.pop("_target_")
+    source_space = action_class(**action_config)
+    context = batch["decode_context"][0]
+    xyz, rotation = history_to_tensors(context["human_text"], device=args.device)
+    source_xy = sys.modules["rsvla_original_inference"]._actions_to_xy(
+        expected,
+        xyz,
+        rotation,
+        source_space,
+        {"v": torch.tensor([context["speed_mps"]], device=args.device, dtype=torch.float32)},
+    )
+    report.compare(
+        "decoded_xy",
+        model.get_predictions(actual, batch)[0]["planning"]["trajectory"],
+        source_xy[0],
+    )
     return optimizer
+
+
+def metric_parity(reference_root, report):
+    """Independent original function AST, including global and unequal buckets."""
+    from cwmdrivevla.evaluation.pd.planning import summarize_native_samples
+
+    path = (
+        reference_root
+        / "project/FlexDrive/flexdrive/tools/infer_seq_mv/infer_eval_action_expert.py"
+    )
+    wanted = {
+        "compute_l2_per_step",
+        "compute_min_ade",
+        "compute_min_ade_at_horizon",
+        "_summarize_metrics",
+    }
+    definitions = [
+        node
+        for node in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.FunctionDef) and node.name in wanted
+    ]
+    assert {node.name for node in definitions} == wanted
+    original = {"torch": torch}
+    exec(compile(ast.Module(body=definitions, type_ignores=[]), str(path), "exec"), original)
+    generator = torch.Generator().manual_seed(77)
+    names = (
+        "l2_1s",
+        "l2_2s",
+        "l2_3s",
+        "l2_all",
+        "l2_avg123",
+        "minade",
+        "minade_3s",
+        "minade_6p4s",
+        "action_mse",
+    )
+    for mode in ("random", "linear", "constant"):
+        samples = []
+        for index in range(3):
+            prediction = torch.randn(3, 64, 2, generator=generator)
+            target = torch.randn(64, 2, generator=generator)
+            if mode != "random":
+                target.zero_()
+                prediction.zero_()
+                prediction[:, :, 0] = (
+                    torch.arange(1.0, 65.0) if mode == "linear" else float(index * 3)
+                )
+            samples.append(
+                {
+                    "prediction": prediction[0],
+                    "candidates": prediction,
+                    "ground_truth": target,
+                    "prediction_actions": torch.randn(64, 2, generator=generator),
+                    "ground_truth_actions": torch.randn(64, 2, generator=generator),
+                    "bucket": "small" if index == 0 else "large",
+                }
+            )
+        actual = summarize_native_samples(samples, interval=0.1)
+        for bucket in ("overall", "small", "large"):
+            selected = (
+                samples
+                if bucket == "overall"
+                else [sample for sample in samples if sample["bucket"] == bucket]
+            )
+            l2 = torch.zeros(64)
+            minade = h3 = h64 = action_mse = 0.0
+            for sample in selected:
+                l2 += original["compute_l2_per_step"](sample["prediction"], sample["ground_truth"])
+                minade += original["compute_min_ade"](sample["candidates"], sample["ground_truth"])
+                h3 += original["compute_min_ade_at_horizon"](
+                    sample["candidates"], sample["ground_truth"], horizon_steps=30
+                )
+                h64 += original["compute_min_ade_at_horizon"](
+                    sample["candidates"], sample["ground_truth"], horizon_steps=64
+                )
+                action_mse += float(
+                    torch.nn.functional.mse_loss(
+                        sample["prediction_actions"], sample["ground_truth_actions"]
+                    )
+                )
+            count = len(selected)
+            expected = original["_summarize_metrics"](
+                l2,
+                count,
+                minade,
+                h3,
+                count,
+                h64,
+                count,
+                action_mse,
+                [0.1 * (index + 1) for index in range(64)],
+            )
+            measured = actual["overall"] if bucket == "overall" else actual["buckets"][bucket]
+            report.compare(
+                f"metrics_{mode}_{bucket}",
+                {k: measured[k] for k in names},
+                {k: expected[k] for k in names},
+            )
+            assert measured["candidate_count_mean"] == 3.0
 
 
 def main(argv=None):
@@ -736,6 +860,17 @@ def main(argv=None):
         config = model_config(args)
         write_json(args.output_dir / "model-config.json", config)
         evidence["optimizer"] = native_parity(args, report, config, canonical_sample(source))
+        metric_parity(args.reference_root, report)
+        evidence["reference_imports_sha256"] = {
+            str(Path(module.__file__).resolve().relative_to(args.reference_root)): digest(
+                module.__file__
+            )
+            for module in list(sys.modules.values())
+            if getattr(module, "__file__", None)
+            and Path(module.__file__).resolve().is_relative_to(args.reference_root)
+            and Path(module.__file__).is_file()
+        }
+        evidence["validation_tool_sha256"] = digest(__file__)
         evidence["generated_backbone_sha256"] = inventory(args.output_dir / "tiny-qwen")
         evidence["passed"] = True
     except Exception as error:
