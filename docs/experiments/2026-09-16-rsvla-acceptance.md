@@ -237,14 +237,14 @@ checkout or reference root to that process. The controller retains the exact
 portable verification script with the wheel logs; it never becomes a production
 dependency.
 
-### Final candidate ledger
+### Initial acceptance ledger
 
 Numerical implementation candidate: `5101633`; subsequent `f551dd5` changes
 only Black formatting, `e352116` repairs collated decode scalars, and `9bf9a82`
 guards unsupported CUDA LD exact replay and corrects the CLI harness's specific
 duplicate-error matching. The `5101633` full candidate archive SHA256 is
 `1f49a26a740c023772355b80e253475244892aff5163e2f089429d28f1138f2e`.
-Final production candidate `9bf9a82` archive SHA256 is
+First full-lifecycle candidate `9bf9a82` archive SHA256 is
 `600049decd131229ee711cdce64fe7e127b0e6818976060efa3843ca26cd3612`;
 its final Linux, FP32/BF16 public-CLI and noneditable-wheel gates passed.
 
@@ -331,9 +331,7 @@ log `rsvla-wheel-9bf9a82`. All controller evidence paths above are relative to
 the development machine's isolated `.acceptance` directory; they are not shipped
 weights or repository artifacts.
 
-## Explicit limits
-
-### Final whole-branch review corrections
+## Final whole-branch review corrections
 
 Normal-mode revalidation at `ac3ac9e` passed Linux full 1422 tests (four optional
 dependency skips), public CI 270 tests with zero skips, 41 exact native GPU
@@ -348,7 +346,13 @@ prediction-supplied history. Local real reader/Processor/scorer regressions cove
 both explicit and default non-slim selection, rotated history rounded to two
 decimals, explicit speed and history-derived speed. Only the external tokenizer
 is a lightweight test boundary; this local test is not neural parity evidence.
-Controller's actual tiny-Qwen non-slim public CLI recheck remains pending.
+At corrected snapshot `7210e54`, actual tiny-Qwen non-slim public CLI passed
+in both FP32 and BF16: each eight exact gates with maximum error zero and seven
+public commands. Three distinct samples with 1/2 buckets trained to step seven;
+periodic step-four cursor [1,1] resumed at unchanged horizon to step-seven cursor
+[2,1]. Online/offline scores matched and duplicate/missing IDs were rejected.
+This follows an actual pre-fix `ac3ac9e` public evaluation failure after successful
+train/resume, not merely a test-double reproduction.
 
 Named horizon availability now checks actual `steps * interval` coverage before
 the unchanged source index rounding and Torch FP32 reductions. Dense/default
@@ -365,7 +369,38 @@ generate Thoru normally, set `DATA.SOURCE.PROMPT.query_head_slim=false`,
 train/eval configs, then call the existing lifecycle runner with a new output
 directory and real tiny backbone. No production CLI or duplicated runner is added.
 
-### Unavailable assets and runtime limits
+The `7210e54` Linux full suite passed 1439 tests with four optional dependency
+skips (88.38 s); public CI passed 283 tests with three explicitly deselected
+private-oracle cases (27.86 s) and zero JUnit skips/failures/errors. Original
+source oracles were enabled in the full run. The rebuilt noneditable wheel passed
+all eight resource/import-isolation checks with no archive dependency or CWD log;
+SHA256 `79d7aa9c2d8a420318e3cb9a4c7b31cfccd2699cdf4ff667e4ec6eef2ead70a3`.
+Candidate archive SHA256 is
+`980be2ed4f85256575f5d03036ee220a3c8b6d81ac8ad74330322cc102e7a8f3`.
+Evidence uses `.acceptance/rsvla-{full,ci,wheel,legacy-cli}-7210e54` prefixes.
+Fresh native FP32 GPU parity passed all 41 gates with maximum error zero.
+Legacy CLI JSON SHA256 values are
+`6e0de736017e014d20984b668163674314eeddb23621f6241b7fe3198382b1af` (FP32) and
+`44cbe5c8412c931e431290f074e68f3f71c8e85f0bb651f8aa010c5432df7c7a` (BF16).
+Final standard PD/slim-Thoru reruns also passed in both FP32 and BF16, each
+16 exact gates, maximum error zero and 14 public commands. Their JSON SHA256
+values are `4bf64632a8a4d77cb737c3fb9ba7eee5887c10babfb3135ab367f87275b5cd86`
+(FP32) and `5c7cd7c465dabb924b4292ba0848b5b161288cbdd41d1e21e83fdbec8695f613`
+(BF16), at `.acceptance/rsvla-cli-7210e54-{fp32,bf16}/cli-acceptance.json`.
+All corrected-snapshot controller jobs completed; the remaining review is scoped
+to the final fix diff. Real-asset/full-scale gates remain outside these passes.
+
+Fresh local Windows/Torch 2.3 full regression at `7210e54` finished with
+**1419 passed, six skipped, 18 failed in 265.65 s**. Comparing JUnit failure IDs
+against `5101633` found the identical 18 platform/dependency failures listed
+above, no added/removed failures and no RSVLA failure. The log is
+`.review/task5-full-7210e54.log`, SHA256
+`86844b82ac5c273f9e2e77d223af34afa324b87d35590b75696d74d4eab1b95d`;
+JUnit XML SHA256 is
+`091346f055269799e98c5f519a6e0d9af23a417ab859c0204f245a88dd2d2c73`.
+This remains a disclosed failing Windows full suite, not an all-platform pass.
+
+## Explicit limits
 
 No trained RSVLA checkpoint, actual Qwen pretrained weights, matched private
 action statistics, private PD/Thoru data or nominated PD-to-Thoru warm-start
