@@ -10,9 +10,10 @@ Thoru warm-start, or a matched action-space JSON. The public recipes therefore
 parse without those assets and fail with an explicit missing-path error until
 you supply local overrides.
 
-The final pinned GPU runtime and wheel/CLI acceptance evidence belong to the
-next release-readiness task and are still pending. Do not interpret synthetic
-parity checks or these executable routes as released pretrained performance.
+The [acceptance record](experiments/2026-09-16-rsvla-acceptance.md) documents
+the pinned isolated runtime, exact native random-model comparisons, public
+PD/Thoru lifecycle checks and noneditable wheel evidence. These generated-data
+checks do not establish released pretrained performance or paper reproduction.
 
 ## Public routes and source inventory
 
@@ -51,9 +52,11 @@ order.
 
 ## Installation and local assets
 
-Install the repository normally and install the pinned RSVLA GPU runtime once
-the release acceptance report publishes it. Keep all machine paths in an
-untracked override such as `local.yaml`:
+Install the repository normally; for the tested Linux SDPA route, use the
+[isolated runtime instructions](experiments/2026-09-16-rsvla-acceptance.md#isolated-tested-runtime)
+and [package constraints](../scripts/validation/requirements-rsvla-acceptance.txt)
+in a dedicated environment. Keep all machine paths in an untracked override
+such as `local.yaml`:
 
 ```bash
 python -m pip install -e ".[rsvla]"
@@ -188,6 +191,13 @@ GT-gated attraction loss. Optional traffic-light supervision comes from
 architecture and requires a matching checkpoint and labels; neither public
 selected recipe enables those heads.
 
+CUDA LD training with `TRAINER.EXACT_REPLAY: true` is rejected before model
+allocation: the inherited source linear-interpolation backward is nondeterministic
+even with identical state and RNG. Set `TRAINER.EXACT_REPLAY: false` for ordinary
+CUDA LD training, or use CPU for exact replay. Evaluation remains supported.
+The acceptance record retains the failed CUDA diagnostic and the exact CPU
+optional-head pass rather than claiming bitwise CUDA LD reproducibility.
+
 Only the FF query-head route is exposed. Diffusion action expert, cascade,
 reward/RL training, non-full finetuning, geometric/depth supervision, and
 gradient checkpointing are rejected. Effective gradient checkpointing stays
@@ -201,9 +211,11 @@ reproduced by the shared finite loop for larger accumulation values.
 
 DeepSpeed ZeRO-2, Liger, the source distributed launcher, streaming worker
 prefetch/persistence, and very-large-scale communication tuning are not
-silently emulated. Attention and fused-optimizer selections shown in the
-public recipes require the accepted runtime, but network/loss parity does not
-imply source launcher throughput or full-scale run equivalence.
+silently emulated. Acceptance tested SDPA and CUDA fused AdamW. The maintained
+Thoru recipe still requests source-selected `flash_attention_2`, which requires
+an additional compatible kernel installation not validated by the pinned SDPA
+environment. Acceptance uses an explicit tiny-model SDPA override; network/loss
+parity does not imply source launcher throughput or full-scale run equivalence.
 
 Known source quirks remain visible rather than being presented as repairs:
 training and inference use different prompt-template paths; missing navigation
