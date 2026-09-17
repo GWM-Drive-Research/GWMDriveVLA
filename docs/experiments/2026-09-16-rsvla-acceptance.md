@@ -333,6 +333,40 @@ weights or repository artifacts.
 
 ## Explicit limits
 
+### Final whole-branch review corrections
+
+Normal-mode revalidation at `ac3ac9e` passed Linux full 1422 tests (four optional
+dependency skips), public CI 270 tests with zero skips, 41 exact native GPU
+gates and 16 exact public lifecycle gates. These counts precede the following
+final scoring-boundary corrections; they are not substituted for their recheck.
+
+The accepted/default non-slim anchor route now shares the source codec-format
+note construction between Processor and standalone scorer, derived from the
+explicit action document. Scoring still renders and parses the dataset-owned
+history at source precision; it does not decode unrounded raw history or trust
+prediction-supplied history. Local real reader/Processor/scorer regressions cover
+both explicit and default non-slim selection, rotated history rounded to two
+decimals, explicit speed and history-derived speed. Only the external tokenizer
+is a lightweight test boundary; this local test is not neural parity evidence.
+Controller's actual tiny-Qwen non-slim public CLI recheck remains pending.
+
+Named horizon availability now checks actual `steps * interval` coverage before
+the unchanged source index rounding and Torch FP32 reductions. Dense/default
+20-step 0.1-second trajectories do not report 3-second metrics; four 0.7-second
+steps do not report 3-second coverage, and nine do not report 6.4 seconds.
+Covered off-grid horizons retain source rounding, and full 64-step/0.1-second
+original metric oracles remain exact. The final local covering evaluation,
+processor, reader and documentation suite passed 146 tests. README's obsolete
+GPU-pending claim and the TL supervision field description were also corrected.
+
+The non-slim GPU check reuses `rsvla_cli_acceptance.prepare_case` and `run_case`:
+generate Thoru normally, set `DATA.SOURCE.PROMPT.query_head_slim=false`,
+`TEXT_HISTORY_FRAMES=2` and `TEXT_HISTORY_INTERVAL_SECONDS=0.5` in both generated
+train/eval configs, then call the existing lifecycle runner with a new output
+directory and real tiny backbone. No production CLI or duplicated runner is added.
+
+### Unavailable assets and runtime limits
+
 No trained RSVLA checkpoint, actual Qwen pretrained weights, matched private
 action statistics, private PD/Thoru data or nominated PD-to-Thoru warm-start
 was available. Real-asset/paper gates remain unavailable. No deployment or

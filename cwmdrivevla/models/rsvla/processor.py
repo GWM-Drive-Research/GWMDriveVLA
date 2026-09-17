@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-from types import SimpleNamespace
 
 import torch
 from PIL import Image
@@ -13,8 +12,7 @@ from cwmdrivevla.engine.processor import BaseProcessor
 from .configuration import compile_config
 from .image_load_resize import (apply_image_min_pixels_from_model_args, derive_smart_align_params,
     resize_image_inputs, resize_image_inputs_smart_aligned, resolve_image_load_resample)
-from .rendering import render_input, training_prompt
-from .source_prompts import build_format_note
+from .rendering import format_note_from_action_document, render_input, training_prompt
 
 
 def rewrite_scene_tokens(ids, image_token_id, count):
@@ -64,14 +62,7 @@ class RSVLAProcessor(BaseProcessor):
             self.image_token_id = processor.tokenizer.convert_tokens_to_ids("<|image_pad|>")
         if self.image_token_id is None or self.image_token_id == getattr(processor.tokenizer, "unk_token_id", None):
             raise ValueError("Processor has no valid image token ID")
-        document = self.compiled.action_document
-        tokenizer_cfg = document.get("traj_tokenizer_cfg", {})
-        self.format_note = None
-        if tokenizer_cfg.get("num_bins") is not None:
-            codec = SimpleNamespace(cfg=SimpleNamespace(tokens_per_future_traj=document.get("tokens_per_future_traj"),
-                token_prefix="<i", token_suffix=">", num_bins=tokenizer_cfg["num_bins"]),
-                action_space_dims=(self.compiled.native.query_head.chunk_size,2))
-            self.format_note = build_format_note(codec)
+        self.format_note = format_note_from_action_document(self.compiled.action_document)
 
     @classmethod
     def from_model(cls, config, model):

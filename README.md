@@ -79,7 +79,7 @@ engineering checks must not be reported as reproduced paper results.
 |---|---|---|
 | [ReCogDrive](docs/recogdrive_integration.md) | 2B NAVSIM online/cached inference and frozen-VLM planner IL; online GPU smoke and short IL/resume verified | upstream output/PDMS parity and representative training; GRPO not exposed |
 | [MindDrive](docs/minddrive_integration.md) | 0.5B native inference, temporal reset, canonical trajectory/path export | dedicated CUDA build, official-weight parity, IL/PPO supervision, CARLA policy/controller |
-| [RSVLA FF](docs/rsvla_integration.md) | PD/Thoru FF query-head training, prediction, and native action-decoded open-loop scoring | final pinned GPU runtime acceptance, released weights/private data, full-scale training evidence |
+| [RSVLA FF](docs/rsvla_integration.md) | PD/Thoru FF query-head training, prediction, and native action-decoded open-loop scoring; bounded random-native GPU/CLI acceptance recorded | released weights/private data, full-size FA2/distributed orchestration, full-scale training evidence |
 
 New model code lives under `cwmdrivevla/models/<name>/` with its source license
 and pinned upstream revision. Do not install MindDrive's custom MMCV into an

@@ -99,10 +99,11 @@ def test_sparse_plan_seconds_only_select_top1_l2_grid():
     assert result["action_mse"] == 1.0
 
 
-def test_unavailable_horizons_are_counted_and_never_clamped_or_padded():
+@pytest.mark.parametrize("plan_seconds", [None, "dense", "all", [1.0, 2.0, 3.0]])
+def test_unavailable_horizons_are_counted_and_never_clamped_or_padded(plan_seconds):
     from cwmdrivevla.evaluation.pd.planning import summarize_native_samples
     result = summarize_native_samples(
-        [_sample(np.ones(20))], interval=0.1, plan_seconds=[1.0, 2.0, 3.0]
+        [_sample(np.ones(20))], interval=0.1, plan_seconds=plan_seconds
     )["overall"]
     assert result["l2_2s"] == 1.0
     assert result["l2_2s_count"] == 1.0
@@ -111,6 +112,33 @@ def test_unavailable_horizons_are_counted_and_never_clamped_or_padded():
     assert result["minade_3s_count"] == 0.0
     assert "minade_3s" not in result
     assert result["minade_6p4s_count"] == 0.0
+
+
+@pytest.mark.parametrize("steps,interval,unavailable", [
+    (9, .1, ("l2_1s", "l2_2s", "l2_3s", "minade_3s", "minade_6p4s")),
+    (4, .7, ("l2_3s", "minade_3s", "minade_6p4s")),
+    (9, .7, ("minade_6p4s",)),
+])
+@pytest.mark.parametrize("plan_seconds", [None, "dense", [1., 2., 3.]])
+def test_named_metrics_require_actual_temporal_coverage(steps, interval, unavailable, plan_seconds):
+    from cwmdrivevla.evaluation.pd.planning import summarize_native_samples
+    sample = _sample(np.ones(steps))
+    sample["candidates"] = np.stack([sample["prediction"], sample["ground_truth"]])
+    summary = summarize_native_samples([sample], interval=interval, plan_seconds=plan_seconds)
+    for result in (summary["overall"], summary["buckets"]["default"]):
+        for name in unavailable:
+            assert result[name + "_count"] == 0.0
+            assert name not in result
+        assert result["minade"] == 0.0
+        assert result["candidate_count_mean"] == 2.0
+
+
+def test_offgrid_covered_horizon_retains_source_rounding():
+    from cwmdrivevla.evaluation.pd.planning import summarize_native_samples
+    result = summarize_native_samples([_sample([1, 2, 3, 4, 5])], interval=.7)["overall"]
+    assert result["l2_3s"] == 2.5
+    assert result["minade_3s"] == 2.5
+    assert result["minade_3s_count"] == 1.0
 
 
 def test_sub_interval_plan_seconds_are_rejected_instead_of_indexing_from_end():

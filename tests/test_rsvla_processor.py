@@ -2,6 +2,7 @@
 
 import copy
 import importlib
+import json
 import sys
 import random
 from types import SimpleNamespace
@@ -235,6 +236,8 @@ def test_optional_supervision_is_required_and_disabled_keys_stay_absent(processo
     proc,sample = processor_sample
     proc.compiled.native.query_head.if_parra_tl = True
     proc.compiled.native.query_head.tl_num_queries = 4
+    sample["targets"]["planning"]["source"]["conversations_tl"] = [
+        {"from": "gpt", "value": "red"}]
     with pytest.raises(ValueError,match="trafficlight"):
         proc.prepare([sample],training=True)
     source = sample["targets"]["planning"]["source"]
@@ -243,6 +246,76 @@ def test_optional_supervision_is_required_and_disabled_keys_stay_absent(processo
     assert batch["trafficlight_colors_list"].tolist() == [[0,1,2,3]]
     assert batch["trafficlight_direction_weight_list"].tolist() == [[1.,2.,1.,2.]]
     assert "trafficlight_colors_list" not in proc.prepare([sample],training=False)
+
+
+@pytest.mark.parametrize("slim_setting", [False, None])
+@pytest.mark.parametrize("explicit_speed", [True, False])
+def test_real_anchor_reader_processor_and_scorer_share_rounded_legacy_history(
+    tmp_path, slim_setting, explicit_speed,
+):
+    import numpy as np
+    from cwmdrivevla.datasets import build_dataset, build_ground_truth_dataset
+    from cwmdrivevla.evaluation import build_evaluator
+    from cwmdrivevla.evaluation.ground_truth import DatasetGroundTruthProvider
+    from cwmdrivevla.models.rsvla.action_space import build_action_space, actions_to_trajectory
+    from cwmdrivevla.models.rsvla.configuration import ImageOptions
+    from cwmdrivevla.models.rsvla.decoding import history_to_tensors
+    from cwmdrivevla.models.rsvla.processor import RSVLAProcessor
+    from cwmdrivevla.models.rsvla.rendering import parse_history_pairs
+    from scripts.validation.rsvla_cli_acceptance import prepare_case, jsonl
+    from tests.test_rsvla_evaluation import _action_config, _eval_config
+
+    action_path = _action_config(tmp_path / "action.json", dt=.1, steps=64)
+    document = json.loads(action_path.read_text())
+    document.update(traj_tokenizer_cfg={"num_bins": 128}, tokens_per_future_traj=128)
+    action_path.write_text(json.dumps(document), encoding="utf-8")
+    config = prepare_case(tmp_path / "case", "thoru", tmp_path / "backbone", action_path)
+    source_config = config["DATA"]["SOURCE"]
+    source_config.update(TEXT_HISTORY_FRAMES=2, TEXT_HISTORY_INTERVAL_SECONDS=.5)
+    if slim_setting is None:
+        source_config["PROMPT"].pop("query_head_slim")
+    else:
+        source_config["PROMPT"]["query_head_slim"] = slim_setting
+    if not explicit_speed:
+        from pathlib import Path
+        path = Path(source_config["PATH"])
+        records = [json.loads(line) for line in path.read_text().splitlines()]
+        for record in records:
+            record.pop("speed_mps")
+        jsonl(path, records)
+    sample = build_dataset(config)[0]
+    native = SimpleNamespace(mv=SimpleNamespace(mv_num_cameras=7),
+        scene=SimpleNamespace(mv_num_scene_tokens=3, use_prope=False, mv_flex_attn_backend="softmax"),
+        query_head=SimpleNamespace(chunk_size=64, use_navi_conditioning=False),
+        ld_head=SimpleNamespace(use_ld_head=False))
+    compiled = SimpleNamespace(native=native, history={}, image=ImageOptions(), action_document=document)
+    processor = RSVLAProcessor({}, processor=AssetBoundaryProcessor(), compiled=compiled)
+    batch = processor.prepare([sample], training=False)
+    human = batch["decode_context"][0]["human_text"]
+    assert human.count("<image>") == 21
+    assert "K must be exactly 128 tokens" in human
+    assert "integer in [0, 127]" in human
+    # Source clamps history indices when .5s selection exceeds the tiny sidecar.
+    assert "[(-1.00,0.06), (-1.00,0.06)]" in human
+    raw_history = np.asarray(sample["meta"]["native_input"]["text_history_xy"])
+    assert not np.array_equal(raw_history, np.asarray(parse_history_pairs(human))[:-1])
+    xyz, rotation = history_to_tensors(human)
+    actions = torch.tensor(sample["targets"]["planning"]["source"]["waypoints_unicycle"], dtype=torch.float32)
+    speed = batch["decode_context"][0].get("speed_mps")
+    expected = actions_to_trajectory(actions[None], xyz, rotation,
+        build_action_space(document["action_space_cfg"]),
+        speed_mps=None if speed is None else torch.tensor([speed]))[0].numpy()
+    # Target-only scoring reconstructs the rounded prompt from dataset context,
+    # without using processor output, predictions, image assets or raw future XY.
+    target_data = build_ground_truth_dataset(config)
+    assert target_data[0]["targets"]["planning"]["source"]["decode_context"]["native_input"]["image_paths"] == []
+    suite = build_evaluator(_eval_config(action_path, dataset="thoru"),
+                            ground_truth=DatasetGroundTruthProvider([target_data[0]]))
+    metrics = suite.evaluate([{"sample_id": sample["meta"]["sample_id"], "predictions": {"planning": {
+        "trajectory": expected, "representation": "absolute", "interval_seconds": .1,
+        "coordinate_system": "x_forward_y_left_z_up"}}}])
+    assert metrics["planning/rsvla@1/l2_all"] == 0.0
+    assert metrics["planning/rsvla@1/minade_6p4s"] == 0.0
 
 
 def test_integrated_xy_requires_explicit_source_speed(processor_sample):

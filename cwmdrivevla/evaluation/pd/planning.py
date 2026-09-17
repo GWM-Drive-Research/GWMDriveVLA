@@ -129,7 +129,10 @@ def _sample_metrics(sample: Mapping[str, Any], *, interval: float, plan_seconds:
         torch.from_numpy(prediction) - torch.from_numpy(ground_truth), dim=-1
     )
     metrics: dict[str, Any] = {}
+    coverage = min(len(prediction), len(ground_truth)) * interval
     for name, horizon in (("l2_1s", 1.0), ("l2_2s", 2.0), ("l2_3s", 3.0)):
+        if coverage + 1e-9 < horizon:
+            continue
         selected = [second for second in plan_seconds if second <= horizon + 1e-9]
         indices = [int(round(second / interval)) - 1 for second in selected]
         if indices and max(indices) < min(len(prediction), len(ground_truth)):
@@ -141,7 +144,11 @@ def _sample_metrics(sample: Mapping[str, Any], *, interval: float, plan_seconds:
     if candidates.shape[1:] == ground_truth.shape:
         metrics["minade"] = compute_min_ade(candidates, ground_truth)
     for name, seconds in (("minade_3s", 3.0), ("minade_6p4s", 6.4)):
+        if min(candidates.shape[1], len(ground_truth)) * interval + 1e-9 < seconds:
+            continue
         steps = int(round(seconds / interval))
+        if steps < 1:
+            continue
         value = compute_min_ade_at_horizon(candidates, ground_truth, horizon_steps=steps)
         if value is not None:
             metrics[name] = value
@@ -223,7 +230,7 @@ def summarize_native_samples(
     }
 
 
-def _human_text(native_input: Mapping[str, Any]) -> str:
+def _human_text(native_input: Mapping[str, Any], *, format_note: str | None = None) -> str:
     source_type = native_input.get("source_type")
     if source_type == "prepared_jsonl":
         turns = native_input.get("conversations")
@@ -235,7 +242,7 @@ def _human_text(native_input: Mapping[str, Any]) -> str:
         raise ValueError("native decode history requires a human conversation")
     if source_type == "anchor_jsonl":
         from cwmdrivevla.models.rsvla.rendering import render_input
-        _system, human = render_input(native_input)
+        _system, human = render_input(native_input, format_note=format_note)
         return human
     raise ValueError("native decode context source_type must be prepared_jsonl or anchor_jsonl")
 
@@ -277,6 +284,8 @@ class RSVLAPlanningEvaluator(ProtocolEvaluator):
         self.action_config = document["action_space_cfg"]
         self.action_fingerprint = action_space_fingerprint(self.action_config)
         self.action_space = build_action_space(self.action_config)
+        from cwmdrivevla.models.rsvla.rendering import format_note_from_action_document
+        self.format_note = format_note_from_action_document(document)
         self.interval = float(self.action_space.dt)
         self.n_waypoints = int(self.action_space.n_waypoints)
         self.plan_seconds = _plan_seconds(
@@ -320,7 +329,7 @@ class RSVLAPlanningEvaluator(ProtocolEvaluator):
         elif source.get("speed_mps") is not None:
             raise ValueError(f"sample {sample_id!r} source speed presence mismatches decode context")
 
-        human = _human_text(decode["native_input"])
+        human = _human_text(decode["native_input"], format_note=self.format_note)
         source_human = _source_human_text(source)
         from cwmdrivevla.models.rsvla.rendering import parse_history_pairs
         if source_human is not None:

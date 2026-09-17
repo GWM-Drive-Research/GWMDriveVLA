@@ -8,12 +8,13 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 import random
 import re
+from types import SimpleNamespace
 
 import numpy as np
 
 from .fixed_width import FixedWidthConfig, NumFmt
 from .navigation import build_navigation_sentence_from_fields
-from .source_prompts import (build_system_prompt, build_system_prompt_queryhead_slim,
+from .source_prompts import (build_format_note, build_system_prompt, build_system_prompt_queryhead_slim,
                             format_ego_state_sentence, render_user_message,
                             render_user_message_queryhead_slim)
 
@@ -61,6 +62,18 @@ class HistoryOptions:
 HISTORY_SELECTION = {"history_len": "history_frames", "history_dt_seconds": "history_interval_seconds",
     "native_dt_seconds": "native_interval_seconds", "horizon_n_future": "horizon_n_future",
     "traj_text_history_len": "text_history_frames", "traj_text_history_dt_seconds": "text_history_interval_seconds"}
+
+
+def format_note_from_action_document(document):
+    """Build the source codec note without tokenizer/model assets or target data."""
+    tokenizer_cfg = document.get("traj_tokenizer_cfg", {})
+    if tokenizer_cfg.get("num_bins") is None:
+        return None
+    codec = SimpleNamespace(cfg=SimpleNamespace(
+        tokens_per_future_traj=document.get("tokens_per_future_traj"),
+        token_prefix="<i", token_suffix=">", num_bins=tokenizer_cfg["num_bins"]),
+        action_space_dims=(document["action_space_cfg"]["n_waypoints"], 2))
+    return build_format_note(codec)
 
 
 def render_input(context, history=None, *, format_note=None, training=False):

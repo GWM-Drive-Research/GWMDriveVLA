@@ -185,8 +185,11 @@ model and data randomness together.
 ## Optional labels and unsupported routes
 
 The selected Thoru recipe uses `reward_context.lanes_ego` centerlines for its
-GT-gated attraction loss. Optional traffic-light supervision comes from
-`conversations_tl`; optional lane-detection labels come from typed
+GT-gated attraction loss. Optional traffic-light supervision requires
+`trafficlight_valid_int`, `trafficlight_colors_list` and
+`trafficlight_direction_weight_list` in `targets.planning.source`. The latter
+two lists must match the configured TL query count; `conversations_tl` text
+alone does not supply these labels. Optional lane-detection labels come from typed
 `reward_context.lanes_ego`. Enabling the parallel TL or LD heads changes the
 architecture and requires a matching checkpoint and labels; neither public
 selected recipe enables those heads.
