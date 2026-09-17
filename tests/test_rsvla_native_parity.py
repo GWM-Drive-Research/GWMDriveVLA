@@ -8,8 +8,8 @@ import pytest
 import torch
 
 
-def tool():
-    path = Path(__file__).resolve().parents[1] / "scripts/validation/rsvla_native_parity.py"
+def tool(name="rsvla_native_parity"):
+    path = Path(__file__).resolve().parents[1] / f"scripts/validation/{name}.py"
     assert path.is_file(), "Formal acceptance tool is missing"
     spec = importlib.util.spec_from_file_location("rsvla_native_parity", path)
     module = importlib.util.module_from_spec(spec)
@@ -57,3 +57,38 @@ def test_requested_real_asset_mode_never_falls_back_to_random(tmp_path):
         tool().main(["--real-assets", "--reference-root", str(tmp_path),
                      "--output-dir", str(tmp_path / "out"), "--device", "cpu"])
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("dataset", ["pd", "thoru"])
+def test_cli_fixtures_are_distinct_full_horizon_and_public_readable(tmp_path, dataset):
+    from cwmdrivevla.datasets import build_dataset
+    module = tool("rsvla_cli_acceptance")
+    config = module.prepare_case(tmp_path, dataset, tmp_path / "backbone", tmp_path / "actions.json")
+    data = build_dataset(config)
+    assert len(data) == 3
+    samples = [data[index] for index in range(3)]
+    assert len({sample["meta"]["sample_id"] for sample in samples}) == 3
+    assert len({str(sample["targets"]["planning"]["source"]["waypoints_unicycle"]) for sample in samples}) == 3
+    for sample in samples:
+        assert len(sample["meta"]["native_input"]["image_paths"]) == 21
+        assert len(sample["targets"]["planning"]["source"]["waypoints_unicycle"]) == 64
+        assert sample["targets"]["planning"]["trajectory"][0, 0] == 99.0
+    assert config["TRAINER"]["MAX_STEPS"] == 7
+    assert config["MODEL"]["CONFIG"]["SCENE"]["mv_flex_dropout"] > 0
+
+
+def test_scheduler_comparison_uses_runtime_state_not_callable_implementation():
+    from functools import partial
+    module = tool()
+    def schedule(step, horizon=6):
+        return 1.0 - step / horizon
+    left = torch.optim.lr_scheduler.LambdaLR(torch.optim.SGD([torch.nn.Parameter(torch.ones(1))], lr=.01),
+                                            lambda step: schedule(step))
+    right = torch.optim.lr_scheduler.LambdaLR(torch.optim.SGD([torch.nn.Parameter(torch.ones(1))], lr=.01),
+                                             partial(schedule, horizon=6))
+    module.ParityReport().compare("scheduler", module.scheduler_runtime_state(left),
+                                  module.scheduler_runtime_state(right))
+    right._last_lr = [.125]
+    with pytest.raises(AssertionError, match="_last_lr"):
+        module.ParityReport().compare("scheduler", module.scheduler_runtime_state(left),
+                                      module.scheduler_runtime_state(right))

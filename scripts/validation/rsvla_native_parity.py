@@ -17,6 +17,7 @@ import importlib.machinery
 import importlib.metadata
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -73,6 +74,9 @@ class ParityReport:
                 for index, (a, b) in enumerate(zip(left, right)):
                     visit(a, b, f"{path}[{index}]")
             else:
+                if type(left) in (int, float) and type(right) in (int, float):
+                    assert math.isfinite(left) and math.isfinite(right), f"{path}: nonfinite"
+                    result["max_abs"] = max(result["max_abs"], abs(left - right))
                 assert type(left) is type(right) and left == right, f"{path}: {left!r} != {right!r}"
 
         visit(actual, expected, gate)
@@ -435,6 +439,12 @@ def group_names(model, optimizer):
     ]
 
 
+def scheduler_runtime_state(scheduler):
+    # HF uses functools.partial (saved as {}); the shared loop uses a closure
+    # (saved as None). Callable representation is not numerical schedule state.
+    return {key: value for key, value in scheduler.state_dict().items() if key != "lr_lambdas"}
+
+
 def optimizer_parity(args, report, model, reference, train_batch, native_args):
     from cwmdrivevla.models.rsvla.trainer import RSVLATrainer
     from transformers import Trainer, TrainingArguments
@@ -524,7 +534,9 @@ def optimizer_parity(args, report, model, reference, train_batch, native_args):
             f"update_{step}_optimizer", actual.optimizer.state_dict(), expected.state_dict()
         )
         report.compare(
-            f"update_{step}_scheduler", scheduler.state_dict(), expected_scheduler.state_dict()
+            f"update_{step}_scheduler",
+            scheduler_runtime_state(scheduler),
+            scheduler_runtime_state(expected_scheduler),
         )
     changed = [
         name
@@ -532,7 +544,27 @@ def optimizer_parity(args, report, model, reference, train_batch, native_args):
         if name in initial and not torch.equal(initial[name], parameter)
     ]
     assert changed and any(rate > 0 for rate in rates), "No nonzero optimizer update"
-    return {"policy": policy, "rates": rates, "updated_tensors": len(changed)}
+    full_trace = [rates[0], rates[1], rates[2], scheduler.get_last_lr()[0]]
+    for step in range(3, 6):
+        scheduler.step()
+        expected_scheduler.step()
+        report.compare(
+            f"schedule_{step + 1}",
+            scheduler_runtime_state(scheduler),
+            scheduler_runtime_state(expected_scheduler),
+        )
+        full_trace.append(scheduler.get_last_lr()[0])
+    assert full_trace[-1] == 0.0
+    return {
+        "policy": policy,
+        "rates": rates,
+        "full_scheduler_trace": full_trace,
+        "scheduler_callable_metadata": {
+            "integrated": "function/None",
+            "source": "functools.partial/{}",
+        },
+        "updated_tensors": len(changed),
+    }
 
 
 def native_parity(args, report, config, sample):
