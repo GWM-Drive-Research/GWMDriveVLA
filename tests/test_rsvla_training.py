@@ -1,5 +1,6 @@
 """RSVLA optimizer policy and schedule use real parameter updates."""
 import importlib
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -55,6 +56,38 @@ def test_explicit_fused_adamw_rejects_cpu():
         cls({"OPTIMIZATION": {"NAME": "adamw_torch_fused"},
              "TRAINER": {"MAX_STEPS": 6, "EXACT_REPLAY": False}},
             model=Parameters(), device="cpu")
+
+
+@pytest.mark.parametrize("device_options", [
+    {"device": "cuda"},
+    {"distributed": SimpleNamespace(device=torch.device("cuda"))},
+])
+def test_cuda_ld_exact_replay_rejects_before_native_allocation(device_options):
+    cls = importlib.import_module("cwmdrivevla.models.rsvla.trainer").RSVLATrainer
+    class ForbiddenAllocation:
+        @classmethod
+        def from_config(cls, *args, **kwargs):
+            raise AssertionError("Native allocation preceded known nondeterministic-policy rejection")
+    config = {"MODEL": {"CONFIG": {"LD_HEAD": {"use_ld_head": True}}},
+              "TRAINER": {"MAX_STEPS": 6, "REPLAY_DATA_ID": "fixed-generated-data"}}
+    with pytest.raises(ValueError, match="LD.*CUDA.*EXACT_REPLAY.*false"):
+        cls(config, model_class=ForbiddenAllocation, **device_options)
+
+
+@pytest.mark.parametrize("device,exact,eval_only", [
+    ("cpu", True, False), ("cuda", False, False), ("cuda", True, True),
+])
+def test_ld_policy_preserves_cpu_nonreplay_and_eval(device, exact, eval_only):
+    cls = importlib.import_module("cwmdrivevla.models.rsvla.trainer").RSVLATrainer
+    config = {"MODEL": {"CONFIG": {"LD_HEAD": {"use_ld_head": True}}},
+              "TRAINER": {"MAX_STEPS": 6, "REPLAY_DATA_ID": "fixed-generated-data",
+                          "EXACT_REPLAY": exact, "MOVE_MODEL_TO_DEVICE": False}}
+    # Real CPU parameters deliberately stay on CPU; this test exercises policy
+    # selection before CUDA execution, not native neural numerical acceptance.
+    loader = {"eval_loader": []} if eval_only else {"train_loader": [{}]}
+    trainer = cls(config, model=Parameters(), device=device, **loader)
+    assert trainer.eval_only == eval_only
+    assert (trainer._replay is not None) == (exact and not eval_only)
 
 
 @pytest.mark.parametrize("section,option,value",[("OPTIMIZATION","LR",float("nan")),

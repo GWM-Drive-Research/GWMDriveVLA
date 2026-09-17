@@ -206,9 +206,9 @@ def execute(command, log_path, commands, *, expected_error=None):
         assert process.returncode == 0, f"Public command failed; see {log_path}"
     else:
         assert process.returncode != 0, f"Invalid prediction unexpectedly accepted: {log_path}"
-        assert expected_error in log_path.read_text(
-            encoding="utf-8"
-        ), f"Wrong rejection: {log_path}"
+        messages = (expected_error,) if isinstance(expected_error, str) else expected_error
+        log = log_path.read_text(encoding="utf-8")
+        assert any(message in log for message in messages), f"Wrong rejection: {log_path}"
 
 
 def run_case(root, output, report, commands):
@@ -274,7 +274,11 @@ def run_case(root, output, report, commands):
     rescored = json.loads((output / "rescored/metrics/00_protocol.json").read_text())
     report.compare(f"{output.name}_offline_metrics", rescored, metrics)
     for label, records, message in (
-        ("duplicate", predictions + predictions[:1], "duplicate sample_id"),
+        (
+            "duplicate",
+            predictions + predictions[:1],
+            ("duplicate sample_id", "duplicate ground-truth sample_id"),
+        ),
         ("missing", predictions[:-1], "coverage mismatch"),
     ):
         invalid_path = output / f"{label}.jsonl"

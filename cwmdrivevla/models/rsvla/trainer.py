@@ -7,7 +7,7 @@ import re
 import torch
 
 from cwmdrivevla.engine.trainer import BaseTrainer
-from cwmdrivevla.utils.config import normalized_config
+from cwmdrivevla.utils.config import model_config, normalized_config
 
 
 _OPTIMIZATION_OPTIONS = {"NAME","LR","WEIGHT_DECAY","BETAS","EPS","WARMUP_RATIO","WARMUP_STEPS","LR_SCHEDULER_TYPE"}
@@ -70,6 +70,14 @@ class RSVLATrainer(BaseTrainer):
                 raise ValueError("exact replay requires immutable TRAINER.REPLAY_DATA_ID")
             if getattr(kwargs.get("train_loader"),"num_workers",0) != 0:
                 raise ValueError("exact replay requires num_workers=0")
+            distributed = kwargs.get("distributed")
+            selected_device = distributed.device if distributed is not None else kwargs.get("device")
+            if selected_device is None:
+                selected_device = "cuda" if torch.cuda.is_available() else "cpu"
+            ld = model_config(config).get("CONFIG",{}).get("LD_HEAD",{})
+            if ld.get("USE_LD_HEAD",False) and torch.device(selected_device).type == "cuda":
+                raise ValueError("LD training on CUDA has nondeterministic linear-interpolation backward; "
+                                 "set TRAINER.EXACT_REPLAY: false or use CPU for exact replay")
         super().__init__(config,**kwargs)
 
     def build_optimizer(self):

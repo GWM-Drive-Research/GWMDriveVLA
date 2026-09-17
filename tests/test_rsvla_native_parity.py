@@ -92,3 +92,16 @@ def test_scheduler_comparison_uses_runtime_state_not_callable_implementation():
     with pytest.raises(AssertionError, match="_last_lr"):
         module.ParityReport().compare("scheduler", module.scheduler_runtime_state(left),
                                       module.scheduler_runtime_state(right))
+
+
+def test_cli_duplicate_check_accepts_the_real_provider_rejection(tmp_path):
+    import sys
+    module = tool("rsvla_cli_acceptance")
+    module.prepare_case(tmp_path, "pd", tmp_path / "backbone", tmp_path / "action.json")
+    predictions = tmp_path / "duplicate-predictions.jsonl"
+    module.jsonl(predictions, [{"sample_id": "pd-generated-0"}] * 2)
+    root = Path(__file__).resolve().parents[1]
+    module.execute([sys.executable, str(root / "tools/eval.py"), "--config", str(tmp_path / "eval.yaml"),
+                    "--eval-config", str(tmp_path / "protocol.yaml"), "--predictions", str(predictions),
+                    "--output-dir", str(tmp_path / "invalid")], tmp_path / "duplicate.log", [],
+                   expected_error=("duplicate sample_id", "duplicate ground-truth sample_id"))
