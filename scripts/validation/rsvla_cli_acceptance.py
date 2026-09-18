@@ -31,7 +31,6 @@ from scripts.validation.rsvla_native_parity import (
     write_json,
 )
 
-
 CAMERAS = [
     "camera_fm_wide",
     "camera_fm_narrow",
