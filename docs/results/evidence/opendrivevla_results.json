@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "last_verified": "2026-10-01",
   "model": "OpenDriveVLA-0.5B",
-  "scope": "nuScenes open-loop planning",
+  "scope": "latest accepted one-epoch continuation checkpoint, nuScenes open-loop planning",
   "benchmark": {
     "dataset": "nuscenes",
     "dataset_version": "v1.0-trainval",
@@ -18,152 +18,25 @@
   },
   "protocols": {
     "stp3": {
-      "occupancy_asset": "vad_gt_seg.pkl",
       "aggregation": "cumulative means of first 2/4/6 frames, then mean of the three horizons",
-      "occupancy_scope": "vehicles and pedestrians (historical reports call this all-object)",
+      "occupancy_asset": "vad_gt_seg.pkl",
+      "occupancy_scope": "vehicles and pedestrians",
       "source_ids": [
-        "formal_occupancy_scope",
-        "pinned_upstream_occupancy"
+        "continuation_full_metrics",
+        "uniform_rescore_gt"
       ]
     },
     "uniad": {
-      "occupancy_asset": "planing_gt_segmentation_val",
       "aggregation": "values at future frame indices 1/3/5 (1/2/3 seconds), then mean of the three horizons",
+      "occupancy_asset": "planing_gt_segmentation_val",
       "occupancy_scope": "vehicle",
       "source_ids": [
-        "formal_occupancy_scope",
-        "pinned_upstream_occupancy"
+        "continuation_full_metrics",
+        "uniform_rescore_gt"
       ]
     }
   },
-  "paper": {
-    "model": "OpenDriveVLA-0.5B",
-    "source_url": "https://ojs.aaai.org/index.php/AAAI/article/view/38386/42348",
-    "location": "Table 1, printed page 13786 (PDF page 5)",
-    "corroborating_url": "https://arxiv.org/html/2503.23463v2#S3.T1",
-    "values_are_rounded": true,
-    "exact_occupancy_execution_confirmed": false,
-    "metrics": {
-      "stp3": {
-        "box_collision_avg_pct": 0.09,
-        "box_collision_1s_pct": 0.01,
-        "l2_1s": 0.15,
-        "l2_2s": 0.32,
-        "l2_3s": 0.57,
-        "box_collision_2s_pct": 0.06,
-        "l2_avg": 0.35,
-        "box_collision_3s_pct": 0.2
-      },
-      "uniad": {
-        "box_collision_avg_pct": 0.26,
-        "box_collision_1s_pct": 0.0,
-        "l2_1s": 0.21,
-        "l2_2s": 0.6,
-        "l2_3s": 1.22,
-        "box_collision_2s_pct": 0.15,
-        "l2_avg": 0.68,
-        "box_collision_3s_pct": 0.63
-      }
-    }
-  },
-  "released_checkpoint": {
-    "result_date_cst": "2026-09-10",
-    "weight_name": "OpenDriveVLA-0.5B",
-    "feature_mode": "online",
-    "accepted_state": "completed",
-    "sample_count": 6019,
-    "protocol_count": 2,
-    "token_set_sha256": "1d811b2fba82a68aa35178e3be171bf0789235cc9938a9f7517e7ab706ea2904",
-    "metrics_index_sha256": "2f8dd3e444a0ff96fd8d34ad0a205f90672be5daa35df60b52836e2ff94989e9",
-    "starting_framework_commit": "0d2f3933f573d43e07bc2d906bdc7c6069695536",
-    "clean_commit_only": false,
-    "source_ids": [
-      "released_and_v1_snapshot",
-      "formal_occupancy_scope",
-      "released_verified_status",
-      "released_run_notes",
-      "released_run_overlay"
-    ],
-    "metric_source_pointer": "nonclosed_acceptance.json.runs.opendrivevla_full.metrics",
-    "metrics": {
-      "00_planning_uniad_v1.json": {
-        "planning/uniad@1/box_collision_1s_pct": 0.0,
-        "planning/uniad@1/box_collision_2s_pct": 0.13291244392756274,
-        "planning/uniad@1/box_collision_3s_pct": 0.5981059976740323,
-        "planning/uniad@1/box_collision_avg_pct": 0.24367281386719833,
-        "planning/uniad@1/l2_1s": 0.21061800000704725,
-        "planning/uniad@1/l2_2s": 0.6040737923555988,
-        "planning/uniad@1/l2_3s": 1.2244583677673986,
-        "planning/uniad@1/l2_avg": 0.6797167200433482,
-        "planning/uniad@1/point_collision_1s_pct": 0.0,
-        "planning/uniad@1/point_collision_2s_pct": 0.0,
-        "planning/uniad@1/point_collision_3s_pct": 0.06645622196378137,
-        "planning/uniad@1/point_collision_avg_pct": 0.022152073987927123
-      },
-      "01_planning_stp3_v1.json": {
-        "planning/stp3@1/box_collision_1s_pct": 0.024921083236418014,
-        "planning/stp3@1/box_collision_2s_pct": 0.09137730520019938,
-        "planning/stp3@1/box_collision_3s_pct": 0.26028686935814366,
-        "planning/stp3@1/box_collision_avg_pct": 0.12552841926492034,
-        "planning/stp3@1/l2_1s": 0.15397363121884072,
-        "planning/stp3@1/l2_2s": 0.32252626042990307,
-        "planning/stp3@1/l2_3s": 0.5671822406305888,
-        "planning/stp3@1/l2_avg": 0.34789404409311087,
-        "planning/stp3@1/point_collision_1s_pct": 0.0,
-        "planning/stp3@1/point_collision_2s_pct": 0.0,
-        "planning/stp3@1/point_collision_3s_pct": 0.013845046242454452,
-        "planning/stp3@1/point_collision_avg_pct": 0.004615015414151484
-      }
-    }
-  },
-  "historical_v1": {
-    "result_date_cst": "2026-08-30",
-    "run_name": "opendrivevla_nuscenes_official_full_20260830_rerun",
-    "role": "older unified-framework released-checkpoint evaluation, not official retraining",
-    "status": "completed",
-    "started_utc": "2026-08-30T11:53:37.453238Z",
-    "completed_utc": "2026-08-30T12:51:00.913155Z",
-    "sample_count": 6019,
-    "world_size": 4,
-    "commit": null,
-    "commit_limitation": "manifest could not resolve Git HEAD",
-    "predictions_sha256": "ee077fbe8633eda17ea68fd77e22e823a6276bdfb5bb785adf6d79809fd23d84",
-    "source_ids": [
-      "released_and_v1_snapshot"
-    ],
-    "metric_source_pointer": "v1_baseline_snapshot.json.opendrivevla_nuscenes_official_full_20260830_rerun.metrics",
-    "metrics": {
-      "eval_uniad": {
-        "planning/uniad@1/box_collision_1s_pct": 0.0,
-        "planning/uniad@1/box_collision_2s_pct": 0.14952649941850807,
-        "planning/uniad@1/box_collision_3s_pct": 0.5648778866921416,
-        "planning/uniad@1/box_collision_avg_pct": 0.23813479537021653,
-        "planning/uniad@1/l2_1s": 0.2104820917300859,
-        "planning/uniad@1/l2_2s": 0.6073504335304636,
-        "planning/uniad@1/l2_3s": 1.2319236035569956,
-        "planning/uniad@1/l2_avg": 0.6832520429391816,
-        "planning/uniad@1/point_collision_1s_pct": 0.0,
-        "planning/uniad@1/point_collision_2s_pct": 0.0,
-        "planning/uniad@1/point_collision_3s_pct": 0.0830702774547267,
-        "planning/uniad@1/point_collision_avg_pct": 0.0276900924849089
-      },
-      "eval_stp3": {
-        "planning/stp3@1/box_collision_1s_pct": 0.024921083236418014,
-        "planning/stp3@1/box_collision_2s_pct": 0.07476324970925403,
-        "planning/stp3@1/box_collision_3s_pct": 0.2464418231156892,
-        "planning/stp3@1/box_collision_avg_pct": 0.1153753853537871,
-        "planning/stp3@1/l2_1s": 0.15379394132093324,
-        "planning/stp3@1/l2_2s": 0.3234034144988518,
-        "planning/stp3@1/l2_3s": 0.5697563829611425,
-        "planning/stp3@1/l2_avg": 0.34898457959364254,
-        "planning/stp3@1/point_collision_1s_pct": 0.0,
-        "planning/stp3@1/point_collision_2s_pct": 0.0,
-        "planning/stp3@1/point_collision_3s_pct": 0.01938306473943623,
-        "planning/stp3@1/point_collision_avg_pct": 0.006461021579812077
-      }
-    }
-  },
-  "framework_continuation": {
+  "run": {
     "result_date_cst": "2026-09-13",
     "type": "engineering one-epoch continuation from released 0.5B",
     "initialization": "OpenDriveVLA-0.5B",
@@ -307,64 +180,13 @@
       }
     ]
   },
-  "historical_v1_diagnostic": {
-    "date": "2026-09-05",
-    "framework": "V1",
-    "type": "matched deterministic cached-feature diagnostic",
-    "batches": 100,
-    "optimizer_updates": 100,
-    "same_sample_order": true,
-    "loss_max_abs_difference": 0.0,
-    "same_final_trainable_weights": true,
-    "final_trainable_sha256": "98cebb7991a785ae0e68a80588f5957e63b160285760e088fd752dd9697f07cf",
-    "reference_final_trainable_sha256": "98cebb7991a785ae0e68a80588f5957e63b160285760e088fd752dd9697f07cf",
-    "unused_image_newline_nan_count": 261,
-    "validation_samples_used": true,
-    "benchmark_result": false,
-    "source_ids": [
-      "v1_matched_diagnostic",
-      "v1_diagnostic_scope"
-    ],
-    "limitations": [
-      "Same cached features and supervised fine-tuning setup; complete official training scripts unavailable.",
-      "Not independent verification of the full official dataset pipeline or online image path.",
-      "Not full convergence, multistage training, distributed parity, or exact data/RNG resume."
-    ]
-  },
-  "current_functional_gates": {
-    "date": "2026-09-13",
-    "type": "train-split engineering validation",
-    "single_gpu_status": "completed",
-    "micro_batches": 100,
-    "optimizer_updates": 100,
-    "reload_update": 101,
-    "finite_losses_and_observed_gradients": true,
-    "eight_rank_status": "passed",
-    "world_size": 8,
-    "optimizer_updates_per_rank": 2,
-    "exit_code": 0,
-    "upstream_numerical_parity_established": false,
-    "source_ids": [
-      "current_functional_gates"
-    ]
-  },
-  "limitations": [
-    "One full-split run per checkpoint; no repeated-seed confidence intervals.",
-    "Separate released and continuation runs do not constitute a fully controlled causal training-gain experiment.",
-    "Paper values are rounded; exact paper occupancy execution has not been established.",
-    "Pinned upstream commit 10e8095bc618d508cb70cca37b6956ac4db6e9f3 does not publish complete OpenDriveVLA training scripts.",
-    "Earlier placeholder-cache failure, extra vehicle-only ST-P3 rescore, and smoke tests are excluded from headline metrics.",
-    "This record accepts nuScenes planning only; it does not contain framework NAVSIM, Bench2Drive closed-loop, or QA results.",
-    "Original source archives, datasets, checkpoint files and prediction files are not distributed with this public summary."
+  "interpretation_boundary": [
+    "One-epoch engineering continuation from released OpenDriveVLA-0.5B; not the complete paper training pipeline.",
+    "Cached-feature planning/language training with online-feature evaluation; the online perception backbone was not trained end to end.",
+    "One full-split open-loop planning run, without repeated-seed confidence intervals or closed-loop safety conclusions.",
+    "Manifests report a dirty source tree; the recorded commit alone does not identify the complete run source."
   ],
   "source_records": [
-    {
-      "id": "released_and_v1_snapshot",
-      "source_group": "2026-09-10 version comparison",
-      "file": "COMPARISON_SNAPSHOT.json",
-      "sha256": "6f686168e9afbd816a3c4c456ce5d9cdc14c0e61ebfe5f55b9e9db808a59134e",
-      "selection": "nonclosed_acceptance.json.runs.opendrivevla_full; v1_baseline_snapshot.json.opendrivevla_nuscenes_official_full_20260830_rerun"
-    },
     {
       "id": "continuation_train_manifest",
       "source_group": "2026-09-13 one-epoch experiment",
@@ -427,93 +249,20 @@
       "file": "final-audit.json",
       "sha256": "c7a23e3e1f5b7586f086f09eb0c6c90546272f6345ab20c52df34c8a32d73fd2",
       "selection": "baseline_exit_codes.opendrivevla; baseline_metrics.opendrivevla; scoring_config_hashes; ground_truth_assets"
-    },
-    {
-      "id": "v1_matched_diagnostic",
-      "source_group": "2026-09-05 historical V1 diagnostic",
-      "file": "opendrivevla_comparison_matched.json",
-      "sha256": "d6980462bbaafd2cce0b6ae9c7b877b3d5a4cec712fb2a60da2af2067bb5273a",
-      "selection": "batches; optimizer_steps; same_sample_order; loss_max_abs_difference; same_final_trainable_weights; final_trainable_sha256; original_unused_parameter_nonfinite"
-    },
-    {
-      "id": "v1_diagnostic_scope",
-      "source_group": "2026-09-05 historical V1 diagnostic",
-      "file": "RESULTS.md",
-      "sha256": "7ce407f141161886d0a6829524ad462a096748d2d2cb79788101bc8df814ecb1",
-      "selection": "OpenDriveVLA restricted-path consistency and interpretation limits"
-    },
-    {
-      "id": "current_functional_gates",
-      "source_group": "2026-09-13 training readiness",
-      "file": "results.json",
-      "sha256": "ae8b9a8473a83c4b10e3157e402c5518fa2b17cd7c032415ffd79b22520187a2",
-      "selection": "opendrivevla; eight_rank[0]"
-    },
-    {
-      "id": "formal_occupancy_scope",
-      "source_group": "2026-09-10 version comparison",
-      "file": "NONCLOSED_COMPARISON.md",
-      "sha256": "67856eda4c224132db346a34968f13c77146650fe73cb33724e13cc3a765dfdd",
-      "selection": "lines 39-51: split, occupancy assets and excluded branches"
-    },
-    {
-      "id": "pinned_upstream_training_boundary",
-      "source_group": "2026-09-14 fixed-source audit",
-      "file": "training-parity-audit-20260914.md",
-      "sha256": "7e39853a25020583a211ded3efc1fa506d44766d691041122a145464fab71d09",
-      "selection": "lines 23,35,71-75,115: fixed upstream commit and continuation boundary"
-    },
-    {
-      "id": "pinned_upstream_occupancy",
-      "source_group": "pinned OpenDriveVLA source",
-      "file": "evaluation.py",
-      "sha256": "280995cc4875780def2d969d80bf2aa852cd285d634d5cb42ff8ad2f8dabed5d",
-      "selection": "lines 10-30,76-108,117-124"
-    },
-    {
-      "id": "pinned_upstream_readme",
-      "source_group": "pinned OpenDriveVLA source",
-      "file": "README.md",
-      "sha256": "5be9a6577a5f062b0d01f7faa182f5580c29415aab37a2f15bb62e4291950827",
-      "selection": "lines 21-24: inference/checkpoints released, training scripts unchecked"
-    },
-    {
-      "id": "released_verified_status",
-      "source_group": "2026-09-14 completed-run verification",
-      "file": "evidence.json",
-      "sha256": "afd999541385ccf8a68775dc25ae32f6724333d3573a1487dfab1725e8e07012",
-      "selection": "evaluation.runs.public_opendrivevla"
-    },
-    {
-      "id": "released_run_notes",
-      "source_group": "2026-09-10 version comparison",
-      "file": "RUN_NOTES.md",
-      "sha256": "581842a910299901e09ad6cfd343472543327eab831c5d53f566494fd941f45e",
-      "selection": "lines 3-6: starting commit; lines 20-25: context-cache and mask repairs"
-    },
-    {
-      "id": "released_run_overlay",
-      "source_group": "2026-09-10 version comparison",
-      "file": "opendrivevla_nuscenes_eval.yaml",
-      "sha256": "5a184ef5028d2314a3c56db8148c112606a24e8bd950d1a23f9e060e6fc6dd5d",
-      "selection": "DATA.SOURCE.FEATURE_MODE; MODEL.MODEL_PATH; DATALOADER.MAX_SAMPLES"
     }
   ],
-  "deltas": {
-    "current_released_minus_v1": {
-      "stp3_l2_avg_m": -0.0010905355005316753,
-      "stp3_box_collision_avg_pp": 0.010153033911133244,
-      "uniad_l2_avg_m": -0.0035353228958334704,
-      "uniad_box_collision_avg_pp": 0.005538018496981795
+  "public_sources": [
+    {
+      "title": "Official OpenDriveVLA repository",
+      "url": "https://github.com/DriveVLA/OpenDriveVLA"
     },
-    "continuation_minus_current_released": {
-      "stp3_l2_avg_m": -0.012637987223952374,
-      "stp3_box_collision_avg_pp": -0.004615015414151463,
-      "uniad_l2_avg_m": -0.018065389001542087,
-      "uniad_box_collision_avg_pp": 0.033228110981890685,
-      "causal_training_gain_established": false
+    {
+      "title": "Released OpenDriveVLA-0.5B initialization",
+      "url": "https://huggingface.co/OpenDriveVLA/OpenDriveVLA-0.5B"
     },
-    "paper_collision_deltas_reported": false,
-    "paper_delta_limitation": "Paper values are rounded and exact occupancy execution is not established; paper values remain labeled references."
-  }
+    {
+      "title": "OpenDriveVLA paper",
+      "url": "https://ojs.aaai.org/index.php/AAAI/article/view/38386"
+    }
+  ]
 }

@@ -1,69 +1,82 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "model": "UniDriveVLA Base Qwen3-VL-2B",
+  "experiment": "official-pretrained local Stage1 30ep then local Stage2 15ep",
   "last_verified": "2026-10-01",
-  "verification_scope": "saved local metrics/audits and public paper rechecked; no new training, inference or scoring",
+  "verification_scope": "saved final-experiment metrics and audits reviewed; no new training, inference or scoring",
   "sources": {
-    "new_metrics": {
+    "independent_metrics": {
       "file": "official-pretrained-independent-metrics-20260927.json",
       "sha256": "cde9e21b8eeaac2de086f57437aad72c6c3350ae7879175ea9ebd99061833f25"
-    },
-    "old_metrics": {
-      "file": "base-qwen-independent-metrics-20260922.json",
-      "sha256": "28bb34df68cfb13842971d5063e68b79c34900d6394c622a2b3bce2de14bd30e"
     },
     "independent_audit": {
       "file": "stage2-official-pretrained-independent-eval-audit-20260927.json",
       "sha256": "c2d6df2372cc6cde4092030327df3d168c45ddfb7332369fce420b47082c577c"
     },
-    "old_independent_audit": {
-      "file": "stage2-independent-eval-r4-audit-20260922.json",
-      "sha256": "594a2b0bffb34d695fd1cd8873f5003cb2126eba7d319238d562462fc95b49a5"
-    },
-    "comparison": {
-      "file": "official-pretrained-comparison-20260927.json",
-      "sha256": "dbbde324efb41760eea7ed6f5bef3db2f2a36319a5561740b1fac733661de5e7"
-    },
-    "comparison_markdown": {
-      "file": "official-pretrained-comparison-20260927.md",
-      "sha256": "255d00775f96678eae6b96028eaff5791f40aa02385b00cba0e64e8958b5cd81"
-    },
-    "status": {
+    "training_status": {
       "file": "STATUS.md",
       "sha256": "88eb9274990c3ad1ebe5e6a0eec58630c4e477b6ad610d77f0626240237c1bc2"
-    },
-    "old_stage_mapping": {
-      "file": "paper-stage3-mapping-r2-20260922.json",
-      "sha256": "7319aa3b3bc16771b887aeb267fe1324231973486ca7e2c5dd90a684d4c49891"
     },
     "training_plan": {
       "file": "2026-09-22-h20-unidrive-official-stage1-retrain.md",
       "sha256": "f31b3ddf840bf96df694c39f18040bf6e45149f7efd76acd65a6b4e5c360cba4"
-    },
-    "uniform_metrics": {
-      "file": "unidrivevla-uniform-metrics.json",
-      "sha256": "d8e796fb29755682bf83feae4b0db11bcf378a7a7008aa84ffb6ca08a37f53c0"
-    },
-    "uniform_audit": {
-      "file": "uniform-baselines-audit.json",
-      "sha256": "461c8bc67b9fbddc0d9c8f1eff2b755f57df288d665105034e7761bd913cb8ad"
-    },
-    "uniform_comparison": {
-      "file": "comparison.json",
-      "sha256": "e7adf1157a6e5ba66a9652a1bfbb41aa985e83fac02f3b1f062be553eedae308"
-    },
-    "v1_comparison": {
-      "file": "NONCLOSED_COMPARISON.json",
-      "sha256": "df9c01fee1a592f44af44cec2cdd6c31ffd289abc5cab58711260dcaef967eec"
-    },
-    "v1_comparison_markdown": {
-      "file": "NONCLOSED_COMPARISON.md",
-      "sha256": "67856eda4c224132db346a34968f13c77146650fe73cb33724e13cc3a765dfdd"
-    },
-    "v1_snapshot": {
-      "file": "COMPARISON_SNAPSHOT.json",
-      "sha256": "6f686168e9afbd816a3c4c456ce5d9cdc14c0e61ebfe5f55b9e9db808a59134e"
     }
+  },
+  "public_sources": {
+    "official_repository": "https://github.com/xiaomi-research/unidrivevla",
+    "paper_training_stages": "https://arxiv.org/html/2604.02190v1#S4.SS1"
+  },
+  "training": {
+    "gpus": 8,
+    "gpu_model": "H20",
+    "per_gpu_batch": 20,
+    "gradient_accumulation": 1,
+    "global_batch": 160,
+    "updates_per_native_epoch": 175,
+    "warmup_updates": 100,
+    "validation_sample_count": 6019,
+    "checkpoint_validation_interval_updates": 175,
+    "local_stage1": {
+      "paper_stage": 2,
+      "epochs": 30,
+      "updates": 5250,
+      "full_validations": 30,
+      "base_learning_rate": 0.0002,
+      "initializer": "released UniDriveVLA_Nusc_Base_Stage1",
+      "optimization": "joint optimization with LoRA/EMA",
+      "completed_at": "2026-09-25T03:20:03+08:00",
+      "completion_audit_status": "passed",
+      "export_sha256": "f4e6e9ab7ca415fc356393e7a052689d5b944b0aaf28f1beb769270d4baba6fb",
+      "source": {
+        "file": "STATUS.md",
+        "line": 80
+      }
+    },
+    "local_stage2": {
+      "paper_stage": 3,
+      "epochs": 15,
+      "updates": 2625,
+      "full_validations": 15,
+      "base_learning_rate": 0.0001,
+      "initializer": "this experiment's completed local Stage1 export",
+      "vlm_frozen": true,
+      "motion_forecasting_enabled": true,
+      "completed_at": "2026-09-27T07:10:19+08:00",
+      "completion_audit_status": "passed",
+      "source": {
+        "file": "STATUS.md",
+        "line": 81
+      }
+    },
+    "recipe_source": {
+      "file": "2026-09-22-h20-unidrive-official-stage1-retrain.md",
+      "lines": [
+        19,
+        20
+      ]
+    },
+    "pretraining_scope": "The published first-stage pretraining weights are reused. The preceding mixed driving-VQA/general visual-language pretraining is not rerun.",
+    "recipe_qualification": "Global batch 160, warmup 100, and recorded EMA settings are this experiment's variant; the result does not assert exact reproduction of every paper training detail."
   },
   "final_checkpoint": {
     "bytes": 6118712678,
@@ -73,16 +86,17 @@
     "unexpected_keys": 0,
     "mismatched_shape": 0
   },
-  "old_checkpoint_sha256": "e04cf7aca38484c473c3aa0fd75bdce20ad75a56b21d241e0f40f293dae77ca8",
   "independent_evaluation": {
+    "dataset": "nuScenes v1.0-trainval validation",
     "started_at": "2026-09-27T09:31:29.060774+08:00",
     "finished_at": "2026-09-27T11:14:30.026613+08:00",
     "duration_seconds": 6180.965839,
-    "dataset": "nuScenes v1.0-trainval validation",
     "sample_count": 6019,
     "finite_numeric_arrays": 662090,
+    "prediction_bytes": 1854988154,
     "prediction_sha256": "a812e0a68e1445dd45b0701f1681fb5d7858fdc9a38000095d4e0575d6f394f0",
-    "metric_sha256": "cde9e21b8eeaac2de086f57437aad72c6c3350ae7879175ea9ebd99061833f25",
+    "metrics_bytes": 6157,
+    "metrics_sha256": "cde9e21b8eeaac2de086f57437aad72c6c3350ae7879175ea9ebd99061833f25",
     "defined_metric_count": 124,
     "allowed_undefined_null_keys": [
       "img_bbox_NuScenes/barrier_attr_err",
@@ -91,7 +105,6 @@
       "img_bbox_NuScenes/traffic_cone_orient_err",
       "img_bbox_NuScenes/traffic_cone_vel_err"
     ],
-    "gt_ego_status": false,
     "completed_families": [
       "detection",
       "tracking",
@@ -99,2923 +112,285 @@
       "motion",
       "open-loop planning"
     ],
+    "gt_ego_status": false,
     "audit_status": "passed_independent_outputs_with_exit_status_limitation",
     "source": {
       "file": "stage2-official-pretrained-independent-eval-audit-20260927.json",
-      "json_field": "$.exact_export / $.predictions / $.metrics / $.process_exit_evidence"
+      "json_fields": [
+        "$.exact_export",
+        "$.predictions",
+        "$.metrics",
+        "$.process_exit_evidence"
+      ]
     }
   },
   "independent_metrics": {
-    "released_stage1_initialized": {
-      "img_bbox_NuScenes/car_AP_dist_0.5": 0.2837,
-      "img_bbox_NuScenes/car_AP_dist_1.0": 0.5489,
-      "img_bbox_NuScenes/car_AP_dist_2.0": 0.7274,
-      "img_bbox_NuScenes/car_AP_dist_4.0": 0.8164,
-      "img_bbox_NuScenes/car_trans_err": 0.442,
-      "img_bbox_NuScenes/car_scale_err": 0.1506,
-      "img_bbox_NuScenes/car_orient_err": 0.1345,
-      "img_bbox_NuScenes/car_vel_err": 0.7123,
-      "img_bbox_NuScenes/car_attr_err": 0.1796,
-      "img_bbox_NuScenes/mATE": 0.6225,
-      "img_bbox_NuScenes/mASE": 0.2835,
-      "img_bbox_NuScenes/mAOE": 0.6374,
-      "img_bbox_NuScenes/mAVE": 0.7003,
-      "img_bbox_NuScenes/mAAE": 0.206,
-      "img_bbox_NuScenes/truck_AP_dist_0.5": 0.0685,
-      "img_bbox_NuScenes/truck_AP_dist_1.0": 0.2689,
-      "img_bbox_NuScenes/truck_AP_dist_2.0": 0.4751,
-      "img_bbox_NuScenes/truck_AP_dist_4.0": 0.5888,
-      "img_bbox_NuScenes/truck_trans_err": 0.6264,
-      "img_bbox_NuScenes/truck_scale_err": 0.1937,
-      "img_bbox_NuScenes/truck_orient_err": 0.2179,
-      "img_bbox_NuScenes/truck_vel_err": 0.6902,
-      "img_bbox_NuScenes/truck_attr_err": 0.1812,
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_0.5": 0.0,
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_1.0": 0.0268,
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_2.0": 0.1434,
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_4.0": 0.2794,
-      "img_bbox_NuScenes/construction_vehicle_trans_err": 0.9502,
-      "img_bbox_NuScenes/construction_vehicle_scale_err": 0.5021,
-      "img_bbox_NuScenes/construction_vehicle_orient_err": 1.5434,
-      "img_bbox_NuScenes/construction_vehicle_vel_err": 0.1379,
-      "img_bbox_NuScenes/construction_vehicle_attr_err": 0.3963,
-      "img_bbox_NuScenes/bus_AP_dist_0.5": 0.0314,
-      "img_bbox_NuScenes/bus_AP_dist_1.0": 0.214,
-      "img_bbox_NuScenes/bus_AP_dist_2.0": 0.5854,
-      "img_bbox_NuScenes/bus_AP_dist_4.0": 0.754,
-      "img_bbox_NuScenes/bus_trans_err": 0.8061,
-      "img_bbox_NuScenes/bus_scale_err": 0.2325,
-      "img_bbox_NuScenes/bus_orient_err": 0.1498,
-      "img_bbox_NuScenes/bus_vel_err": 1.4915,
-      "img_bbox_NuScenes/bus_attr_err": 0.4089,
-      "img_bbox_NuScenes/trailer_AP_dist_0.5": 0.0,
-      "img_bbox_NuScenes/trailer_AP_dist_1.0": 0.0244,
-      "img_bbox_NuScenes/trailer_AP_dist_2.0": 0.1474,
-      "img_bbox_NuScenes/trailer_AP_dist_4.0": 0.3915,
-      "img_bbox_NuScenes/trailer_trans_err": 0.9789,
-      "img_bbox_NuScenes/trailer_scale_err": 0.308,
-      "img_bbox_NuScenes/trailer_orient_err": 0.6203,
-      "img_bbox_NuScenes/trailer_vel_err": 0.7895,
-      "img_bbox_NuScenes/trailer_attr_err": 0.1178,
-      "img_bbox_NuScenes/barrier_AP_dist_0.5": 0.2918,
-      "img_bbox_NuScenes/barrier_AP_dist_1.0": 0.5179,
-      "img_bbox_NuScenes/barrier_AP_dist_2.0": 0.664,
-      "img_bbox_NuScenes/barrier_AP_dist_4.0": 0.7039,
-      "img_bbox_NuScenes/barrier_trans_err": 0.4227,
-      "img_bbox_NuScenes/barrier_scale_err": 0.2862,
-      "img_bbox_NuScenes/barrier_orient_err": 0.1702,
-      "img_bbox_NuScenes/barrier_vel_err": null,
-      "img_bbox_NuScenes/barrier_attr_err": null,
-      "img_bbox_NuScenes/motorcycle_AP_dist_0.5": 0.1378,
-      "img_bbox_NuScenes/motorcycle_AP_dist_1.0": 0.383,
-      "img_bbox_NuScenes/motorcycle_AP_dist_2.0": 0.5786,
-      "img_bbox_NuScenes/motorcycle_AP_dist_4.0": 0.676,
-      "img_bbox_NuScenes/motorcycle_trans_err": 0.5618,
-      "img_bbox_NuScenes/motorcycle_scale_err": 0.2842,
-      "img_bbox_NuScenes/motorcycle_orient_err": 0.9463,
-      "img_bbox_NuScenes/motorcycle_vel_err": 0.9693,
-      "img_bbox_NuScenes/motorcycle_attr_err": 0.1486,
-      "img_bbox_NuScenes/bicycle_AP_dist_0.5": 0.179,
-      "img_bbox_NuScenes/bicycle_AP_dist_1.0": 0.3828,
-      "img_bbox_NuScenes/bicycle_AP_dist_2.0": 0.4894,
-      "img_bbox_NuScenes/bicycle_AP_dist_4.0": 0.5755,
-      "img_bbox_NuScenes/bicycle_trans_err": 0.4808,
-      "img_bbox_NuScenes/bicycle_scale_err": 0.2672,
-      "img_bbox_NuScenes/bicycle_orient_err": 1.1562,
-      "img_bbox_NuScenes/bicycle_vel_err": 0.2661,
-      "img_bbox_NuScenes/bicycle_attr_err": 0.0069,
-      "img_bbox_NuScenes/pedestrian_AP_dist_0.5": 0.1514,
-      "img_bbox_NuScenes/pedestrian_AP_dist_1.0": 0.418,
-      "img_bbox_NuScenes/pedestrian_AP_dist_2.0": 0.645,
-      "img_bbox_NuScenes/pedestrian_AP_dist_4.0": 0.7658,
-      "img_bbox_NuScenes/pedestrian_trans_err": 0.5988,
-      "img_bbox_NuScenes/pedestrian_scale_err": 0.295,
-      "img_bbox_NuScenes/pedestrian_orient_err": 0.798,
-      "img_bbox_NuScenes/pedestrian_vel_err": 0.5458,
-      "img_bbox_NuScenes/pedestrian_attr_err": 0.2085,
-      "img_bbox_NuScenes/traffic_cone_AP_dist_0.5": 0.4074,
-      "img_bbox_NuScenes/traffic_cone_AP_dist_1.0": 0.5995,
-      "img_bbox_NuScenes/traffic_cone_AP_dist_2.0": 0.7129,
-      "img_bbox_NuScenes/traffic_cone_AP_dist_4.0": 0.7656,
-      "img_bbox_NuScenes/traffic_cone_trans_err": 0.357,
-      "img_bbox_NuScenes/traffic_cone_scale_err": 0.3159,
-      "img_bbox_NuScenes/traffic_cone_orient_err": null,
-      "img_bbox_NuScenes/traffic_cone_vel_err": null,
-      "img_bbox_NuScenes/traffic_cone_attr_err": null,
-      "img_bbox_NuScenes/NDS": 0.4602809408333256,
-      "img_bbox_NuScenes/mAP": 0.41050682326896826,
-      "img_bbox_NuScenes/amota": 0.15449034195568076,
-      "img_bbox_NuScenes/amotp": 1.6119564142934288,
-      "img_bbox_NuScenes/recall": 0.44118193725998095,
-      "img_bbox_NuScenes/motar": 0.5733109878895096,
-      "img_bbox_NuScenes/gt": 14556.714285714286,
-      "img_bbox_NuScenes/mota": 0.162730946855361,
-      "img_bbox_NuScenes/motp": 0.6395467600043244,
-      "img_bbox_NuScenes/mt": 1677.0,
-      "img_bbox_NuScenes/ml": 2513.0,
-      "img_bbox_NuScenes/faf": 32.93119954595159,
-      "img_bbox_NuScenes/tp": 31413.0,
-      "img_bbox_NuScenes/fp": 9021.0,
-      "img_bbox_NuScenes/fn": 47422.0,
-      "img_bbox_NuScenes/ids": 23062.0,
-      "img_bbox_NuScenes/frag": 1649.0,
-      "img_bbox_NuScenes/tid": 1.9151684837979064,
-      "img_bbox_NuScenes/lgd": 3.0399884197269103,
-      "ped_crossing": 0.49110578889390344,
-      "divider": 0.5766853001788398,
-      "boundary": 0.5704597049711179,
-      "mAP_normal": 0.5460835980146205,
-      "car_EPA": 0.40627507401156515,
-      "pedestrian_EPA": 0.2907234042553192,
-      "car_min_ade_err": 1.384475197840374,
-      "car_min_fde_err": 2.243008196864377,
-      "car_miss_rate_err": 0.21108516000916683,
-      "pedestrian_min_ade_err": 1.2080212161585047,
-      "pedestrian_min_fde_err": 1.9141631587689936,
-      "pedestrian_miss_rate_err": 0.29760924255140014,
-      "obj_col": 3.692012331965897e-05,
-      "obj_box_col": 0.00131989440382717,
-      "L2": 0.5339046112365193
-    },
-    "base_qwen_initialized": {
-      "img_bbox_NuScenes/car_AP_dist_0.5": 0.2446,
-      "img_bbox_NuScenes/car_AP_dist_1.0": 0.5038,
-      "img_bbox_NuScenes/car_AP_dist_2.0": 0.6941,
-      "img_bbox_NuScenes/car_AP_dist_4.0": 0.7998,
-      "img_bbox_NuScenes/car_trans_err": 0.4672,
-      "img_bbox_NuScenes/car_scale_err": 0.1552,
-      "img_bbox_NuScenes/car_orient_err": 0.1841,
-      "img_bbox_NuScenes/car_vel_err": 0.6168,
-      "img_bbox_NuScenes/car_attr_err": 0.1797,
-      "img_bbox_NuScenes/mATE": 0.6544,
-      "img_bbox_NuScenes/mASE": 0.2979,
-      "img_bbox_NuScenes/mAOE": 0.6822,
-      "img_bbox_NuScenes/mAVE": 0.5754,
-      "img_bbox_NuScenes/mAAE": 0.2067,
-      "img_bbox_NuScenes/truck_AP_dist_0.5": 0.0458,
-      "img_bbox_NuScenes/truck_AP_dist_1.0": 0.188,
-      "img_bbox_NuScenes/truck_AP_dist_2.0": 0.3609,
-      "img_bbox_NuScenes/truck_AP_dist_4.0": 0.502,
-      "img_bbox_NuScenes/truck_trans_err": 0.6533,
-      "img_bbox_NuScenes/truck_scale_err": 0.2169,
-      "img_bbox_NuScenes/truck_orient_err": 0.4167,
-      "img_bbox_NuScenes/truck_vel_err": 0.6066,
-      "img_bbox_NuScenes/truck_attr_err": 0.2078,
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_0.5": 0.0,
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_1.0": 0.0064,
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_2.0": 0.1301,
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_4.0": 0.2208,
-      "img_bbox_NuScenes/construction_vehicle_trans_err": 1.0792,
-      "img_bbox_NuScenes/construction_vehicle_scale_err": 0.5196,
-      "img_bbox_NuScenes/construction_vehicle_orient_err": 1.4873,
-      "img_bbox_NuScenes/construction_vehicle_vel_err": 0.1104,
-      "img_bbox_NuScenes/construction_vehicle_attr_err": 0.3415,
-      "img_bbox_NuScenes/bus_AP_dist_0.5": 0.0229,
-      "img_bbox_NuScenes/bus_AP_dist_1.0": 0.203,
-      "img_bbox_NuScenes/bus_AP_dist_2.0": 0.4698,
-      "img_bbox_NuScenes/bus_AP_dist_4.0": 0.6321,
-      "img_bbox_NuScenes/bus_trans_err": 0.7593,
-      "img_bbox_NuScenes/bus_scale_err": 0.2544,
-      "img_bbox_NuScenes/bus_orient_err": 0.197,
-      "img_bbox_NuScenes/bus_vel_err": 1.2085,
-      "img_bbox_NuScenes/bus_attr_err": 0.3663,
-      "img_bbox_NuScenes/trailer_AP_dist_0.5": 0.0,
-      "img_bbox_NuScenes/trailer_AP_dist_1.0": 0.0131,
-      "img_bbox_NuScenes/trailer_AP_dist_2.0": 0.1095,
-      "img_bbox_NuScenes/trailer_AP_dist_4.0": 0.3275,
-      "img_bbox_NuScenes/trailer_trans_err": 0.9935,
-      "img_bbox_NuScenes/trailer_scale_err": 0.2996,
-      "img_bbox_NuScenes/trailer_orient_err": 0.8434,
-      "img_bbox_NuScenes/trailer_vel_err": 0.4219,
-      "img_bbox_NuScenes/trailer_attr_err": 0.0379,
-      "img_bbox_NuScenes/barrier_AP_dist_0.5": 0.2482,
-      "img_bbox_NuScenes/barrier_AP_dist_1.0": 0.4861,
-      "img_bbox_NuScenes/barrier_AP_dist_2.0": 0.6413,
-      "img_bbox_NuScenes/barrier_AP_dist_4.0": 0.7,
-      "img_bbox_NuScenes/barrier_trans_err": 0.4444,
-      "img_bbox_NuScenes/barrier_scale_err": 0.2996,
-      "img_bbox_NuScenes/barrier_orient_err": 0.1455,
-      "img_bbox_NuScenes/barrier_vel_err": null,
-      "img_bbox_NuScenes/barrier_attr_err": null,
-      "img_bbox_NuScenes/motorcycle_AP_dist_0.5": 0.0892,
-      "img_bbox_NuScenes/motorcycle_AP_dist_1.0": 0.297,
-      "img_bbox_NuScenes/motorcycle_AP_dist_2.0": 0.4839,
-      "img_bbox_NuScenes/motorcycle_AP_dist_4.0": 0.5887,
-      "img_bbox_NuScenes/motorcycle_trans_err": 0.6481,
-      "img_bbox_NuScenes/motorcycle_scale_err": 0.2972,
-      "img_bbox_NuScenes/motorcycle_orient_err": 0.8156,
-      "img_bbox_NuScenes/motorcycle_vel_err": 0.7818,
-      "img_bbox_NuScenes/motorcycle_attr_err": 0.2155,
-      "img_bbox_NuScenes/bicycle_AP_dist_0.5": 0.1751,
-      "img_bbox_NuScenes/bicycle_AP_dist_1.0": 0.3871,
-      "img_bbox_NuScenes/bicycle_AP_dist_2.0": 0.4911,
-      "img_bbox_NuScenes/bicycle_AP_dist_4.0": 0.5636,
-      "img_bbox_NuScenes/bicycle_trans_err": 0.4878,
-      "img_bbox_NuScenes/bicycle_scale_err": 0.3008,
-      "img_bbox_NuScenes/bicycle_orient_err": 1.0406,
-      "img_bbox_NuScenes/bicycle_vel_err": 0.2194,
-      "img_bbox_NuScenes/bicycle_attr_err": 0.0214,
-      "img_bbox_NuScenes/pedestrian_AP_dist_0.5": 0.1065,
-      "img_bbox_NuScenes/pedestrian_AP_dist_1.0": 0.3384,
-      "img_bbox_NuScenes/pedestrian_AP_dist_2.0": 0.5918,
-      "img_bbox_NuScenes/pedestrian_AP_dist_4.0": 0.7347,
-      "img_bbox_NuScenes/pedestrian_trans_err": 0.662,
-      "img_bbox_NuScenes/pedestrian_scale_err": 0.3058,
-      "img_bbox_NuScenes/pedestrian_orient_err": 1.0099,
-      "img_bbox_NuScenes/pedestrian_vel_err": 0.6376,
-      "img_bbox_NuScenes/pedestrian_attr_err": 0.2834,
-      "img_bbox_NuScenes/traffic_cone_AP_dist_0.5": 0.4039,
-      "img_bbox_NuScenes/traffic_cone_AP_dist_1.0": 0.6237,
-      "img_bbox_NuScenes/traffic_cone_AP_dist_2.0": 0.7186,
-      "img_bbox_NuScenes/traffic_cone_AP_dist_4.0": 0.7706,
-      "img_bbox_NuScenes/traffic_cone_trans_err": 0.3487,
-      "img_bbox_NuScenes/traffic_cone_scale_err": 0.3295,
-      "img_bbox_NuScenes/traffic_cone_orient_err": null,
-      "img_bbox_NuScenes/traffic_cone_vel_err": null,
-      "img_bbox_NuScenes/traffic_cone_attr_err": null,
-      "img_bbox_NuScenes/NDS": 0.44476701823405157,
-      "img_bbox_NuScenes/mAP": 0.37283493394934925,
-      "img_bbox_NuScenes/amota": 0.1329940648547731,
-      "img_bbox_NuScenes/amotp": 1.6335588363740194,
-      "img_bbox_NuScenes/recall": 0.4221205593982921,
-      "img_bbox_NuScenes/motar": 0.5231122887592325,
-      "img_bbox_NuScenes/gt": 14556.714285714286,
-      "img_bbox_NuScenes/mota": 0.1456768476978952,
-      "img_bbox_NuScenes/motp": 0.6796886080610073,
-      "img_bbox_NuScenes/mt": 1410.0,
-      "img_bbox_NuScenes/ml": 2769.0,
-      "img_bbox_NuScenes/faf": 57.026793530449304,
-      "img_bbox_NuScenes/tp": 29626.0,
-      "img_bbox_NuScenes/fp": 11579.0,
-      "img_bbox_NuScenes/fn": 51752.0,
-      "img_bbox_NuScenes/ids": 20519.0,
-      "img_bbox_NuScenes/frag": 1623.0,
-      "img_bbox_NuScenes/tid": 2.001356534699043,
-      "img_bbox_NuScenes/lgd": 3.0641417118785585,
-      "ped_crossing": 0.4685796698650826,
-      "divider": 0.5214846430537642,
-      "boundary": 0.5381086628752071,
-      "mAP_normal": 0.5093909919313513,
-      "car_EPA": 0.3700370749522729,
-      "pedestrian_EPA": 0.22791489361702127,
-      "car_min_ade_err": 1.2652032071312982,
-      "car_min_fde_err": 2.076358174493083,
-      "car_miss_rate_err": 0.20979572565700913,
-      "pedestrian_min_ade_err": 1.4518244288113578,
-      "pedestrian_min_fde_err": 2.3327602950103654,
-      "pedestrian_miss_rate_err": 0.3542915563562937,
-      "obj_col": 1.8460061659829484e-05,
-      "obj_box_col": 0.001135293780761357,
-      "L2": 0.552105885826879
-    }
+    "img_bbox_NuScenes/car_AP_dist_0.5": 0.2837,
+    "img_bbox_NuScenes/car_AP_dist_1.0": 0.5489,
+    "img_bbox_NuScenes/car_AP_dist_2.0": 0.7274,
+    "img_bbox_NuScenes/car_AP_dist_4.0": 0.8164,
+    "img_bbox_NuScenes/car_trans_err": 0.442,
+    "img_bbox_NuScenes/car_scale_err": 0.1506,
+    "img_bbox_NuScenes/car_orient_err": 0.1345,
+    "img_bbox_NuScenes/car_vel_err": 0.7123,
+    "img_bbox_NuScenes/car_attr_err": 0.1796,
+    "img_bbox_NuScenes/mATE": 0.6225,
+    "img_bbox_NuScenes/mASE": 0.2835,
+    "img_bbox_NuScenes/mAOE": 0.6374,
+    "img_bbox_NuScenes/mAVE": 0.7003,
+    "img_bbox_NuScenes/mAAE": 0.206,
+    "img_bbox_NuScenes/truck_AP_dist_0.5": 0.0685,
+    "img_bbox_NuScenes/truck_AP_dist_1.0": 0.2689,
+    "img_bbox_NuScenes/truck_AP_dist_2.0": 0.4751,
+    "img_bbox_NuScenes/truck_AP_dist_4.0": 0.5888,
+    "img_bbox_NuScenes/truck_trans_err": 0.6264,
+    "img_bbox_NuScenes/truck_scale_err": 0.1937,
+    "img_bbox_NuScenes/truck_orient_err": 0.2179,
+    "img_bbox_NuScenes/truck_vel_err": 0.6902,
+    "img_bbox_NuScenes/truck_attr_err": 0.1812,
+    "img_bbox_NuScenes/construction_vehicle_AP_dist_0.5": 0.0,
+    "img_bbox_NuScenes/construction_vehicle_AP_dist_1.0": 0.0268,
+    "img_bbox_NuScenes/construction_vehicle_AP_dist_2.0": 0.1434,
+    "img_bbox_NuScenes/construction_vehicle_AP_dist_4.0": 0.2794,
+    "img_bbox_NuScenes/construction_vehicle_trans_err": 0.9502,
+    "img_bbox_NuScenes/construction_vehicle_scale_err": 0.5021,
+    "img_bbox_NuScenes/construction_vehicle_orient_err": 1.5434,
+    "img_bbox_NuScenes/construction_vehicle_vel_err": 0.1379,
+    "img_bbox_NuScenes/construction_vehicle_attr_err": 0.3963,
+    "img_bbox_NuScenes/bus_AP_dist_0.5": 0.0314,
+    "img_bbox_NuScenes/bus_AP_dist_1.0": 0.214,
+    "img_bbox_NuScenes/bus_AP_dist_2.0": 0.5854,
+    "img_bbox_NuScenes/bus_AP_dist_4.0": 0.754,
+    "img_bbox_NuScenes/bus_trans_err": 0.8061,
+    "img_bbox_NuScenes/bus_scale_err": 0.2325,
+    "img_bbox_NuScenes/bus_orient_err": 0.1498,
+    "img_bbox_NuScenes/bus_vel_err": 1.4915,
+    "img_bbox_NuScenes/bus_attr_err": 0.4089,
+    "img_bbox_NuScenes/trailer_AP_dist_0.5": 0.0,
+    "img_bbox_NuScenes/trailer_AP_dist_1.0": 0.0244,
+    "img_bbox_NuScenes/trailer_AP_dist_2.0": 0.1474,
+    "img_bbox_NuScenes/trailer_AP_dist_4.0": 0.3915,
+    "img_bbox_NuScenes/trailer_trans_err": 0.9789,
+    "img_bbox_NuScenes/trailer_scale_err": 0.308,
+    "img_bbox_NuScenes/trailer_orient_err": 0.6203,
+    "img_bbox_NuScenes/trailer_vel_err": 0.7895,
+    "img_bbox_NuScenes/trailer_attr_err": 0.1178,
+    "img_bbox_NuScenes/barrier_AP_dist_0.5": 0.2918,
+    "img_bbox_NuScenes/barrier_AP_dist_1.0": 0.5179,
+    "img_bbox_NuScenes/barrier_AP_dist_2.0": 0.664,
+    "img_bbox_NuScenes/barrier_AP_dist_4.0": 0.7039,
+    "img_bbox_NuScenes/barrier_trans_err": 0.4227,
+    "img_bbox_NuScenes/barrier_scale_err": 0.2862,
+    "img_bbox_NuScenes/barrier_orient_err": 0.1702,
+    "img_bbox_NuScenes/barrier_vel_err": null,
+    "img_bbox_NuScenes/barrier_attr_err": null,
+    "img_bbox_NuScenes/motorcycle_AP_dist_0.5": 0.1378,
+    "img_bbox_NuScenes/motorcycle_AP_dist_1.0": 0.383,
+    "img_bbox_NuScenes/motorcycle_AP_dist_2.0": 0.5786,
+    "img_bbox_NuScenes/motorcycle_AP_dist_4.0": 0.676,
+    "img_bbox_NuScenes/motorcycle_trans_err": 0.5618,
+    "img_bbox_NuScenes/motorcycle_scale_err": 0.2842,
+    "img_bbox_NuScenes/motorcycle_orient_err": 0.9463,
+    "img_bbox_NuScenes/motorcycle_vel_err": 0.9693,
+    "img_bbox_NuScenes/motorcycle_attr_err": 0.1486,
+    "img_bbox_NuScenes/bicycle_AP_dist_0.5": 0.179,
+    "img_bbox_NuScenes/bicycle_AP_dist_1.0": 0.3828,
+    "img_bbox_NuScenes/bicycle_AP_dist_2.0": 0.4894,
+    "img_bbox_NuScenes/bicycle_AP_dist_4.0": 0.5755,
+    "img_bbox_NuScenes/bicycle_trans_err": 0.4808,
+    "img_bbox_NuScenes/bicycle_scale_err": 0.2672,
+    "img_bbox_NuScenes/bicycle_orient_err": 1.1562,
+    "img_bbox_NuScenes/bicycle_vel_err": 0.2661,
+    "img_bbox_NuScenes/bicycle_attr_err": 0.0069,
+    "img_bbox_NuScenes/pedestrian_AP_dist_0.5": 0.1514,
+    "img_bbox_NuScenes/pedestrian_AP_dist_1.0": 0.418,
+    "img_bbox_NuScenes/pedestrian_AP_dist_2.0": 0.645,
+    "img_bbox_NuScenes/pedestrian_AP_dist_4.0": 0.7658,
+    "img_bbox_NuScenes/pedestrian_trans_err": 0.5988,
+    "img_bbox_NuScenes/pedestrian_scale_err": 0.295,
+    "img_bbox_NuScenes/pedestrian_orient_err": 0.798,
+    "img_bbox_NuScenes/pedestrian_vel_err": 0.5458,
+    "img_bbox_NuScenes/pedestrian_attr_err": 0.2085,
+    "img_bbox_NuScenes/traffic_cone_AP_dist_0.5": 0.4074,
+    "img_bbox_NuScenes/traffic_cone_AP_dist_1.0": 0.5995,
+    "img_bbox_NuScenes/traffic_cone_AP_dist_2.0": 0.7129,
+    "img_bbox_NuScenes/traffic_cone_AP_dist_4.0": 0.7656,
+    "img_bbox_NuScenes/traffic_cone_trans_err": 0.357,
+    "img_bbox_NuScenes/traffic_cone_scale_err": 0.3159,
+    "img_bbox_NuScenes/traffic_cone_orient_err": null,
+    "img_bbox_NuScenes/traffic_cone_vel_err": null,
+    "img_bbox_NuScenes/traffic_cone_attr_err": null,
+    "img_bbox_NuScenes/NDS": 0.4602809408333256,
+    "img_bbox_NuScenes/mAP": 0.41050682326896826,
+    "img_bbox_NuScenes/amota": 0.15449034195568076,
+    "img_bbox_NuScenes/amotp": 1.6119564142934288,
+    "img_bbox_NuScenes/recall": 0.44118193725998095,
+    "img_bbox_NuScenes/motar": 0.5733109878895096,
+    "img_bbox_NuScenes/gt": 14556.714285714286,
+    "img_bbox_NuScenes/mota": 0.162730946855361,
+    "img_bbox_NuScenes/motp": 0.6395467600043244,
+    "img_bbox_NuScenes/mt": 1677.0,
+    "img_bbox_NuScenes/ml": 2513.0,
+    "img_bbox_NuScenes/faf": 32.93119954595159,
+    "img_bbox_NuScenes/tp": 31413.0,
+    "img_bbox_NuScenes/fp": 9021.0,
+    "img_bbox_NuScenes/fn": 47422.0,
+    "img_bbox_NuScenes/ids": 23062.0,
+    "img_bbox_NuScenes/frag": 1649.0,
+    "img_bbox_NuScenes/tid": 1.9151684837979064,
+    "img_bbox_NuScenes/lgd": 3.0399884197269103,
+    "ped_crossing": 0.49110578889390344,
+    "divider": 0.5766853001788398,
+    "boundary": 0.5704597049711179,
+    "mAP_normal": 0.5460835980146205,
+    "car_EPA": 0.40627507401156515,
+    "pedestrian_EPA": 0.2907234042553192,
+    "car_min_ade_err": 1.384475197840374,
+    "car_min_fde_err": 2.243008196864377,
+    "car_miss_rate_err": 0.21108516000916683,
+    "pedestrian_min_ade_err": 1.2080212161585047,
+    "pedestrian_min_fde_err": 1.9141631587689936,
+    "pedestrian_miss_rate_err": 0.29760924255140014,
+    "obj_col": 3.692012331965897e-05,
+    "obj_box_col": 0.00131989440382717,
+    "L2": 0.5339046112365193
   },
-  "independent_metric_sources": {
-    "released_stage1_initialized": {
-      "img_bbox_NuScenes/car_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_AP_dist_0.5\"]",
-        "line": 2
-      },
-      "img_bbox_NuScenes/car_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_AP_dist_1.0\"]",
-        "line": 3
-      },
-      "img_bbox_NuScenes/car_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_AP_dist_2.0\"]",
-        "line": 4
-      },
-      "img_bbox_NuScenes/car_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_AP_dist_4.0\"]",
-        "line": 5
-      },
-      "img_bbox_NuScenes/car_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_trans_err\"]",
-        "line": 6
-      },
-      "img_bbox_NuScenes/car_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_scale_err\"]",
-        "line": 7
-      },
-      "img_bbox_NuScenes/car_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_orient_err\"]",
-        "line": 8
-      },
-      "img_bbox_NuScenes/car_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_vel_err\"]",
-        "line": 9
-      },
-      "img_bbox_NuScenes/car_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_attr_err\"]",
-        "line": 10
-      },
-      "img_bbox_NuScenes/mATE": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/mATE\"]",
-        "line": 11
-      },
-      "img_bbox_NuScenes/mASE": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/mASE\"]",
-        "line": 12
-      },
-      "img_bbox_NuScenes/mAOE": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/mAOE\"]",
-        "line": 13
-      },
-      "img_bbox_NuScenes/mAVE": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/mAVE\"]",
-        "line": 14
-      },
-      "img_bbox_NuScenes/mAAE": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/mAAE\"]",
-        "line": 15
-      },
-      "img_bbox_NuScenes/truck_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_AP_dist_0.5\"]",
-        "line": 16
-      },
-      "img_bbox_NuScenes/truck_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_AP_dist_1.0\"]",
-        "line": 17
-      },
-      "img_bbox_NuScenes/truck_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_AP_dist_2.0\"]",
-        "line": 18
-      },
-      "img_bbox_NuScenes/truck_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_AP_dist_4.0\"]",
-        "line": 19
-      },
-      "img_bbox_NuScenes/truck_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_trans_err\"]",
-        "line": 20
-      },
-      "img_bbox_NuScenes/truck_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_scale_err\"]",
-        "line": 21
-      },
-      "img_bbox_NuScenes/truck_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_orient_err\"]",
-        "line": 22
-      },
-      "img_bbox_NuScenes/truck_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_vel_err\"]",
-        "line": 23
-      },
-      "img_bbox_NuScenes/truck_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_attr_err\"]",
-        "line": 24
-      },
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_AP_dist_0.5\"]",
-        "line": 25
-      },
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_AP_dist_1.0\"]",
-        "line": 26
-      },
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_AP_dist_2.0\"]",
-        "line": 27
-      },
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_AP_dist_4.0\"]",
-        "line": 28
-      },
-      "img_bbox_NuScenes/construction_vehicle_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_trans_err\"]",
-        "line": 29
-      },
-      "img_bbox_NuScenes/construction_vehicle_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_scale_err\"]",
-        "line": 30
-      },
-      "img_bbox_NuScenes/construction_vehicle_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_orient_err\"]",
-        "line": 31
-      },
-      "img_bbox_NuScenes/construction_vehicle_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_vel_err\"]",
-        "line": 32
-      },
-      "img_bbox_NuScenes/construction_vehicle_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_attr_err\"]",
-        "line": 33
-      },
-      "img_bbox_NuScenes/bus_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_AP_dist_0.5\"]",
-        "line": 34
-      },
-      "img_bbox_NuScenes/bus_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_AP_dist_1.0\"]",
-        "line": 35
-      },
-      "img_bbox_NuScenes/bus_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_AP_dist_2.0\"]",
-        "line": 36
-      },
-      "img_bbox_NuScenes/bus_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_AP_dist_4.0\"]",
-        "line": 37
-      },
-      "img_bbox_NuScenes/bus_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_trans_err\"]",
-        "line": 38
-      },
-      "img_bbox_NuScenes/bus_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_scale_err\"]",
-        "line": 39
-      },
-      "img_bbox_NuScenes/bus_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_orient_err\"]",
-        "line": 40
-      },
-      "img_bbox_NuScenes/bus_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_vel_err\"]",
-        "line": 41
-      },
-      "img_bbox_NuScenes/bus_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_attr_err\"]",
-        "line": 42
-      },
-      "img_bbox_NuScenes/trailer_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_AP_dist_0.5\"]",
-        "line": 43
-      },
-      "img_bbox_NuScenes/trailer_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_AP_dist_1.0\"]",
-        "line": 44
-      },
-      "img_bbox_NuScenes/trailer_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_AP_dist_2.0\"]",
-        "line": 45
-      },
-      "img_bbox_NuScenes/trailer_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_AP_dist_4.0\"]",
-        "line": 46
-      },
-      "img_bbox_NuScenes/trailer_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_trans_err\"]",
-        "line": 47
-      },
-      "img_bbox_NuScenes/trailer_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_scale_err\"]",
-        "line": 48
-      },
-      "img_bbox_NuScenes/trailer_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_orient_err\"]",
-        "line": 49
-      },
-      "img_bbox_NuScenes/trailer_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_vel_err\"]",
-        "line": 50
-      },
-      "img_bbox_NuScenes/trailer_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_attr_err\"]",
-        "line": 51
-      },
-      "img_bbox_NuScenes/barrier_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_AP_dist_0.5\"]",
-        "line": 52
-      },
-      "img_bbox_NuScenes/barrier_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_AP_dist_1.0\"]",
-        "line": 53
-      },
-      "img_bbox_NuScenes/barrier_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_AP_dist_2.0\"]",
-        "line": 54
-      },
-      "img_bbox_NuScenes/barrier_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_AP_dist_4.0\"]",
-        "line": 55
-      },
-      "img_bbox_NuScenes/barrier_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_trans_err\"]",
-        "line": 56
-      },
-      "img_bbox_NuScenes/barrier_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_scale_err\"]",
-        "line": 57
-      },
-      "img_bbox_NuScenes/barrier_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_orient_err\"]",
-        "line": 58
-      },
-      "img_bbox_NuScenes/barrier_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_vel_err\"]",
-        "line": 59
-      },
-      "img_bbox_NuScenes/barrier_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_attr_err\"]",
-        "line": 60
-      },
-      "img_bbox_NuScenes/motorcycle_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_AP_dist_0.5\"]",
-        "line": 61
-      },
-      "img_bbox_NuScenes/motorcycle_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_AP_dist_1.0\"]",
-        "line": 62
-      },
-      "img_bbox_NuScenes/motorcycle_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_AP_dist_2.0\"]",
-        "line": 63
-      },
-      "img_bbox_NuScenes/motorcycle_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_AP_dist_4.0\"]",
-        "line": 64
-      },
-      "img_bbox_NuScenes/motorcycle_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_trans_err\"]",
-        "line": 65
-      },
-      "img_bbox_NuScenes/motorcycle_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_scale_err\"]",
-        "line": 66
-      },
-      "img_bbox_NuScenes/motorcycle_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_orient_err\"]",
-        "line": 67
-      },
-      "img_bbox_NuScenes/motorcycle_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_vel_err\"]",
-        "line": 68
-      },
-      "img_bbox_NuScenes/motorcycle_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_attr_err\"]",
-        "line": 69
-      },
-      "img_bbox_NuScenes/bicycle_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_AP_dist_0.5\"]",
-        "line": 70
-      },
-      "img_bbox_NuScenes/bicycle_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_AP_dist_1.0\"]",
-        "line": 71
-      },
-      "img_bbox_NuScenes/bicycle_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_AP_dist_2.0\"]",
-        "line": 72
-      },
-      "img_bbox_NuScenes/bicycle_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_AP_dist_4.0\"]",
-        "line": 73
-      },
-      "img_bbox_NuScenes/bicycle_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_trans_err\"]",
-        "line": 74
-      },
-      "img_bbox_NuScenes/bicycle_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_scale_err\"]",
-        "line": 75
-      },
-      "img_bbox_NuScenes/bicycle_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_orient_err\"]",
-        "line": 76
-      },
-      "img_bbox_NuScenes/bicycle_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_vel_err\"]",
-        "line": 77
-      },
-      "img_bbox_NuScenes/bicycle_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_attr_err\"]",
-        "line": 78
-      },
-      "img_bbox_NuScenes/pedestrian_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_AP_dist_0.5\"]",
-        "line": 79
-      },
-      "img_bbox_NuScenes/pedestrian_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_AP_dist_1.0\"]",
-        "line": 80
-      },
-      "img_bbox_NuScenes/pedestrian_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_AP_dist_2.0\"]",
-        "line": 81
-      },
-      "img_bbox_NuScenes/pedestrian_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_AP_dist_4.0\"]",
-        "line": 82
-      },
-      "img_bbox_NuScenes/pedestrian_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_trans_err\"]",
-        "line": 83
-      },
-      "img_bbox_NuScenes/pedestrian_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_scale_err\"]",
-        "line": 84
-      },
-      "img_bbox_NuScenes/pedestrian_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_orient_err\"]",
-        "line": 85
-      },
-      "img_bbox_NuScenes/pedestrian_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_vel_err\"]",
-        "line": 86
-      },
-      "img_bbox_NuScenes/pedestrian_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_attr_err\"]",
-        "line": 87
-      },
-      "img_bbox_NuScenes/traffic_cone_AP_dist_0.5": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_AP_dist_0.5\"]",
-        "line": 88
-      },
-      "img_bbox_NuScenes/traffic_cone_AP_dist_1.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_AP_dist_1.0\"]",
-        "line": 89
-      },
-      "img_bbox_NuScenes/traffic_cone_AP_dist_2.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_AP_dist_2.0\"]",
-        "line": 90
-      },
-      "img_bbox_NuScenes/traffic_cone_AP_dist_4.0": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_AP_dist_4.0\"]",
-        "line": 91
-      },
-      "img_bbox_NuScenes/traffic_cone_trans_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_trans_err\"]",
-        "line": 92
-      },
-      "img_bbox_NuScenes/traffic_cone_scale_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_scale_err\"]",
-        "line": 93
-      },
-      "img_bbox_NuScenes/traffic_cone_orient_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_orient_err\"]",
-        "line": 94
-      },
-      "img_bbox_NuScenes/traffic_cone_vel_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_vel_err\"]",
-        "line": 95
-      },
-      "img_bbox_NuScenes/traffic_cone_attr_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_attr_err\"]",
-        "line": 96
-      },
-      "img_bbox_NuScenes/NDS": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/NDS\"]",
-        "line": 97
-      },
-      "img_bbox_NuScenes/mAP": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/mAP\"]",
-        "line": 98
-      },
-      "img_bbox_NuScenes/amota": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/amota\"]",
-        "line": 99
-      },
-      "img_bbox_NuScenes/amotp": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/amotp\"]",
-        "line": 100
-      },
-      "img_bbox_NuScenes/recall": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/recall\"]",
-        "line": 101
-      },
-      "img_bbox_NuScenes/motar": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motar\"]",
-        "line": 102
-      },
-      "img_bbox_NuScenes/gt": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/gt\"]",
-        "line": 103
-      },
-      "img_bbox_NuScenes/mota": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/mota\"]",
-        "line": 104
-      },
-      "img_bbox_NuScenes/motp": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/motp\"]",
-        "line": 105
-      },
-      "img_bbox_NuScenes/mt": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/mt\"]",
-        "line": 106
-      },
-      "img_bbox_NuScenes/ml": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/ml\"]",
-        "line": 107
-      },
-      "img_bbox_NuScenes/faf": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/faf\"]",
-        "line": 108
-      },
-      "img_bbox_NuScenes/tp": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/tp\"]",
-        "line": 109
-      },
-      "img_bbox_NuScenes/fp": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/fp\"]",
-        "line": 110
-      },
-      "img_bbox_NuScenes/fn": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/fn\"]",
-        "line": 111
-      },
-      "img_bbox_NuScenes/ids": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/ids\"]",
-        "line": 112
-      },
-      "img_bbox_NuScenes/frag": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/frag\"]",
-        "line": 113
-      },
-      "img_bbox_NuScenes/tid": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/tid\"]",
-        "line": 114
-      },
-      "img_bbox_NuScenes/lgd": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"img_bbox_NuScenes/lgd\"]",
-        "line": 115
-      },
-      "ped_crossing": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"ped_crossing\"]",
-        "line": 116
-      },
-      "divider": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"divider\"]",
-        "line": 117
-      },
-      "boundary": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"boundary\"]",
-        "line": 118
-      },
-      "mAP_normal": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"mAP_normal\"]",
-        "line": 119
-      },
-      "car_EPA": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"car_EPA\"]",
-        "line": 120
-      },
-      "pedestrian_EPA": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"pedestrian_EPA\"]",
-        "line": 121
-      },
-      "car_min_ade_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"car_min_ade_err\"]",
-        "line": 122
-      },
-      "car_min_fde_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"car_min_fde_err\"]",
-        "line": 123
-      },
-      "car_miss_rate_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"car_miss_rate_err\"]",
-        "line": 124
-      },
-      "pedestrian_min_ade_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"pedestrian_min_ade_err\"]",
-        "line": 125
-      },
-      "pedestrian_min_fde_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"pedestrian_min_fde_err\"]",
-        "line": 126
-      },
-      "pedestrian_miss_rate_err": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"pedestrian_miss_rate_err\"]",
-        "line": 127
-      },
-      "obj_col": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"obj_col\"]",
-        "line": 128
-      },
-      "obj_box_col": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"obj_box_col\"]",
-        "line": 129
-      },
-      "L2": {
-        "file": "official-pretrained-independent-metrics-20260927.json",
-        "json_field": "$[\"L2\"]",
-        "line": 130
-      }
-    },
-    "base_qwen_initialized": {
-      "img_bbox_NuScenes/car_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_AP_dist_0.5\"]",
-        "line": 2
-      },
-      "img_bbox_NuScenes/car_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_AP_dist_1.0\"]",
-        "line": 3
-      },
-      "img_bbox_NuScenes/car_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_AP_dist_2.0\"]",
-        "line": 4
-      },
-      "img_bbox_NuScenes/car_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_AP_dist_4.0\"]",
-        "line": 5
-      },
-      "img_bbox_NuScenes/car_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_trans_err\"]",
-        "line": 6
-      },
-      "img_bbox_NuScenes/car_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_scale_err\"]",
-        "line": 7
-      },
-      "img_bbox_NuScenes/car_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_orient_err\"]",
-        "line": 8
-      },
-      "img_bbox_NuScenes/car_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_vel_err\"]",
-        "line": 9
-      },
-      "img_bbox_NuScenes/car_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/car_attr_err\"]",
-        "line": 10
-      },
-      "img_bbox_NuScenes/mATE": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/mATE\"]",
-        "line": 11
-      },
-      "img_bbox_NuScenes/mASE": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/mASE\"]",
-        "line": 12
-      },
-      "img_bbox_NuScenes/mAOE": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/mAOE\"]",
-        "line": 13
-      },
-      "img_bbox_NuScenes/mAVE": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/mAVE\"]",
-        "line": 14
-      },
-      "img_bbox_NuScenes/mAAE": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/mAAE\"]",
-        "line": 15
-      },
-      "img_bbox_NuScenes/truck_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_AP_dist_0.5\"]",
-        "line": 16
-      },
-      "img_bbox_NuScenes/truck_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_AP_dist_1.0\"]",
-        "line": 17
-      },
-      "img_bbox_NuScenes/truck_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_AP_dist_2.0\"]",
-        "line": 18
-      },
-      "img_bbox_NuScenes/truck_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_AP_dist_4.0\"]",
-        "line": 19
-      },
-      "img_bbox_NuScenes/truck_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_trans_err\"]",
-        "line": 20
-      },
-      "img_bbox_NuScenes/truck_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_scale_err\"]",
-        "line": 21
-      },
-      "img_bbox_NuScenes/truck_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_orient_err\"]",
-        "line": 22
-      },
-      "img_bbox_NuScenes/truck_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_vel_err\"]",
-        "line": 23
-      },
-      "img_bbox_NuScenes/truck_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/truck_attr_err\"]",
-        "line": 24
-      },
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_AP_dist_0.5\"]",
-        "line": 25
-      },
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_AP_dist_1.0\"]",
-        "line": 26
-      },
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_AP_dist_2.0\"]",
-        "line": 27
-      },
-      "img_bbox_NuScenes/construction_vehicle_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_AP_dist_4.0\"]",
-        "line": 28
-      },
-      "img_bbox_NuScenes/construction_vehicle_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_trans_err\"]",
-        "line": 29
-      },
-      "img_bbox_NuScenes/construction_vehicle_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_scale_err\"]",
-        "line": 30
-      },
-      "img_bbox_NuScenes/construction_vehicle_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_orient_err\"]",
-        "line": 31
-      },
-      "img_bbox_NuScenes/construction_vehicle_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_vel_err\"]",
-        "line": 32
-      },
-      "img_bbox_NuScenes/construction_vehicle_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/construction_vehicle_attr_err\"]",
-        "line": 33
-      },
-      "img_bbox_NuScenes/bus_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_AP_dist_0.5\"]",
-        "line": 34
-      },
-      "img_bbox_NuScenes/bus_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_AP_dist_1.0\"]",
-        "line": 35
-      },
-      "img_bbox_NuScenes/bus_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_AP_dist_2.0\"]",
-        "line": 36
-      },
-      "img_bbox_NuScenes/bus_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_AP_dist_4.0\"]",
-        "line": 37
-      },
-      "img_bbox_NuScenes/bus_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_trans_err\"]",
-        "line": 38
-      },
-      "img_bbox_NuScenes/bus_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_scale_err\"]",
-        "line": 39
-      },
-      "img_bbox_NuScenes/bus_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_orient_err\"]",
-        "line": 40
-      },
-      "img_bbox_NuScenes/bus_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_vel_err\"]",
-        "line": 41
-      },
-      "img_bbox_NuScenes/bus_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bus_attr_err\"]",
-        "line": 42
-      },
-      "img_bbox_NuScenes/trailer_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_AP_dist_0.5\"]",
-        "line": 43
-      },
-      "img_bbox_NuScenes/trailer_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_AP_dist_1.0\"]",
-        "line": 44
-      },
-      "img_bbox_NuScenes/trailer_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_AP_dist_2.0\"]",
-        "line": 45
-      },
-      "img_bbox_NuScenes/trailer_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_AP_dist_4.0\"]",
-        "line": 46
-      },
-      "img_bbox_NuScenes/trailer_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_trans_err\"]",
-        "line": 47
-      },
-      "img_bbox_NuScenes/trailer_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_scale_err\"]",
-        "line": 48
-      },
-      "img_bbox_NuScenes/trailer_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_orient_err\"]",
-        "line": 49
-      },
-      "img_bbox_NuScenes/trailer_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_vel_err\"]",
-        "line": 50
-      },
-      "img_bbox_NuScenes/trailer_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/trailer_attr_err\"]",
-        "line": 51
-      },
-      "img_bbox_NuScenes/barrier_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_AP_dist_0.5\"]",
-        "line": 52
-      },
-      "img_bbox_NuScenes/barrier_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_AP_dist_1.0\"]",
-        "line": 53
-      },
-      "img_bbox_NuScenes/barrier_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_AP_dist_2.0\"]",
-        "line": 54
-      },
-      "img_bbox_NuScenes/barrier_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_AP_dist_4.0\"]",
-        "line": 55
-      },
-      "img_bbox_NuScenes/barrier_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_trans_err\"]",
-        "line": 56
-      },
-      "img_bbox_NuScenes/barrier_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_scale_err\"]",
-        "line": 57
-      },
-      "img_bbox_NuScenes/barrier_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_orient_err\"]",
-        "line": 58
-      },
-      "img_bbox_NuScenes/barrier_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_vel_err\"]",
-        "line": 59
-      },
-      "img_bbox_NuScenes/barrier_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/barrier_attr_err\"]",
-        "line": 60
-      },
-      "img_bbox_NuScenes/motorcycle_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_AP_dist_0.5\"]",
-        "line": 61
-      },
-      "img_bbox_NuScenes/motorcycle_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_AP_dist_1.0\"]",
-        "line": 62
-      },
-      "img_bbox_NuScenes/motorcycle_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_AP_dist_2.0\"]",
-        "line": 63
-      },
-      "img_bbox_NuScenes/motorcycle_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_AP_dist_4.0\"]",
-        "line": 64
-      },
-      "img_bbox_NuScenes/motorcycle_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_trans_err\"]",
-        "line": 65
-      },
-      "img_bbox_NuScenes/motorcycle_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_scale_err\"]",
-        "line": 66
-      },
-      "img_bbox_NuScenes/motorcycle_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_orient_err\"]",
-        "line": 67
-      },
-      "img_bbox_NuScenes/motorcycle_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_vel_err\"]",
-        "line": 68
-      },
-      "img_bbox_NuScenes/motorcycle_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motorcycle_attr_err\"]",
-        "line": 69
-      },
-      "img_bbox_NuScenes/bicycle_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_AP_dist_0.5\"]",
-        "line": 70
-      },
-      "img_bbox_NuScenes/bicycle_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_AP_dist_1.0\"]",
-        "line": 71
-      },
-      "img_bbox_NuScenes/bicycle_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_AP_dist_2.0\"]",
-        "line": 72
-      },
-      "img_bbox_NuScenes/bicycle_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_AP_dist_4.0\"]",
-        "line": 73
-      },
-      "img_bbox_NuScenes/bicycle_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_trans_err\"]",
-        "line": 74
-      },
-      "img_bbox_NuScenes/bicycle_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_scale_err\"]",
-        "line": 75
-      },
-      "img_bbox_NuScenes/bicycle_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_orient_err\"]",
-        "line": 76
-      },
-      "img_bbox_NuScenes/bicycle_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_vel_err\"]",
-        "line": 77
-      },
-      "img_bbox_NuScenes/bicycle_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/bicycle_attr_err\"]",
-        "line": 78
-      },
-      "img_bbox_NuScenes/pedestrian_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_AP_dist_0.5\"]",
-        "line": 79
-      },
-      "img_bbox_NuScenes/pedestrian_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_AP_dist_1.0\"]",
-        "line": 80
-      },
-      "img_bbox_NuScenes/pedestrian_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_AP_dist_2.0\"]",
-        "line": 81
-      },
-      "img_bbox_NuScenes/pedestrian_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_AP_dist_4.0\"]",
-        "line": 82
-      },
-      "img_bbox_NuScenes/pedestrian_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_trans_err\"]",
-        "line": 83
-      },
-      "img_bbox_NuScenes/pedestrian_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_scale_err\"]",
-        "line": 84
-      },
-      "img_bbox_NuScenes/pedestrian_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_orient_err\"]",
-        "line": 85
-      },
-      "img_bbox_NuScenes/pedestrian_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_vel_err\"]",
-        "line": 86
-      },
-      "img_bbox_NuScenes/pedestrian_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/pedestrian_attr_err\"]",
-        "line": 87
-      },
-      "img_bbox_NuScenes/traffic_cone_AP_dist_0.5": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_AP_dist_0.5\"]",
-        "line": 88
-      },
-      "img_bbox_NuScenes/traffic_cone_AP_dist_1.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_AP_dist_1.0\"]",
-        "line": 89
-      },
-      "img_bbox_NuScenes/traffic_cone_AP_dist_2.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_AP_dist_2.0\"]",
-        "line": 90
-      },
-      "img_bbox_NuScenes/traffic_cone_AP_dist_4.0": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_AP_dist_4.0\"]",
-        "line": 91
-      },
-      "img_bbox_NuScenes/traffic_cone_trans_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_trans_err\"]",
-        "line": 92
-      },
-      "img_bbox_NuScenes/traffic_cone_scale_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_scale_err\"]",
-        "line": 93
-      },
-      "img_bbox_NuScenes/traffic_cone_orient_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_orient_err\"]",
-        "line": 94
-      },
-      "img_bbox_NuScenes/traffic_cone_vel_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_vel_err\"]",
-        "line": 95
-      },
-      "img_bbox_NuScenes/traffic_cone_attr_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/traffic_cone_attr_err\"]",
-        "line": 96
-      },
-      "img_bbox_NuScenes/NDS": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/NDS\"]",
-        "line": 97
-      },
-      "img_bbox_NuScenes/mAP": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/mAP\"]",
-        "line": 98
-      },
-      "img_bbox_NuScenes/amota": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/amota\"]",
-        "line": 99
-      },
-      "img_bbox_NuScenes/amotp": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/amotp\"]",
-        "line": 100
-      },
-      "img_bbox_NuScenes/recall": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/recall\"]",
-        "line": 101
-      },
-      "img_bbox_NuScenes/motar": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motar\"]",
-        "line": 102
-      },
-      "img_bbox_NuScenes/gt": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/gt\"]",
-        "line": 103
-      },
-      "img_bbox_NuScenes/mota": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/mota\"]",
-        "line": 104
-      },
-      "img_bbox_NuScenes/motp": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/motp\"]",
-        "line": 105
-      },
-      "img_bbox_NuScenes/mt": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/mt\"]",
-        "line": 106
-      },
-      "img_bbox_NuScenes/ml": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/ml\"]",
-        "line": 107
-      },
-      "img_bbox_NuScenes/faf": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/faf\"]",
-        "line": 108
-      },
-      "img_bbox_NuScenes/tp": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/tp\"]",
-        "line": 109
-      },
-      "img_bbox_NuScenes/fp": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/fp\"]",
-        "line": 110
-      },
-      "img_bbox_NuScenes/fn": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/fn\"]",
-        "line": 111
-      },
-      "img_bbox_NuScenes/ids": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/ids\"]",
-        "line": 112
-      },
-      "img_bbox_NuScenes/frag": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/frag\"]",
-        "line": 113
-      },
-      "img_bbox_NuScenes/tid": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/tid\"]",
-        "line": 114
-      },
-      "img_bbox_NuScenes/lgd": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"img_bbox_NuScenes/lgd\"]",
-        "line": 115
-      },
-      "ped_crossing": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"ped_crossing\"]",
-        "line": 116
-      },
-      "divider": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"divider\"]",
-        "line": 117
-      },
-      "boundary": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"boundary\"]",
-        "line": 118
-      },
-      "mAP_normal": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"mAP_normal\"]",
-        "line": 119
-      },
-      "car_EPA": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"car_EPA\"]",
-        "line": 120
-      },
-      "pedestrian_EPA": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"pedestrian_EPA\"]",
-        "line": 121
-      },
-      "car_min_ade_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"car_min_ade_err\"]",
-        "line": 122
-      },
-      "car_min_fde_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"car_min_fde_err\"]",
-        "line": 123
-      },
-      "car_miss_rate_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"car_miss_rate_err\"]",
-        "line": 124
-      },
-      "pedestrian_min_ade_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"pedestrian_min_ade_err\"]",
-        "line": 125
-      },
-      "pedestrian_min_fde_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"pedestrian_min_fde_err\"]",
-        "line": 126
-      },
-      "pedestrian_miss_rate_err": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"pedestrian_miss_rate_err\"]",
-        "line": 127
-      },
-      "obj_col": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"obj_col\"]",
-        "line": 128
-      },
-      "obj_box_col": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"obj_box_col\"]",
-        "line": 129
-      },
-      "L2": {
-        "file": "base-qwen-independent-metrics-20260922.json",
-        "json_field": "$[\"L2\"]",
-        "line": 130
-      }
-    }
-  },
-  "selected_deltas_vs_base_qwen": [
-    {
-      "label": "检测NDS",
-      "key": "img_bbox_NuScenes/NDS",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 44.47670182340516,
-      "new": 46.02809408333256,
-      "delta": 1.5513922599274033,
-      "relative_percent": 3.488100952465427,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[0]"
-      }
-    },
-    {
-      "label": "检测mAP",
-      "key": "img_bbox_NuScenes/mAP",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 37.28349339493492,
-      "new": 41.050682326896826,
-      "delta": 3.7671889319619014,
-      "relative_percent": 10.104173694393362,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[1]"
-      }
-    },
-    {
-      "label": "跟踪AMOTA",
-      "key": "img_bbox_NuScenes/amota",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 13.299406485477311,
-      "new": 15.449034195568077,
-      "delta": 2.149627710090765,
-      "relative_percent": 16.16333565289636,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[2]"
-      }
-    },
-    {
-      "label": "跟踪AMOTP",
-      "key": "img_bbox_NuScenes/amotp",
-      "direction": "↓",
-      "unit": "m",
-      "delta_unit": "m",
-      "old": 1.6335588363740194,
-      "new": 1.6119564142934288,
-      "delta": -0.0216024220805906,
-      "relative_percent": -1.3224146935864949,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[3]"
-      }
-    },
-    {
-      "label": "地图mAP",
-      "key": "mAP_normal",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 50.93909919313513,
-      "new": 54.60835980146205,
-      "delta": 3.6692606083269186,
-      "relative_percent": 7.203230262111528,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[4]"
-      }
-    },
-    {
-      "label": "斑马线AP",
-      "key": "ped_crossing",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 46.85796698650826,
-      "new": 49.11057888939035,
-      "delta": 2.2526119028820846,
-      "relative_percent": 4.807318899538846,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[5]"
-      }
-    },
-    {
-      "label": "分隔线AP",
-      "key": "divider",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 52.14846430537642,
-      "new": 57.66853001788398,
-      "delta": 5.52006571250756,
-      "relative_percent": 10.5852891087695,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[6]"
-      }
-    },
-    {
-      "label": "边界AP",
-      "key": "boundary",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 53.81086628752071,
-      "new": 57.04597049711179,
-      "delta": 3.2351042095910776,
-      "relative_percent": 6.011990575110536,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[7]"
-      }
-    },
-    {
-      "label": "车辆EPA",
-      "key": "car_EPA",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 37.00370749522729,
-      "new": 40.627507401156514,
-      "delta": 3.623799905929226,
-      "relative_percent": 9.79307250873881,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[8]"
-      }
-    },
-    {
-      "label": "行人EPA",
-      "key": "pedestrian_EPA",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 22.791489361702126,
-      "new": 29.072340425531916,
-      "delta": 6.28085106382979,
-      "relative_percent": 27.557879014189705,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[9]"
-      }
-    },
-    {
-      "label": "车辆minADE",
-      "key": "car_min_ade_err",
-      "direction": "↓",
-      "unit": "m",
-      "delta_unit": "m",
-      "old": 1.2652032071312982,
-      "new": 1.384475197840374,
-      "delta": 0.11927199070907579,
-      "relative_percent": 9.427101515140103,
-      "outcome": "worse",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[10]"
-      }
-    },
-    {
-      "label": "车辆minFDE",
-      "key": "car_min_fde_err",
-      "direction": "↓",
-      "unit": "m",
-      "delta_unit": "m",
-      "old": 2.076358174493083,
-      "new": 2.243008196864377,
-      "delta": 0.1666500223712939,
-      "relative_percent": 8.026072978087194,
-      "outcome": "worse",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[11]"
-      }
-    },
-    {
-      "label": "行人minADE",
-      "key": "pedestrian_min_ade_err",
-      "direction": "↓",
-      "unit": "m",
-      "delta_unit": "m",
-      "old": 1.4518244288113578,
-      "new": 1.2080212161585047,
-      "delta": -0.2438032126528531,
-      "relative_percent": -16.792885407807915,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[12]"
-      }
-    },
-    {
-      "label": "行人minFDE",
-      "key": "pedestrian_min_fde_err",
-      "direction": "↓",
-      "unit": "m",
-      "delta_unit": "m",
-      "old": 2.3327602950103654,
-      "new": 1.9141631587689936,
-      "delta": -0.41859713624137185,
-      "relative_percent": -17.94428416570387,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[13]"
-      }
-    },
-    {
-      "label": "规划ST-P3 L2",
-      "key": "L2",
-      "direction": "↓",
-      "unit": "m",
-      "delta_unit": "m",
-      "old": 0.552105885826879,
-      "new": 0.5339046112365193,
-      "delta": -0.018201274590359695,
-      "relative_percent": -3.2966999732487863,
-      "outcome": "improved",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[14]"
-      }
-    },
-    {
-      "label": "规划ST-P3车身碰撞",
-      "key": "obj_box_col",
-      "direction": "↓",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 0.1135293780761357,
-      "new": 0.13198944038271698,
-      "delta": 0.018460062306581294,
-      "relative_percent": 16.260163333407416,
-      "outcome": "worse",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[15]"
-      }
-    },
-    {
-      "label": "规划ST-P3中心点碰撞",
-      "key": "obj_col",
-      "direction": "↓",
-      "unit": "%",
-      "delta_unit": "pp",
-      "old": 0.0018460061659829484,
-      "new": 0.0036920123319658968,
-      "delta": 0.0018460061659829484,
-      "relative_percent": 100,
-      "outcome": "worse",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[16]"
-      }
-    },
-    {
-      "label": "检测速度误差mAVE",
-      "key": "img_bbox_NuScenes/mAVE",
-      "direction": "↓",
-      "unit": "m/s",
-      "delta_unit": "m/s",
-      "old": 0.5754,
-      "new": 0.7003,
-      "delta": 0.12490000000000001,
-      "relative_percent": 21.706638859923533,
-      "outcome": "worse",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[17]"
-      }
-    },
-    {
-      "label": "跟踪ID切换",
-      "key": "img_bbox_NuScenes/ids",
-      "direction": "↓",
-      "unit": "count",
-      "delta_unit": "count",
-      "old": 20519,
-      "new": 23062,
-      "delta": 2543,
-      "relative_percent": 12.393391490813393,
-      "outcome": "worse",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_old[18]"
-      }
-    }
-  ],
-  "all_defined_metric_deltas_vs_base_qwen": {
-    "img_bbox_NuScenes/car_AP_dist_0.5": {
-      "old": 0.2446,
-      "new": 0.2837,
-      "delta": 0.039099999999999996,
-      "relative_percent": 15.985282093213408
-    },
-    "img_bbox_NuScenes/car_AP_dist_1.0": {
-      "old": 0.5038,
-      "new": 0.5489,
-      "delta": 0.04510000000000003,
-      "relative_percent": 8.95196506550219
-    },
-    "img_bbox_NuScenes/car_AP_dist_2.0": {
-      "old": 0.6941,
-      "new": 0.7274,
-      "delta": 0.033299999999999996,
-      "relative_percent": 4.797579599481342
-    },
-    "img_bbox_NuScenes/car_AP_dist_4.0": {
-      "old": 0.7998,
-      "new": 0.8164,
-      "delta": 0.01660000000000006,
-      "relative_percent": 2.0755188797199375
-    },
-    "img_bbox_NuScenes/car_trans_err": {
-      "old": 0.4672,
-      "new": 0.442,
-      "delta": -0.0252,
-      "relative_percent": -5.3938356164383565
-    },
-    "img_bbox_NuScenes/car_scale_err": {
-      "old": 0.1552,
-      "new": 0.1506,
-      "delta": -0.004599999999999993,
-      "relative_percent": -2.963917525773191
-    },
-    "img_bbox_NuScenes/car_orient_err": {
-      "old": 0.1841,
-      "new": 0.1345,
-      "delta": -0.049600000000000005,
-      "relative_percent": -26.941879413362305
-    },
-    "img_bbox_NuScenes/car_vel_err": {
-      "old": 0.6168,
-      "new": 0.7123,
-      "delta": 0.09550000000000003,
-      "relative_percent": 15.483138780804154
-    },
-    "img_bbox_NuScenes/car_attr_err": {
-      "old": 0.1797,
-      "new": 0.1796,
-      "delta": -9.999999999998899e-05,
-      "relative_percent": -0.055648302726760704
-    },
-    "img_bbox_NuScenes/mATE": {
-      "old": 0.6544,
-      "new": 0.6225,
-      "delta": -0.03189999999999993,
-      "relative_percent": -4.874694376528106
-    },
-    "img_bbox_NuScenes/mASE": {
-      "old": 0.2979,
-      "new": 0.2835,
-      "delta": -0.014400000000000024,
-      "relative_percent": -4.83383685800605
-    },
-    "img_bbox_NuScenes/mAOE": {
-      "old": 0.6822,
-      "new": 0.6374,
-      "delta": -0.04480000000000006,
-      "relative_percent": -6.56698915274114
-    },
-    "img_bbox_NuScenes/mAVE": {
-      "old": 0.5754,
-      "new": 0.7003,
-      "delta": 0.12490000000000001,
-      "relative_percent": 21.706638859923533
-    },
-    "img_bbox_NuScenes/mAAE": {
-      "old": 0.2067,
-      "new": 0.206,
-      "delta": -0.0007000000000000062,
-      "relative_percent": -0.3386550556361907
-    },
-    "img_bbox_NuScenes/truck_AP_dist_0.5": {
-      "old": 0.0458,
-      "new": 0.0685,
-      "delta": 0.022700000000000005,
-      "relative_percent": 49.56331877729259
-    },
-    "img_bbox_NuScenes/truck_AP_dist_1.0": {
-      "old": 0.188,
-      "new": 0.2689,
-      "delta": 0.08089999999999997,
-      "relative_percent": 43.031914893617
-    },
-    "img_bbox_NuScenes/truck_AP_dist_2.0": {
-      "old": 0.3609,
-      "new": 0.4751,
-      "delta": 0.11420000000000002,
-      "relative_percent": 31.643114436131896
-    },
-    "img_bbox_NuScenes/truck_AP_dist_4.0": {
-      "old": 0.502,
-      "new": 0.5888,
-      "delta": 0.08679999999999999,
-      "relative_percent": 17.290836653386453
-    },
-    "img_bbox_NuScenes/truck_trans_err": {
-      "old": 0.6533,
-      "new": 0.6264,
-      "delta": -0.026900000000000035,
-      "relative_percent": -4.11755701821522
-    },
-    "img_bbox_NuScenes/truck_scale_err": {
-      "old": 0.2169,
-      "new": 0.1937,
-      "delta": -0.0232,
-      "relative_percent": -10.69617335177501
-    },
-    "img_bbox_NuScenes/truck_orient_err": {
-      "old": 0.4167,
-      "new": 0.2179,
-      "delta": -0.1988,
-      "relative_percent": -47.70818334533237
-    },
-    "img_bbox_NuScenes/truck_vel_err": {
-      "old": 0.6066,
-      "new": 0.6902,
-      "delta": 0.08360000000000001,
-      "relative_percent": 13.781734256511706
-    },
-    "img_bbox_NuScenes/truck_attr_err": {
-      "old": 0.2078,
-      "new": 0.1812,
-      "delta": -0.026600000000000013,
-      "relative_percent": -12.800769971126087
-    },
-    "img_bbox_NuScenes/construction_vehicle_AP_dist_0.5": {
-      "old": 0,
-      "new": 0,
-      "delta": 0,
-      "relative_percent": null
-    },
-    "img_bbox_NuScenes/construction_vehicle_AP_dist_1.0": {
-      "old": 0.0064,
-      "new": 0.0268,
-      "delta": 0.0204,
-      "relative_percent": 318.75
-    },
-    "img_bbox_NuScenes/construction_vehicle_AP_dist_2.0": {
-      "old": 0.1301,
-      "new": 0.1434,
-      "delta": 0.013300000000000006,
-      "relative_percent": 10.222905457340511
-    },
-    "img_bbox_NuScenes/construction_vehicle_AP_dist_4.0": {
-      "old": 0.2208,
-      "new": 0.2794,
-      "delta": 0.058599999999999985,
-      "relative_percent": 26.539855072463762
-    },
-    "img_bbox_NuScenes/construction_vehicle_trans_err": {
-      "old": 1.0792,
-      "new": 0.9502,
-      "delta": -0.1289999999999999,
-      "relative_percent": -11.953298739807256
-    },
-    "img_bbox_NuScenes/construction_vehicle_scale_err": {
-      "old": 0.5196,
-      "new": 0.5021,
-      "delta": -0.01749999999999996,
-      "relative_percent": -3.3679753656658895
-    },
-    "img_bbox_NuScenes/construction_vehicle_orient_err": {
-      "old": 1.4873,
-      "new": 1.5434,
-      "delta": 0.05610000000000004,
-      "relative_percent": 3.77193572245008
-    },
-    "img_bbox_NuScenes/construction_vehicle_vel_err": {
-      "old": 0.1104,
-      "new": 0.1379,
-      "delta": 0.027499999999999997,
-      "relative_percent": 24.90942028985507
-    },
-    "img_bbox_NuScenes/construction_vehicle_attr_err": {
-      "old": 0.3415,
-      "new": 0.3963,
-      "delta": 0.05479999999999996,
-      "relative_percent": 16.04685212298681
-    },
-    "img_bbox_NuScenes/bus_AP_dist_0.5": {
-      "old": 0.0229,
-      "new": 0.0314,
-      "delta": 0.008499999999999997,
-      "relative_percent": 37.11790393013099
-    },
-    "img_bbox_NuScenes/bus_AP_dist_1.0": {
-      "old": 0.203,
-      "new": 0.214,
-      "delta": 0.010999999999999982,
-      "relative_percent": 5.418719211822651
-    },
-    "img_bbox_NuScenes/bus_AP_dist_2.0": {
-      "old": 0.4698,
-      "new": 0.5854,
-      "delta": 0.11560000000000004,
-      "relative_percent": 24.60621541081312
-    },
-    "img_bbox_NuScenes/bus_AP_dist_4.0": {
-      "old": 0.6321,
-      "new": 0.754,
-      "delta": 0.12190000000000001,
-      "relative_percent": 19.284923271634238
-    },
-    "img_bbox_NuScenes/bus_trans_err": {
-      "old": 0.7593,
-      "new": 0.8061,
-      "delta": 0.046800000000000064,
-      "relative_percent": 6.163571710786259
-    },
-    "img_bbox_NuScenes/bus_scale_err": {
-      "old": 0.2544,
-      "new": 0.2325,
-      "delta": -0.021900000000000003,
-      "relative_percent": -8.608490566037737
-    },
-    "img_bbox_NuScenes/bus_orient_err": {
-      "old": 0.197,
-      "new": 0.1498,
-      "delta": -0.04720000000000002,
-      "relative_percent": -23.959390862944172
-    },
-    "img_bbox_NuScenes/bus_vel_err": {
-      "old": 1.2085,
-      "new": 1.4915,
-      "delta": 0.28300000000000014,
-      "relative_percent": 23.417459660736466
-    },
-    "img_bbox_NuScenes/bus_attr_err": {
-      "old": 0.3663,
-      "new": 0.4089,
-      "delta": 0.04259999999999997,
-      "relative_percent": 11.629811629811622
-    },
-    "img_bbox_NuScenes/trailer_AP_dist_0.5": {
-      "old": 0,
-      "new": 0,
-      "delta": 0,
-      "relative_percent": null
-    },
-    "img_bbox_NuScenes/trailer_AP_dist_1.0": {
-      "old": 0.0131,
-      "new": 0.0244,
-      "delta": 0.011300000000000001,
-      "relative_percent": 86.25954198473283
-    },
-    "img_bbox_NuScenes/trailer_AP_dist_2.0": {
-      "old": 0.1095,
-      "new": 0.1474,
-      "delta": 0.0379,
-      "relative_percent": 34.61187214611873
-    },
-    "img_bbox_NuScenes/trailer_AP_dist_4.0": {
-      "old": 0.3275,
-      "new": 0.3915,
-      "delta": 0.064,
-      "relative_percent": 19.541984732824428
-    },
-    "img_bbox_NuScenes/trailer_trans_err": {
-      "old": 0.9935,
-      "new": 0.9789,
-      "delta": -0.014600000000000057,
-      "relative_percent": -1.469552088575748
-    },
-    "img_bbox_NuScenes/trailer_scale_err": {
-      "old": 0.2996,
-      "new": 0.308,
-      "delta": 0.008400000000000019,
-      "relative_percent": 2.803738317757016
-    },
-    "img_bbox_NuScenes/trailer_orient_err": {
-      "old": 0.8434,
-      "new": 0.6203,
-      "delta": -0.22310000000000008,
-      "relative_percent": -26.452454351434678
-    },
-    "img_bbox_NuScenes/trailer_vel_err": {
-      "old": 0.4219,
-      "new": 0.7895,
-      "delta": 0.3676,
-      "relative_percent": 87.12965157620289
-    },
-    "img_bbox_NuScenes/trailer_attr_err": {
-      "old": 0.0379,
-      "new": 0.1178,
-      "delta": 0.0799,
-      "relative_percent": 210.81794195250657
-    },
-    "img_bbox_NuScenes/barrier_AP_dist_0.5": {
-      "old": 0.2482,
-      "new": 0.2918,
-      "delta": 0.0436,
-      "relative_percent": 17.566478646253024
-    },
-    "img_bbox_NuScenes/barrier_AP_dist_1.0": {
-      "old": 0.4861,
-      "new": 0.5179,
-      "delta": 0.03180000000000005,
-      "relative_percent": 6.541863814030045
-    },
-    "img_bbox_NuScenes/barrier_AP_dist_2.0": {
-      "old": 0.6413,
-      "new": 0.664,
-      "delta": 0.022700000000000053,
-      "relative_percent": 3.539685014813668
-    },
-    "img_bbox_NuScenes/barrier_AP_dist_4.0": {
-      "old": 0.7,
-      "new": 0.7039,
-      "delta": 0.0039000000000000146,
-      "relative_percent": 0.5571428571428593
-    },
-    "img_bbox_NuScenes/barrier_trans_err": {
-      "old": 0.4444,
-      "new": 0.4227,
-      "delta": -0.021699999999999997,
-      "relative_percent": -4.882988298829883
-    },
-    "img_bbox_NuScenes/barrier_scale_err": {
-      "old": 0.2996,
-      "new": 0.2862,
-      "delta": -0.013399999999999967,
-      "relative_percent": -4.472630173564743
-    },
-    "img_bbox_NuScenes/barrier_orient_err": {
-      "old": 0.1455,
-      "new": 0.1702,
-      "delta": 0.0247,
-      "relative_percent": 16.97594501718213
-    },
-    "img_bbox_NuScenes/motorcycle_AP_dist_0.5": {
-      "old": 0.0892,
-      "new": 0.1378,
-      "delta": 0.048600000000000004,
-      "relative_percent": 54.48430493273543
-    },
-    "img_bbox_NuScenes/motorcycle_AP_dist_1.0": {
-      "old": 0.297,
-      "new": 0.383,
-      "delta": 0.08600000000000002,
-      "relative_percent": 28.956228956228962
-    },
-    "img_bbox_NuScenes/motorcycle_AP_dist_2.0": {
-      "old": 0.4839,
-      "new": 0.5786,
-      "delta": 0.0947,
-      "relative_percent": 19.570159123785906
-    },
-    "img_bbox_NuScenes/motorcycle_AP_dist_4.0": {
-      "old": 0.5887,
-      "new": 0.676,
-      "delta": 0.08730000000000004,
-      "relative_percent": 14.82928486495669
-    },
-    "img_bbox_NuScenes/motorcycle_trans_err": {
-      "old": 0.6481,
-      "new": 0.5618,
-      "delta": -0.08630000000000004,
-      "relative_percent": -13.31584632001235
-    },
-    "img_bbox_NuScenes/motorcycle_scale_err": {
-      "old": 0.2972,
-      "new": 0.2842,
-      "delta": -0.013000000000000012,
-      "relative_percent": -4.374158815612386
-    },
-    "img_bbox_NuScenes/motorcycle_orient_err": {
-      "old": 0.8156,
-      "new": 0.9463,
-      "delta": 0.13070000000000004,
-      "relative_percent": 16.025012260912217
-    },
-    "img_bbox_NuScenes/motorcycle_vel_err": {
-      "old": 0.7818,
-      "new": 0.9693,
-      "delta": 0.1875,
-      "relative_percent": 23.983115886415963
-    },
-    "img_bbox_NuScenes/motorcycle_attr_err": {
-      "old": 0.2155,
-      "new": 0.1486,
-      "delta": -0.06689999999999999,
-      "relative_percent": -31.04408352668213
-    },
-    "img_bbox_NuScenes/bicycle_AP_dist_0.5": {
-      "old": 0.1751,
-      "new": 0.179,
-      "delta": 0.003899999999999987,
-      "relative_percent": 2.2272986864648696
-    },
-    "img_bbox_NuScenes/bicycle_AP_dist_1.0": {
-      "old": 0.3871,
-      "new": 0.3828,
-      "delta": -0.004300000000000026,
-      "relative_percent": -1.1108240764660362
-    },
-    "img_bbox_NuScenes/bicycle_AP_dist_2.0": {
-      "old": 0.4911,
-      "new": 0.4894,
-      "delta": -0.0016999999999999793,
-      "relative_percent": -0.3461616778660109
-    },
-    "img_bbox_NuScenes/bicycle_AP_dist_4.0": {
-      "old": 0.5636,
-      "new": 0.5755,
-      "delta": 0.011900000000000022,
-      "relative_percent": 2.111426543647981
-    },
-    "img_bbox_NuScenes/bicycle_trans_err": {
-      "old": 0.4878,
-      "new": 0.4808,
-      "delta": -0.007000000000000006,
-      "relative_percent": -1.4350143501435026
-    },
-    "img_bbox_NuScenes/bicycle_scale_err": {
-      "old": 0.3008,
-      "new": 0.2672,
-      "delta": -0.03360000000000002,
-      "relative_percent": -11.170212765957453
-    },
-    "img_bbox_NuScenes/bicycle_orient_err": {
-      "old": 1.0406,
-      "new": 1.1562,
-      "delta": 0.11559999999999993,
-      "relative_percent": 11.108975591005182
-    },
-    "img_bbox_NuScenes/bicycle_vel_err": {
-      "old": 0.2194,
-      "new": 0.2661,
-      "delta": 0.04669999999999999,
-      "relative_percent": 21.285323609845026
-    },
-    "img_bbox_NuScenes/bicycle_attr_err": {
-      "old": 0.0214,
-      "new": 0.0069,
-      "delta": -0.014499999999999999,
-      "relative_percent": -67.75700934579439
-    },
-    "img_bbox_NuScenes/pedestrian_AP_dist_0.5": {
-      "old": 0.1065,
-      "new": 0.1514,
-      "delta": 0.04490000000000001,
-      "relative_percent": 42.15962441314555
-    },
-    "img_bbox_NuScenes/pedestrian_AP_dist_1.0": {
-      "old": 0.3384,
-      "new": 0.418,
-      "delta": 0.0796,
-      "relative_percent": 23.522458628841612
-    },
-    "img_bbox_NuScenes/pedestrian_AP_dist_2.0": {
-      "old": 0.5918,
-      "new": 0.645,
-      "delta": 0.053200000000000025,
-      "relative_percent": 8.989523487664755
-    },
-    "img_bbox_NuScenes/pedestrian_AP_dist_4.0": {
-      "old": 0.7347,
-      "new": 0.7658,
-      "delta": 0.031100000000000017,
-      "relative_percent": 4.233020280386555
-    },
-    "img_bbox_NuScenes/pedestrian_trans_err": {
-      "old": 0.662,
-      "new": 0.5988,
-      "delta": -0.06320000000000003,
-      "relative_percent": -9.546827794561938
-    },
-    "img_bbox_NuScenes/pedestrian_scale_err": {
-      "old": 0.3058,
-      "new": 0.295,
-      "delta": -0.010800000000000032,
-      "relative_percent": -3.5317200784826785
-    },
-    "img_bbox_NuScenes/pedestrian_orient_err": {
-      "old": 1.0099,
-      "new": 0.798,
-      "delta": -0.21189999999999998,
-      "relative_percent": -20.982275472819087
-    },
-    "img_bbox_NuScenes/pedestrian_vel_err": {
-      "old": 0.6376,
-      "new": 0.5458,
-      "delta": -0.09179999999999999,
-      "relative_percent": -14.397741530740277
-    },
-    "img_bbox_NuScenes/pedestrian_attr_err": {
-      "old": 0.2834,
-      "new": 0.2085,
-      "delta": -0.0749,
-      "relative_percent": -26.429075511644317
-    },
-    "img_bbox_NuScenes/traffic_cone_AP_dist_0.5": {
-      "old": 0.4039,
-      "new": 0.4074,
-      "delta": 0.003500000000000003,
-      "relative_percent": 0.8665511265164653
-    },
-    "img_bbox_NuScenes/traffic_cone_AP_dist_1.0": {
-      "old": 0.6237,
-      "new": 0.5995,
-      "delta": -0.0242,
-      "relative_percent": -3.880070546737213
-    },
-    "img_bbox_NuScenes/traffic_cone_AP_dist_2.0": {
-      "old": 0.7186,
-      "new": 0.7129,
-      "delta": -0.005700000000000038,
-      "relative_percent": -0.7932090175340994
-    },
-    "img_bbox_NuScenes/traffic_cone_AP_dist_4.0": {
-      "old": 0.7706,
-      "new": 0.7656,
-      "delta": -0.0050000000000000044,
-      "relative_percent": -0.6488450558006754
-    },
-    "img_bbox_NuScenes/traffic_cone_trans_err": {
-      "old": 0.3487,
-      "new": 0.357,
-      "delta": 0.008299999999999974,
-      "relative_percent": 2.3802695726985874
-    },
-    "img_bbox_NuScenes/traffic_cone_scale_err": {
-      "old": 0.3295,
-      "new": 0.3159,
-      "delta": -0.013600000000000001,
-      "relative_percent": -4.127465857359636
-    },
-    "img_bbox_NuScenes/NDS": {
-      "old": 0.44476701823405157,
-      "new": 0.4602809408333256,
-      "delta": 0.015513922599274033,
-      "relative_percent": 3.488100952465427
-    },
-    "img_bbox_NuScenes/mAP": {
-      "old": 0.37283493394934925,
-      "new": 0.41050682326896826,
-      "delta": 0.03767188931961901,
-      "relative_percent": 10.104173694393362
-    },
-    "img_bbox_NuScenes/amota": {
-      "old": 0.1329940648547731,
-      "new": 0.15449034195568076,
-      "delta": 0.02149627710090765,
-      "relative_percent": 16.16333565289636
-    },
-    "img_bbox_NuScenes/amotp": {
-      "old": 1.6335588363740194,
-      "new": 1.6119564142934288,
-      "delta": -0.0216024220805906,
-      "relative_percent": -1.3224146935864949
-    },
-    "img_bbox_NuScenes/recall": {
-      "old": 0.4221205593982921,
-      "new": 0.44118193725998095,
-      "delta": 0.019061377861688877,
-      "relative_percent": 4.515624135640241
-    },
-    "img_bbox_NuScenes/motar": {
-      "old": 0.5231122887592325,
-      "new": 0.5733109878895096,
-      "delta": 0.05019869913027708,
-      "relative_percent": 9.596161323096258
-    },
-    "img_bbox_NuScenes/gt": {
-      "old": 14556.714285714286,
-      "new": 14556.714285714286,
-      "delta": 0,
-      "relative_percent": 0
-    },
-    "img_bbox_NuScenes/mota": {
-      "old": 0.1456768476978952,
-      "new": 0.162730946855361,
-      "delta": 0.01705409915746578,
-      "relative_percent": 11.706801339381387
-    },
-    "img_bbox_NuScenes/motp": {
-      "old": 0.6796886080610073,
-      "new": 0.6395467600043244,
-      "delta": -0.04014184805668286,
-      "relative_percent": -5.905917442282602
-    },
-    "img_bbox_NuScenes/mt": {
-      "old": 1410,
-      "new": 1677,
-      "delta": 267,
-      "relative_percent": 18.93617021276596
-    },
-    "img_bbox_NuScenes/ml": {
-      "old": 2769,
-      "new": 2513,
-      "delta": -256,
-      "relative_percent": -9.245214879017697
-    },
-    "img_bbox_NuScenes/faf": {
-      "old": 57.026793530449304,
-      "new": 32.93119954595159,
-      "delta": -24.09559398449771,
-      "relative_percent": -42.253110323714644
-    },
-    "img_bbox_NuScenes/tp": {
-      "old": 29626,
-      "new": 31413,
-      "delta": 1787,
-      "relative_percent": 6.031863903328158
-    },
-    "img_bbox_NuScenes/fp": {
-      "old": 11579,
-      "new": 9021,
-      "delta": -2558,
-      "relative_percent": -22.09171776491925
-    },
-    "img_bbox_NuScenes/fn": {
-      "old": 51752,
-      "new": 47422,
-      "delta": -4330,
-      "relative_percent": -8.366826402844335
-    },
-    "img_bbox_NuScenes/ids": {
-      "old": 20519,
-      "new": 23062,
-      "delta": 2543,
-      "relative_percent": 12.393391490813393
-    },
-    "img_bbox_NuScenes/frag": {
-      "old": 1623,
-      "new": 1649,
-      "delta": 26,
-      "relative_percent": 1.6019716574245224
-    },
-    "img_bbox_NuScenes/tid": {
-      "old": 2.001356534699043,
-      "new": 1.9151684837979064,
-      "delta": -0.08618805090113679,
-      "relative_percent": -4.306481599196789
-    },
-    "img_bbox_NuScenes/lgd": {
-      "old": 3.0641417118785585,
-      "new": 3.0399884197269103,
-      "delta": -0.024153292151648298,
-      "relative_percent": -0.7882563674524192
-    },
-    "ped_crossing": {
-      "old": 0.4685796698650826,
-      "new": 0.49110578889390344,
-      "delta": 0.022526119028820846,
-      "relative_percent": 4.807318899538846
-    },
-    "divider": {
-      "old": 0.5214846430537642,
-      "new": 0.5766853001788398,
-      "delta": 0.0552006571250756,
-      "relative_percent": 10.5852891087695
-    },
-    "boundary": {
-      "old": 0.5381086628752071,
-      "new": 0.5704597049711179,
-      "delta": 0.032351042095910776,
-      "relative_percent": 6.011990575110536
-    },
-    "mAP_normal": {
-      "old": 0.5093909919313513,
-      "new": 0.5460835980146205,
-      "delta": 0.036692606083269186,
-      "relative_percent": 7.203230262111528
-    },
-    "car_EPA": {
-      "old": 0.3700370749522729,
-      "new": 0.40627507401156515,
-      "delta": 0.03623799905929226,
-      "relative_percent": 9.79307250873881
-    },
-    "pedestrian_EPA": {
-      "old": 0.22791489361702127,
-      "new": 0.2907234042553192,
-      "delta": 0.0628085106382979,
-      "relative_percent": 27.557879014189705
-    },
-    "car_min_ade_err": {
-      "old": 1.2652032071312982,
-      "new": 1.384475197840374,
-      "delta": 0.11927199070907579,
-      "relative_percent": 9.427101515140103
-    },
-    "car_min_fde_err": {
-      "old": 2.076358174493083,
-      "new": 2.243008196864377,
-      "delta": 0.1666500223712939,
-      "relative_percent": 8.026072978087194
-    },
-    "car_miss_rate_err": {
-      "old": 0.20979572565700913,
-      "new": 0.21108516000916683,
-      "delta": 0.0012894343521576979,
-      "relative_percent": 0.6146142149081572
-    },
-    "pedestrian_min_ade_err": {
-      "old": 1.4518244288113578,
-      "new": 1.2080212161585047,
-      "delta": -0.2438032126528531,
-      "relative_percent": -16.792885407807915
-    },
-    "pedestrian_min_fde_err": {
-      "old": 2.3327602950103654,
-      "new": 1.9141631587689936,
-      "delta": -0.41859713624137185,
-      "relative_percent": -17.94428416570387
-    },
-    "pedestrian_miss_rate_err": {
-      "old": 0.3542915563562937,
-      "new": 0.29760924255140014,
-      "delta": -0.05668231380489358,
-      "relative_percent": -15.998776371596884
-    },
-    "obj_col": {
-      "old": 1.8460061659829484e-05,
-      "new": 3.692012331965897e-05,
-      "delta": 1.8460061659829484e-05,
-      "relative_percent": 100
-    },
-    "obj_box_col": {
-      "old": 0.001135293780761357,
-      "new": 0.00131989440382717,
-      "delta": 0.00018460062306581296,
-      "relative_percent": 16.260163333407416
-    },
-    "L2": {
-      "old": 0.552105885826879,
-      "new": 0.5339046112365193,
-      "delta": -0.018201274590359695,
-      "relative_percent": -3.2966999732487863
-    }
-  },
-  "all_defined_metric_deltas_source": {
-    "file": "official-pretrained-comparison-20260927.json",
-    "json_field": "$.all_defined_metric_deltas"
-  },
-  "paper_reference": {
-    "source": "https://arxiv.org/html/2604.02190v1",
-    "model": "UniDriveVLA-Base Qwen3-VL-2B",
-    "planning_row": "Table 3, UniDriveVLA-Base, Methods without Ego Status",
-    "table3": {
-      "STP3": {
-        "L2": [
-          0.28,
-          0.51,
-          0.82,
-          0.54
-        ],
-        "collision_percent": [
-          0.08,
-          0.13,
-          0.31,
-          0.17
-        ]
-      },
-      "UniAD": {
-        "L2": [
-          0.37,
-          0.89,
-          1.62,
-          0.96
-        ],
-        "collision_percent": [
-          0.08,
-          0.27,
-          0.88,
-          0.41
-        ]
-      }
-    },
-    "table4": {
-      "mAP": 0.397,
-      "NDS": 0.434,
-      "ped_crossing": 0.462,
-      "divider": 0.556,
-      "boundary": 0.543,
-      "mAP_normal": 0.52,
-      "minADE": 1.396,
-      "minFDE": 2.289
-    },
-    "verified_online": "2026-10-01",
-    "perception_row": "Table 4, UniDriveVLA-Base"
-  },
-  "deltas_vs_paper": [
-    {
-      "label": "检测NDS",
-      "key": "img_bbox_NuScenes/NDS",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "paper": 43.4,
-      "new": 46.02809408333256,
-      "delta": 2.6280940833325603,
-      "relative_percent": 6.055516321042766,
-      "precision": "paper reference rounded; local full precision",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[0]"
-      }
-    },
-    {
-      "label": "检测mAP",
-      "key": "img_bbox_NuScenes/mAP",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "paper": 39.7,
-      "new": 41.050682326896826,
-      "delta": 1.3506823268968238,
-      "relative_percent": 3.402222485886206,
-      "precision": "paper reference rounded; local full precision",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[1]"
-      }
-    },
-    {
-      "label": "地图mAP",
-      "key": "mAP_normal",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "paper": 52,
-      "new": 54.60835980146205,
-      "delta": 2.6083598014620457,
-      "relative_percent": 5.016076541273165,
-      "precision": "paper reference rounded; local full precision",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[2]"
-      }
-    },
-    {
-      "label": "斑马线AP",
-      "key": "ped_crossing",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "paper": 46.2,
-      "new": 49.11057888939035,
-      "delta": 2.910578889390342,
-      "relative_percent": 6.299954306039701,
-      "precision": "paper reference rounded; local full precision",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[3]"
-      }
-    },
-    {
-      "label": "分隔线AP",
-      "key": "divider",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "paper": 55.60000000000001,
-      "new": 57.66853001788398,
-      "delta": 2.068530017883974,
-      "relative_percent": 3.7203777300071468,
-      "precision": "paper reference rounded; local full precision",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[4]"
-      }
-    },
-    {
-      "label": "边界AP",
-      "key": "boundary",
-      "direction": "↑",
-      "unit": "%",
-      "delta_unit": "pp",
-      "paper": 54.300000000000004,
-      "new": 57.04597049711179,
-      "delta": 2.7459704971117826,
-      "relative_percent": 5.057035906283209,
-      "precision": "paper reference rounded; local full precision",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[5]"
-      }
-    },
-    {
-      "label": "ST-P3 L2",
-      "key": "L2",
-      "direction": "↓",
-      "unit": "m",
-      "delta_unit": "m",
-      "paper": 0.54,
-      "new": 0.5339046112365193,
-      "delta": -0.0060953887634807025,
-      "relative_percent": -1.1287756969408707,
-      "precision": "paper reference rounded; local full precision",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[6]"
-      }
-    },
-    {
-      "label": "ST-P3车身碰撞",
-      "key": "obj_box_col",
-      "direction": "↓",
-      "unit": "%",
-      "delta_unit": "pp",
-      "paper": 0.16999999999999998,
-      "new": 0.13198944038271698,
-      "delta": -0.038010559617283,
-      "relative_percent": -22.359152716048825,
-      "precision": "paper reference rounded; local full precision",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[7]"
-      }
-    },
-    {
-      "label": "UniAD L2",
-      "key": "logged_UniAD_L2",
-      "direction": "↓",
-      "unit": "m",
-      "delta_unit": "m",
-      "paper": 0.96,
-      "new": 0.9679,
-      "delta": 0.007900000000000018,
-      "relative_percent": 0.8229166666666686,
-      "precision": "local rounded stdout L2 4 decimals/collision 3 decimals; paper rounded",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[8]"
-      }
-    },
-    {
-      "label": "UniAD 车身碰撞",
-      "key": "logged_UniAD_obj_box_col",
-      "direction": "↓",
-      "unit": "%",
-      "delta_unit": "pp",
-      "paper": 0.41,
-      "new": 0.332,
-      "delta": -0.07799999999999996,
-      "relative_percent": -19.024390243902427,
-      "precision": "local rounded stdout L2 4 decimals/collision 3 decimals; paper rounded",
-      "source": {
-        "file": "official-pretrained-comparison-20260927.json",
-        "json_field": "$.comparison_vs_paper[9]"
-      }
-    }
-  ],
-  "paper_motion_comparison": {
-    "status": "class_aggregation_unverified_no_unqualified_delta",
-    "paper": {
-      "minADE": 1.396,
-      "minFDE": 2.289
-    },
-    "local": {
-      "car_minADE": 1.384475197840374,
-      "car_minFDE": 2.243008196864377,
-      "pedestrian_minADE": 1.2080212161585047,
-      "pedestrian_minFDE": 1.9141631587689936
+  "metric_provenance": {
+    "source_file": "official-pretrained-independent-metrics-20260927.json",
+    "json_field_rule": "Each metric value is the top-level field with the same name.",
+    "field_line_numbers": {
+      "img_bbox_NuScenes/car_AP_dist_0.5": 2,
+      "img_bbox_NuScenes/car_AP_dist_1.0": 3,
+      "img_bbox_NuScenes/car_AP_dist_2.0": 4,
+      "img_bbox_NuScenes/car_AP_dist_4.0": 5,
+      "img_bbox_NuScenes/car_trans_err": 6,
+      "img_bbox_NuScenes/car_scale_err": 7,
+      "img_bbox_NuScenes/car_orient_err": 8,
+      "img_bbox_NuScenes/car_vel_err": 9,
+      "img_bbox_NuScenes/car_attr_err": 10,
+      "img_bbox_NuScenes/mATE": 11,
+      "img_bbox_NuScenes/mASE": 12,
+      "img_bbox_NuScenes/mAOE": 13,
+      "img_bbox_NuScenes/mAVE": 14,
+      "img_bbox_NuScenes/mAAE": 15,
+      "img_bbox_NuScenes/truck_AP_dist_0.5": 16,
+      "img_bbox_NuScenes/truck_AP_dist_1.0": 17,
+      "img_bbox_NuScenes/truck_AP_dist_2.0": 18,
+      "img_bbox_NuScenes/truck_AP_dist_4.0": 19,
+      "img_bbox_NuScenes/truck_trans_err": 20,
+      "img_bbox_NuScenes/truck_scale_err": 21,
+      "img_bbox_NuScenes/truck_orient_err": 22,
+      "img_bbox_NuScenes/truck_vel_err": 23,
+      "img_bbox_NuScenes/truck_attr_err": 24,
+      "img_bbox_NuScenes/construction_vehicle_AP_dist_0.5": 25,
+      "img_bbox_NuScenes/construction_vehicle_AP_dist_1.0": 26,
+      "img_bbox_NuScenes/construction_vehicle_AP_dist_2.0": 27,
+      "img_bbox_NuScenes/construction_vehicle_AP_dist_4.0": 28,
+      "img_bbox_NuScenes/construction_vehicle_trans_err": 29,
+      "img_bbox_NuScenes/construction_vehicle_scale_err": 30,
+      "img_bbox_NuScenes/construction_vehicle_orient_err": 31,
+      "img_bbox_NuScenes/construction_vehicle_vel_err": 32,
+      "img_bbox_NuScenes/construction_vehicle_attr_err": 33,
+      "img_bbox_NuScenes/bus_AP_dist_0.5": 34,
+      "img_bbox_NuScenes/bus_AP_dist_1.0": 35,
+      "img_bbox_NuScenes/bus_AP_dist_2.0": 36,
+      "img_bbox_NuScenes/bus_AP_dist_4.0": 37,
+      "img_bbox_NuScenes/bus_trans_err": 38,
+      "img_bbox_NuScenes/bus_scale_err": 39,
+      "img_bbox_NuScenes/bus_orient_err": 40,
+      "img_bbox_NuScenes/bus_vel_err": 41,
+      "img_bbox_NuScenes/bus_attr_err": 42,
+      "img_bbox_NuScenes/trailer_AP_dist_0.5": 43,
+      "img_bbox_NuScenes/trailer_AP_dist_1.0": 44,
+      "img_bbox_NuScenes/trailer_AP_dist_2.0": 45,
+      "img_bbox_NuScenes/trailer_AP_dist_4.0": 46,
+      "img_bbox_NuScenes/trailer_trans_err": 47,
+      "img_bbox_NuScenes/trailer_scale_err": 48,
+      "img_bbox_NuScenes/trailer_orient_err": 49,
+      "img_bbox_NuScenes/trailer_vel_err": 50,
+      "img_bbox_NuScenes/trailer_attr_err": 51,
+      "img_bbox_NuScenes/barrier_AP_dist_0.5": 52,
+      "img_bbox_NuScenes/barrier_AP_dist_1.0": 53,
+      "img_bbox_NuScenes/barrier_AP_dist_2.0": 54,
+      "img_bbox_NuScenes/barrier_AP_dist_4.0": 55,
+      "img_bbox_NuScenes/barrier_trans_err": 56,
+      "img_bbox_NuScenes/barrier_scale_err": 57,
+      "img_bbox_NuScenes/barrier_orient_err": 58,
+      "img_bbox_NuScenes/barrier_vel_err": 59,
+      "img_bbox_NuScenes/barrier_attr_err": 60,
+      "img_bbox_NuScenes/motorcycle_AP_dist_0.5": 61,
+      "img_bbox_NuScenes/motorcycle_AP_dist_1.0": 62,
+      "img_bbox_NuScenes/motorcycle_AP_dist_2.0": 63,
+      "img_bbox_NuScenes/motorcycle_AP_dist_4.0": 64,
+      "img_bbox_NuScenes/motorcycle_trans_err": 65,
+      "img_bbox_NuScenes/motorcycle_scale_err": 66,
+      "img_bbox_NuScenes/motorcycle_orient_err": 67,
+      "img_bbox_NuScenes/motorcycle_vel_err": 68,
+      "img_bbox_NuScenes/motorcycle_attr_err": 69,
+      "img_bbox_NuScenes/bicycle_AP_dist_0.5": 70,
+      "img_bbox_NuScenes/bicycle_AP_dist_1.0": 71,
+      "img_bbox_NuScenes/bicycle_AP_dist_2.0": 72,
+      "img_bbox_NuScenes/bicycle_AP_dist_4.0": 73,
+      "img_bbox_NuScenes/bicycle_trans_err": 74,
+      "img_bbox_NuScenes/bicycle_scale_err": 75,
+      "img_bbox_NuScenes/bicycle_orient_err": 76,
+      "img_bbox_NuScenes/bicycle_vel_err": 77,
+      "img_bbox_NuScenes/bicycle_attr_err": 78,
+      "img_bbox_NuScenes/pedestrian_AP_dist_0.5": 79,
+      "img_bbox_NuScenes/pedestrian_AP_dist_1.0": 80,
+      "img_bbox_NuScenes/pedestrian_AP_dist_2.0": 81,
+      "img_bbox_NuScenes/pedestrian_AP_dist_4.0": 82,
+      "img_bbox_NuScenes/pedestrian_trans_err": 83,
+      "img_bbox_NuScenes/pedestrian_scale_err": 84,
+      "img_bbox_NuScenes/pedestrian_orient_err": 85,
+      "img_bbox_NuScenes/pedestrian_vel_err": 86,
+      "img_bbox_NuScenes/pedestrian_attr_err": 87,
+      "img_bbox_NuScenes/traffic_cone_AP_dist_0.5": 88,
+      "img_bbox_NuScenes/traffic_cone_AP_dist_1.0": 89,
+      "img_bbox_NuScenes/traffic_cone_AP_dist_2.0": 90,
+      "img_bbox_NuScenes/traffic_cone_AP_dist_4.0": 91,
+      "img_bbox_NuScenes/traffic_cone_trans_err": 92,
+      "img_bbox_NuScenes/traffic_cone_scale_err": 93,
+      "img_bbox_NuScenes/traffic_cone_orient_err": 94,
+      "img_bbox_NuScenes/traffic_cone_vel_err": 95,
+      "img_bbox_NuScenes/traffic_cone_attr_err": 96,
+      "img_bbox_NuScenes/NDS": 97,
+      "img_bbox_NuScenes/mAP": 98,
+      "img_bbox_NuScenes/amota": 99,
+      "img_bbox_NuScenes/amotp": 100,
+      "img_bbox_NuScenes/recall": 101,
+      "img_bbox_NuScenes/motar": 102,
+      "img_bbox_NuScenes/gt": 103,
+      "img_bbox_NuScenes/mota": 104,
+      "img_bbox_NuScenes/motp": 105,
+      "img_bbox_NuScenes/mt": 106,
+      "img_bbox_NuScenes/ml": 107,
+      "img_bbox_NuScenes/faf": 108,
+      "img_bbox_NuScenes/tp": 109,
+      "img_bbox_NuScenes/fp": 110,
+      "img_bbox_NuScenes/fn": 111,
+      "img_bbox_NuScenes/ids": 112,
+      "img_bbox_NuScenes/frag": 113,
+      "img_bbox_NuScenes/tid": 114,
+      "img_bbox_NuScenes/lgd": 115,
+      "ped_crossing": 116,
+      "divider": 117,
+      "boundary": 118,
+      "mAP_normal": 119,
+      "car_EPA": 120,
+      "pedestrian_EPA": 121,
+      "car_min_ade_err": 122,
+      "car_min_fde_err": 123,
+      "car_miss_rate_err": 124,
+      "pedestrian_min_ade_err": 125,
+      "pedestrian_min_fde_err": 126,
+      "pedestrian_miss_rate_err": 127,
+      "obj_col": 128,
+      "obj_box_col": 129,
+      "L2": 130
     }
   },
   "native_planning_tables": {
-    "SparseDrive — STRICT": {
-      "rows": {
-        "columns": [
-          "0.5s",
-          "1.0s",
-          "1.5s",
-          "2.0s",
-          "2.5s",
-          "3.0s",
-          "avg"
-        ],
-        "obj_col": [
-          0.742,
-          0.713,
-          0.684,
-          0.659,
-          0.649,
-          0.638,
-          0.67
-        ],
-        "obj_box_col": [
-          0.059,
-          0.039,
-          0.039,
-          0.088,
-          0.172,
-          0.319,
-          0.149
-        ],
-        "L2": [
-          0.1821,
-          0.28,
-          0.4026,
-          0.5527,
-          0.7293,
-          0.9295,
-          0.5874
-        ]
-      },
-      "collision_unit": "percent",
-      "L2_unit": "metres"
-    },
-    "GPT-Driver — UniAD": {
-      "rows": {
-        "columns": [
-          "1s",
-          "2s",
-          "3s",
-          "avg"
-        ],
-        "obj_col": [
-          0,
-          0,
-          0.066,
-          0.022
-        ],
-        "obj_box_col": [
-          0.033,
-          0.183,
-          0.781,
-          0.332
-        ],
-        "L2": [
-          0.3593,
-          0.9026,
-          1.6418,
-          0.9679
-        ]
-      },
-      "collision_unit": "percent",
-      "L2_unit": "metres"
-    },
     "GPT-Driver — STP-3": {
       "rows": {
         "columns": [
@@ -3025,8 +400,8 @@
           "avg"
         ],
         "obj_col": [
-          0,
-          0,
+          0.0,
+          0.0,
           0.011,
           0.004
         ],
@@ -3045,50 +420,6 @@
       },
       "collision_unit": "percent",
       "L2_unit": "metres"
-    }
-  },
-  "old_native_planning_tables": {
-    "SparseDrive — STRICT": {
-      "rows": {
-        "columns": [
-          "0.5s",
-          "1.0s",
-          "1.5s",
-          "2.0s",
-          "2.5s",
-          "3.0s",
-          "avg"
-        ],
-        "obj_col": [
-          0.742,
-          0.713,
-          0.684,
-          0.659,
-          0.649,
-          0.638,
-          0.67
-        ],
-        "obj_box_col": [
-          0.078,
-          0.049,
-          0.052,
-          0.078,
-          0.152,
-          0.316,
-          0.148
-        ],
-        "L2": [
-          0.1933,
-          0.2956,
-          0.4199,
-          0.5709,
-          0.7489,
-          0.9522,
-          0.6062
-        ]
-      },
-      "collision_unit": "percent",
-      "L2_unit": "metres"
     },
     "GPT-Driver — UniAD": {
       "rows": {
@@ -3099,52 +430,22 @@
           "avg"
         ],
         "obj_col": [
-          0,
-          0,
-          0.033,
-          0.011
+          0.0,
+          0.0,
+          0.066,
+          0.022
         ],
         "obj_box_col": [
-          0.017,
-          0.15,
-          0.831,
+          0.033,
+          0.183,
+          0.781,
           0.332
         ],
         "L2": [
-          0.3794,
-          0.9225,
-          1.6745,
-          0.9921
-        ]
-      },
-      "collision_unit": "percent",
-      "L2_unit": "metres"
-    },
-    "GPT-Driver — STP-3": {
-      "rows": {
-        "columns": [
-          "1s",
-          "2s",
-          "3s",
-          "avg"
-        ],
-        "obj_col": [
-          0,
-          0,
-          0.006,
-          0.002
-        ],
-        "obj_box_col": [
-          0.025,
-          0.075,
-          0.241,
-          0.114
-        ],
-        "L2": [
-          0.2848,
-          0.5276,
-          0.8439,
-          0.5521
+          0.3593,
+          0.9026,
+          1.6418,
+          0.9679
         ]
       },
       "collision_unit": "percent",
@@ -3152,313 +453,71 @@
     }
   },
   "native_planning_source": {
-    "file": "official-pretrained-comparison-20260927.json",
-    "json_field": "$.planning_tables / $.old_planning_tables"
-  },
-  "training": {
-    "gpus": 8,
-    "per_gpu_batch": 20,
-    "gradient_accumulation": 1,
-    "global_batch": 160,
-    "updates_per_native_epoch": 175,
-    "warmup_updates": 100,
-    "local_stage1": {
-      "paper_stage": 2,
-      "epochs": 30,
-      "updates": 5250,
-      "validations": 30,
-      "base_lr": 0.0002,
-      "completed_at": "2026-09-25T03:20:03+08:00",
-      "export_sha256": "f4e6e9ab7ca415fc356393e7a052689d5b944b0aaf28f1beb769270d4baba6fb",
-      "initializer": "released UniDriveVLA_Nusc_Base_Stage1",
-      "completion_evidence": {
-        "file": "STATUS.md",
-        "line": 80
-      }
-    },
-    "local_stage2": {
-      "paper_stage": 3,
-      "epochs": 15,
-      "updates": 2625,
-      "validations": 15,
-      "base_lr": 0.0001,
-      "completed_at": "2026-09-27T07:10:19+08:00",
-      "initializer": "new completed local Stage1 export",
-      "completion_evidence": {
-        "file": "STATUS.md",
-        "line": 81
-      }
-    },
-    "recipe_source": {
-      "file": "2026-09-22-h20-unidrive-official-stage1-retrain.md",
-      "line": 19
-    },
-    "stage_mapping": {
-      "paper_stage1": "released UniDriveVLA_Nusc_Base_Stage1; mixed-data pretraining was not repeated",
-      "local_stage1": "paper_stage2 30epochs/5250updates",
-      "local_stage2": "paper_stage3 15epochs/2625updates",
-      "variant": "B20/accum1/global160, documented EMA/warmup; not exact paper recipe reproduction"
-    },
-    "stage_mapping_source": {
-      "file": "official-pretrained-comparison-20260927.json",
-      "json_field": "$.stage_mapping"
-    },
-    "completion_audit_copy_limit": "Stage1/Stage2 raw completion audit JSONs are referenced by the saved status/preparation/independent audit but are not present as local copies in this collection. No remote access was performed for publication."
-  },
-  "historical_released_checkpoint_v1_comparison": {
-    "context": "September integration regression using released Stage3 weights; neither row is the base-Qwen framework training experiment",
-    "checkpoint_name": "UniDriveVLA_Stage3_Nuscenes_2B.pt",
-    "v1_inference_completed_utc": "2026-09-03T16:00:35.549307Z",
-    "v1_prediction_sha256": "4b16a6f0d36889e3fbed04b5b9d162a25485222300c80a71f7c58fe352e77580",
-    "v1_source_commit": "232d79dab21b24c5130b33d28b6d491c9eb281c6",
-    "v1_source_dirty": true,
-    "headlines": [
-      {
-        "model": "UniDriveVLA Base 2B",
-        "metric": "planning/stp3@1/box_collision_avg_pct",
-        "samples": 6019,
-        "current": 0.20582968747115618,
-        "v1_original": 0.2072141920954016,
-        "reference": 0.2072141920954016,
-        "delta": -0.001384504624245414,
-        "unit": "%",
-        "basis": "V1 原始结果",
-        "source": {
-          "file": "NONCLOSED_COMPARISON.json",
-          "json_field": "$.headlines[5]"
-        }
-      },
-      {
-        "model": "UniDriveVLA Base 2B",
-        "metric": "planning/stp3@1/l2_avg",
-        "samples": 6019,
-        "current": 0.5388703651275544,
-        "v1_original": 0.5379019884479407,
-        "reference": 0.5379019884479407,
-        "delta": 0.0009683766796136917,
-        "unit": "m",
-        "basis": "V1 原始结果",
-        "source": {
-          "file": "NONCLOSED_COMPARISON.json",
-          "json_field": "$.headlines[6]"
-        }
-      },
-      {
-        "model": "UniDriveVLA Base 2B",
-        "metric": "planning/uniad@1/box_collision_avg_pct",
-        "samples": 6019,
-        "current": 0.42088940577061523,
-        "v1_original": 0.4098133687766517,
-        "reference": 0.4098133687766517,
-        "delta": 0.011076036993963534,
-        "unit": "%",
-        "basis": "V1 原始结果",
-        "source": {
-          "file": "NONCLOSED_COMPARISON.json",
-          "json_field": "$.headlines[7]"
-        }
-      },
-      {
-        "model": "UniDriveVLA Base 2B",
-        "metric": "planning/uniad@1/l2_avg",
-        "samples": 6019,
-        "current": 0.962830468368586,
-        "v1_original": 0.962114085338146,
-        "reference": 0.962114085338146,
-        "delta": 0.000716383030439971,
-        "unit": "m",
-        "basis": "V1 原始结果",
-        "source": {
-          "file": "NONCLOSED_COMPARISON.json",
-          "json_field": "$.headlines[8]"
-        }
-      },
-      {
-        "model": "UniDriveVLA Base 2B",
-        "metric": "detection/official@1/map",
-        "samples": 6019,
-        "current": 38.848430395841916,
-        "v1_original": null,
-        "reference": 39.60833939016901,
-        "delta": -0.7599089943270909,
-        "unit": "分 / %",
-        "basis": "V1 旧预测由当前评测器重算；非 V1 原始已发表指标",
-        "source": {
-          "file": "NONCLOSED_COMPARISON.json",
-          "json_field": "$.headlines[9]"
-        }
-      },
-      {
-        "model": "UniDriveVLA Base 2B",
-        "metric": "detection/official@1/nds",
-        "samples": 6019,
-        "current": 42.97542717566246,
-        "v1_original": null,
-        "reference": 43.31373760387521,
-        "delta": -0.33831042821275137,
-        "unit": "分 / %",
-        "basis": "V1 旧预测由当前评测器重算；非 V1 原始已发表指标",
-        "source": {
-          "file": "NONCLOSED_COMPARISON.json",
-          "json_field": "$.headlines[10]"
-        }
-      },
-      {
-        "model": "UniDriveVLA Base 2B",
-        "metric": "map/official@1/map",
-        "samples": 6019,
-        "current": 52.03416309210179,
-        "v1_original": null,
-        "reference": 52.08631180121155,
-        "delta": -0.05214870910975611,
-        "unit": "分 / %",
-        "basis": "V1 旧预测由当前评测器重算；非 V1 原始已发表指标",
-        "source": {
-          "file": "NONCLOSED_COMPARISON.json",
-          "json_field": "$.headlines[11]"
-        }
-      }
-    ],
-    "boundary": "V1 detection/map are old predictions rescored by the then-current evaluator; V1 planning is its original result. V1 motion coordinates/category filtering differ. No strict latest-trained versus V1 delta is claimed."
-  },
-  "uniform_framework_rescore_of_latest_trained_predictions": {
-    "date": "2026-09-28",
-    "metrics": {
-      "stp3": {
-        "box_collision_1s_pct": 0.041535138727363356,
-        "box_collision_2s_pct": 0.12460541618209006,
-        "box_collision_3s_pct": 0.29074597109154343,
-        "box_collision_avg_pct": 0.15229550866699895,
-        "l2_1s": 0.2686388863961314,
-        "l2_2s": 0.5095728385774969,
-        "l2_3s": 0.8224272736368791,
-        "l2_avg": 0.5335463328701692,
-        "point_collision_1s_pct": 0.0,
-        "point_collision_2s_pct": 0.0,
-        "point_collision_3s_pct": 0.01384504624245445,
-        "point_collision_avg_pct": 0.004615015414151483
-      },
-      "uniad": {
-        "box_collision_1s_pct": 0.033228110981890685,
-        "box_collision_2s_pct": 0.18275461040039873,
-        "box_collision_3s_pct": 0.7808606080744309,
-        "box_collision_avg_pct": 0.33228110981890674,
-        "l2_1s": 0.3590374107659788,
-        "l2_2s": 0.9020658733287671,
-        "l2_3s": 1.6409893073642967,
-        "l2_avg": 0.9673641971530141,
-        "point_collision_1s_pct": 0.0,
-        "point_collision_2s_pct": 0.0,
-        "point_collision_3s_pct": 0.06645622196378137,
-        "point_collision_avg_pct": 0.022152073987927123
-      }
-    },
-    "source": {
-      "file": "unidrivevla-uniform-metrics.json",
-      "json_field": "$.evaluations[0].results / $.evaluations[1].results"
-    },
-    "audit_source": {
-      "file": "uniform-baselines-audit.json",
-      "json_field": "$.phases[0] / $.unidrivevla_conversion"
-    },
-    "audit_status": "passed_uniform_baseline_rescoring",
-    "exit_code": 0,
-    "inference_repeated": false,
-    "training_modified": false,
-    "native_prediction_sha256": "a812e0a68e1445dd45b0701f1681fb5d7858fdc9a38000095d4e0575d6f394f0",
-    "converted_prediction_sha256": "86a7d6145d41613d87b9105b87632657fd260787ebd0f52d5aaec79ddfdb2e31",
-    "sample_count": 6019,
-    "coordinate_conversion": "existing official adapter x_right_y_forward to x_forward_y_left",
-    "scoring_config_sha256": {
-      "stp3": "b497dc1341e5c526b03879c785ecf4f9be63a4930eea37f093a8c1b78233e82e",
-      "uniad": "4c816b1a2fc5c4127638b1b92a9d7d306d3c0fe18d10ca5114ac2a772b626702"
-    },
-    "ground_truth_assets": {
-      "PLANNING_GT_TRAJECTORY": {
-        "file": "gt_traj.pkl",
-        "sha256": "217b25beb3af89cdafad4446d1b10255c5a71839453cbc41432b42340c80f571"
-      },
-      "PLANNING_GT_MASK": {
-        "file": "gt_traj_mask.pkl",
-        "sha256": "acb37af882e195eaad1a2eba63645fe94fb46181ac1c7931ecd55b1f94e4ecf5"
-      },
-      "PLANNING_OCCUPANCY_STP3": {
-        "file": "vad_gt_seg.pkl",
-        "sha256": "cb955b27d321c112c9e69ef05a2a04e7edcd6c91eb5003f65e830688211e73e9"
-      },
-      "PLANNING_OCCUPANCY_UNIAD": {
-        "file": "planing_gt_segmentation_val",
-        "sha256": "a7862a3fb5ac80b86dd250da2a77504a1d45276b1c832970d8f121a38f431522"
-      }
-    },
-    "boundary": "separate framework scoring record; native STP3 vehicle occupancy is not directly comparable with framework STP3 all-object occupancy; historical V1 was not rescored in this matched version"
+    "file": "stage2-official-pretrained-independent-eval-audit-20260927.json",
+    "json_field": "$.planning_tables"
   },
   "protocols": {
-    "native_stp3": {
-      "label": "GPT-Driver — STP-3",
+    "stp3": {
       "horizons_seconds": [
         1,
         2,
         3
       ],
-      "L2_aggregation": "cumulative average through each horizon, then average across the three horizons",
-      "collision_objects": "vehicle occupancy; same native occupancy input as UniAD",
-      "collision_unit": "raw ratios in independent metrics; percentages in planning tables"
+      "L2_aggregation": "cumulative average through each horizon, then average across horizons",
+      "collision_objects": "vehicle occupancy; the same native occupancy input as UniAD",
+      "full_precision_mean_fields": [
+        "L2",
+        "obj_box_col",
+        "obj_col"
+      ]
     },
-    "native_uniad": {
-      "label": "GPT-Driver — UniAD",
+    "uniad": {
       "horizons_seconds": [
         1,
         2,
         3
       ],
-      "L2_aggregation": "value at each horizon, then average across the three horizons",
-      "collision_objects": "vehicle occupancy; same native occupancy input as ST-P3",
-      "precision": "stdout L2 4 decimals and collision percentages 3 decimals"
+      "L2_aggregation": "value at each horizon, then average across horizons",
+      "collision_objects": "vehicle occupancy; the same native occupancy input as STP-3"
     },
-    "strict": {
-      "label": "SparseDrive — STRICT",
-      "collision": "Shapely geometry; skips incomplete ground truth; separate from BEV occupancy"
-    },
-    "uniform_framework_stp3": {
-      "collision_objects": "all-object occupancy",
-      "occupancy_asset": "vad_gt_seg.pkl",
-      "collision_unit": "percent"
-    },
-    "uniform_framework_uniad": {
-      "collision_objects": "vehicle occupancy",
-      "occupancy_asset": "planing_gt_segmentation_val",
-      "collision_unit": "percent"
-    },
+    "planning_table_precision": "stdout L2 4 decimals and collision percentages 3 decimals; independent STP3 mean metrics retain full precision",
     "units": {
-      "NDS_AP_AMOTA_EPA": "raw ratios in metrics; percentages in Markdown",
+      "NDS_AP_AMOTA_EPA_and_miss_rates": "raw ratios in independent metrics; percentages in Markdown",
       "L2_ADE_FDE_AMOTP": "metres",
       "mAVE": "metres per second",
-      "rate_delta": "percentage points when scaled by 100",
-      "relative_delta": "(new - old) / old * 100"
+      "collision": "raw ratios in independent metrics; percentages in native planning tables",
+      "collision_definitions": "box collision and center-point collision are distinct"
     }
   },
   "launcher_exit_evidence": {
-    "remaining_evaluation_processes": [],
+    "no_remaining_evaluation_processes": true,
     "all_eight_recorded_rank_pids_absent": true,
     "recorded_launcher_absent": true,
     "success_marker": true,
-    "error_matches": [],
+    "no_error_matches": true,
     "gpu_compute_apps_empty": true,
     "external_launcher_numeric_exit_code": null,
     "limitation": "The detached exec torchrun launcher did not retain its numeric exit status. All results, success marker, absence of rank/launcher processes and post-marker errors were checked; exit0 is not independently claimed."
   },
+  "evaluation_source_hashes": {
+    "qwenvl3_vla_planning_head.py": {
+      "bytes": 83493,
+      "sha256": "68d4dce4cb06b7f3c2d3e045cdf0a5d97c74f5c516a7c10445c41c379bfbcac1"
+    },
+    "eval_stage2_official_pretrained_native_20260927.py": {
+      "bytes": 11884,
+      "sha256": "8f1ee4658c49b4cfb6e37691d71623bfa47ad61b602598366ad20e8146a3ed14"
+    },
+    "stage2-official-pretrained-native-eval-20260927.yaml": {
+      "bytes": 1796,
+      "sha256": "2e2a6334dc65c0f63ecc61577c586ab8f16eb75791607196695eca0d50b241b3"
+    }
+  },
   "limitations": [
-    "The detached exec torchrun launcher did not retain its numeric exit status. All results, success marker, absence of rank/launcher processes and post-marker errors were checked; exit0 is not independently claimed.",
-    "Paper references and local UniAD stdout values are rounded; do not infer statistical significance from small differences.",
-    "Flow-matching inference samples noise; training randomness and single-evaluation variation prevent attributing all changes solely to pretraining.",
-    "Inference defaults use_gt_ego_status=False, while predicted status, history and navigation remain available.",
-    "Vehicle-only BEV-occupancy/all-sample ST-P3 and UniAD metrics are separate from STRICT Shapely/skips incomplete GT.",
-    "No Bench2Drive closed-loop or VQA results are claimed.",
-    "The base-Qwen experiment is a framework-trained baseline, not V1 or the released Stage3 checkpoint.",
-    "Local two-stage training maps to the paper's final two stages. Published Stage1 pretraining is reused rather than rerun.",
-    "The main independent metrics must not be replaced by training-internal validation values.",
-    "Paper collision occupancy caches, object coverage and masking have not been proven identical to native scoring. Paper collision deltas are descriptive numerical differences, not strict same-protocol collision improvements.",
-    "No Bench2Drive closed-loop or RSVLA result is included."
+    "The detached evaluation launcher did not preserve its numeric exit status. Completed outputs, success marker, no errors, process termination and GPU cleanup were independently checked; inference exit0 is not independently claimed.",
+    "The metric tables use independent evaluation, not training-time validation.",
+    "Native STP3 and UniAD collision displays use vehicle occupancy. Their protocol scope must be preserved when interpreting these values.",
+    "Flow-matching inference samples noise; repeated-seed trials and confidence intervals are not available in this result record.",
+    "This result covers nuScenes detection, tracking, map, motion and open-loop planning. No Bench2Drive closed-loop or VQA result is claimed."
   ]
 }
