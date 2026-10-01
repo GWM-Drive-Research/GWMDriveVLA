@@ -1,0 +1,268 @@
+{
+  "schema_version": 2,
+  "last_verified": "2026-10-01",
+  "model": "OpenDriveVLA-0.5B",
+  "scope": "latest accepted one-epoch continuation checkpoint, nuScenes open-loop planning",
+  "benchmark": {
+    "dataset": "nuscenes",
+    "dataset_version": "v1.0-trainval",
+    "split": "val",
+    "framework_sample_count": 6019,
+    "future_waypoints": 6,
+    "interval_seconds": 0.5,
+    "horizon_seconds": 3,
+    "l2_unit": "metres",
+    "collision_unit": "percent",
+    "collision_main": "ego_box_collision",
+    "collision_delta_unit": "percentage_points"
+  },
+  "protocols": {
+    "stp3": {
+      "aggregation": "cumulative means of first 2/4/6 frames, then mean of the three horizons",
+      "occupancy_asset": "vad_gt_seg.pkl",
+      "occupancy_scope": "vehicles and pedestrians",
+      "source_ids": [
+        "continuation_full_metrics",
+        "uniform_rescore_gt"
+      ]
+    },
+    "uniad": {
+      "aggregation": "values at future frame indices 1/3/5 (1/2/3 seconds), then mean of the three horizons",
+      "occupancy_asset": "planing_gt_segmentation_val",
+      "occupancy_scope": "vehicle",
+      "source_ids": [
+        "continuation_full_metrics",
+        "uniform_rescore_gt"
+      ]
+    }
+  },
+  "run": {
+    "result_date_cst": "2026-09-13",
+    "type": "engineering one-epoch continuation from released 0.5B",
+    "initialization": "OpenDriveVLA-0.5B",
+    "full_paper_training_reproduction": false,
+    "training_feature_mode": "cache",
+    "evaluation_feature_mode": "online",
+    "train": {
+      "status": "completed",
+      "padding_repeats": 6,
+      "started_utc": "2026-09-12T22:39:27.872196Z",
+      "gradient_accumulation": 1,
+      "optimizer_updates": 2992,
+      "repository_third_party_imports_observed": false,
+      "world_size": 8,
+      "weight_decay": 0.0,
+      "gpu_type": "NVIDIA L20",
+      "source_dirty": true,
+      "nominal_global_batch": 8,
+      "third_party_imports_checked_ranks": 8,
+      "learning_rate": 2E-05,
+      "per_gpu_batch": 1,
+      "optimizer": "AdamW",
+      "official_train_membership": true,
+      "distinct_samples": 23930,
+      "precision": "bfloat16",
+      "epochs": 1,
+      "padded_sample_exposures": 23936,
+      "config_sha256": "c80f44c5fd6f7f854133f8fa1ce35a1645c04128cb8779e8578f86b76c778563",
+      "mean_loss": 0.3494018670874485,
+      "validation_overlap": 0,
+      "completed_utc": "2026-09-12T23:07:50.727301Z",
+      "source_commit": "0d2f3933f573d43e07bc2d906bdc7c6069695536"
+    },
+    "test": {
+      "independent_checks": {
+        "completed": true,
+        "checkpoint_match": true,
+        "predictions_hash_match": true,
+        "samples": 6019,
+        "unique": 6019
+      },
+      "sample_count": 6019,
+      "source_commit": "0d2f3933f573d43e07bc2d906bdc7c6069695536",
+      "status": "completed",
+      "started_utc": "2026-09-12T23:08:02.179828Z",
+      "evaluation_count": 2,
+      "metrics_index_sha256": "3e3f4a69c819f8c3df9d8ae643dead5ff2641aee2a22cfb2cde327acaa72ba82",
+      "predictions_sha256": "70734f581c8264f1211e1883fdac2d41729c82f7e1240f2fb2d84135c8082d9b",
+      "completed_utc": "2026-09-12T23:38:20.583718Z",
+      "source_dirty": true,
+      "config_sha256": "42913594cb61904f3e3c7ded3d136235a351ddb61e7a57f8d0177c29b86fb556",
+      "checkpoint_sha256": "2055340c982a6cfee8c3e6f605b2281f365c00200a55b33a7e641b1df34e4b14"
+    },
+    "source_ids": [
+      "continuation_train_manifest",
+      "continuation_test_manifest",
+      "continuation_full_metrics",
+      "continuation_independent_checks",
+      "continuation_train_membership",
+      "continuation_padding"
+    ],
+    "metrics": {
+      "uniad": {
+        "planning/uniad@1/box_collision_1s_pct": 0.0,
+        "planning/uniad@1/box_collision_2s_pct": 0.0830702774547267,
+        "planning/uniad@1/box_collision_3s_pct": 0.7476324970925403,
+        "planning/uniad@1/box_collision_avg_pct": 0.276900924849089,
+        "planning/uniad@1/l2_1s": 0.19985648192387964,
+        "planning/uniad@1/l2_2s": 0.5811253522693253,
+        "planning/uniad@1/l2_3s": 1.2039721589322134,
+        "planning/uniad@1/l2_avg": 0.6616513310418061,
+        "planning/uniad@1/point_collision_1s_pct": 0.0,
+        "planning/uniad@1/point_collision_2s_pct": 0.0,
+        "planning/uniad@1/point_collision_3s_pct": 0.1661405549094534,
+        "planning/uniad@1/point_collision_avg_pct": 0.0553801849698178
+      },
+      "stp3": {
+        "planning/stp3@1/box_collision_1s_pct": 0.024921083236418014,
+        "planning/stp3@1/box_collision_2s_pct": 0.06645622196378137,
+        "planning/stp3@1/box_collision_3s_pct": 0.27136290635210725,
+        "planning/stp3@1/box_collision_avg_pct": 0.12091340385076887,
+        "planning/stp3@1/l2_1s": 0.1466941506148277,
+        "planning/stp3@1/l2_2s": 0.30846517388482164,
+        "planning/stp3@1/l2_3s": 0.5506088461078262,
+        "planning/stp3@1/l2_avg": 0.3352560568691585,
+        "planning/stp3@1/point_collision_1s_pct": 0.0,
+        "planning/stp3@1/point_collision_2s_pct": 0.0,
+        "planning/stp3@1/point_collision_3s_pct": 0.030459101733399788,
+        "planning/stp3@1/point_collision_avg_pct": 0.010153033911133263
+      }
+    },
+    "metric_source_pointers": {
+      "uniad": "evaluations[0].results",
+      "stp3": "evaluations[1].results"
+    }
+  },
+  "latest_rescore": {
+    "result_date_cst": "2026-09-28",
+    "status": "passed_uniform_baseline_rescoring",
+    "started_at": "2026-09-28T15:22:14.226041+08:00",
+    "completed_at": "2026-09-28T15:22:49.745918+08:00",
+    "training_modified": false,
+    "inference_repeated": false,
+    "reused_predictions_sha256": "70734f581c8264f1211e1883fdac2d41729c82f7e1240f2fb2d84135c8082d9b",
+    "exit_code": 0,
+    "metric_source_id": "uniform_rescore_metrics",
+    "metrics_identical_to_20260913": true,
+    "source_ids": [
+      "uniform_rescore",
+      "uniform_rescore_metrics",
+      "uniform_rescore_gt"
+    ],
+    "scoring_config_sha256": {
+      "stp3": "b497dc1341e5c526b03879c785ecf4f9be63a4930eea37f093a8c1b78233e82e",
+      "uniad": "4c816b1a2fc5c4127638b1b92a9d7d306d3c0fe18d10ca5114ac2a772b626702"
+    },
+    "ground_truth": [
+      {
+        "asset": "PLANNING_GT_TRAJECTORY",
+        "file": "gt_traj.pkl",
+        "sha256": "217b25beb3af89cdafad4446d1b10255c5a71839453cbc41432b42340c80f571",
+        "bytes": 993403
+      },
+      {
+        "asset": "PLANNING_GT_MASK",
+        "file": "gt_traj_mask.pkl",
+        "sha256": "acb37af882e195eaad1a2eba63645fe94fb46181ac1c7931ecd55b1f94e4ecf5",
+        "bytes": 993403
+      },
+      {
+        "asset": "PLANNING_OCCUPANCY_STP3",
+        "file": "vad_gt_seg.pkl",
+        "sha256": "cb955b27d321c112c9e69ef05a2a04e7edcd6c91eb5003f65e830688211e73e9",
+        "bytes": 1446608973
+      },
+      {
+        "asset": "PLANNING_OCCUPANCY_UNIAD",
+        "file": "planing_gt_segmentation_val",
+        "sha256": "a7862a3fb5ac80b86dd250da2a77504a1d45276b1c832970d8f121a38f431522",
+        "bytes": 1687436939
+      }
+    ]
+  },
+  "interpretation_boundary": [
+    "One-epoch engineering continuation from released OpenDriveVLA-0.5B; not the complete paper training pipeline.",
+    "Cached-feature planning/language training with online-feature evaluation; the online perception backbone was not trained end to end.",
+    "One full-split open-loop planning run, without repeated-seed confidence intervals or closed-loop safety conclusions.",
+    "Manifests report a dirty source tree; the recorded commit alone does not identify the complete run source."
+  ],
+  "source_records": [
+    {
+      "id": "continuation_train_manifest",
+      "source_group": "2026-09-13 one-epoch experiment",
+      "file": "opendrivevla_epoch_train_manifest.json",
+      "sha256": "112f04023e2705b6d5fb229d959c0d4e94485c084fba2ef14a5091fcb035f0b1",
+      "selection": "status; command; config; distributed; source; run; outputs.checkpoint"
+    },
+    {
+      "id": "continuation_test_manifest",
+      "source_group": "2026-09-13 one-epoch experiment",
+      "file": "opendrivevla_epoch_test_manifest.json",
+      "sha256": "f73348783a776f24bdc0a34c3c477c94a60787423c6126ccfdb7438cdc9e4eb1",
+      "selection": "status; config; checkpoint; run; outputs"
+    },
+    {
+      "id": "continuation_full_metrics",
+      "source_group": "2026-09-13 one-epoch experiment",
+      "file": "opendrivevla_epoch_test_metrics.json",
+      "sha256": "3e3f4a69c819f8c3df9d8ae643dead5ff2641aee2a22cfb2cde327acaa72ba82",
+      "selection": "evaluations[0].results (UniAD); evaluations[1].results (ST-P3)"
+    },
+    {
+      "id": "continuation_independent_checks",
+      "source_group": "2026-09-13 one-epoch experiment",
+      "file": "final-results-20260913.json",
+      "sha256": "25c0ac9bf2131a6ae14a7534890a5ed4c55e1d7d86a3363c102c1ce28be32614",
+      "selection": "independent_verification.others.opendrivevla"
+    },
+    {
+      "id": "continuation_train_membership",
+      "source_group": "2026-09-13 one-epoch experiment",
+      "file": "input_provenance.json",
+      "sha256": "40f4aeae917511e82546b72086a56b5d45a46d0f90c3b079fdbc61271f7fae05",
+      "selection": "purpose; opendrivevla"
+    },
+    {
+      "id": "continuation_padding",
+      "source_group": "2026-09-13 one-epoch experiment",
+      "file": "SUMMARY.md",
+      "sha256": "c9f5ae0e50f3aea632997e0a660c0370b518b303a154af44cccd2dc7ec7d7634",
+      "selection": "lines 9-14: 23930 distinct training samples, 23936 padded exposures"
+    },
+    {
+      "id": "uniform_rescore",
+      "source_group": "2026-09-28 existing-prediction rescore",
+      "file": "uniform-baselines-audit.json",
+      "sha256": "461c8bc67b9fbddc0d9c8f1eff2b755f57df288d665105034e7761bd913cb8ad",
+      "selection": "status; started_at; completed_at; training_modified; inference_repeated; phases[1]"
+    },
+    {
+      "id": "uniform_rescore_metrics",
+      "source_group": "2026-09-28 existing-prediction rescore",
+      "file": "opendrivevla-uniform-metrics.json",
+      "sha256": "4034e94c85251b3f94c6d92ef272acaf5a49700c3efa2110b487de99e7279812",
+      "selection": "evaluations[0].results (ST-P3); evaluations[1].results (UniAD)"
+    },
+    {
+      "id": "uniform_rescore_gt",
+      "source_group": "2026-09-28 existing-prediction rescore",
+      "file": "final-audit.json",
+      "sha256": "c7a23e3e1f5b7586f086f09eb0c6c90546272f6345ab20c52df34c8a32d73fd2",
+      "selection": "baseline_exit_codes.opendrivevla; baseline_metrics.opendrivevla; scoring_config_hashes; ground_truth_assets"
+    }
+  ],
+  "public_sources": [
+    {
+      "title": "Official OpenDriveVLA repository",
+      "url": "https://github.com/DriveVLA/OpenDriveVLA"
+    },
+    {
+      "title": "Released OpenDriveVLA-0.5B initialization",
+      "url": "https://huggingface.co/OpenDriveVLA/OpenDriveVLA-0.5B"
+    },
+    {
+      "title": "OpenDriveVLA paper",
+      "url": "https://ojs.aaai.org/index.php/AAAI/article/view/38386"
+    }
+  ]
+}
