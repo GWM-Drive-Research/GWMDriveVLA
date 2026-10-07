@@ -1,0 +1,187 @@
+{
+  "snapshot_date": "2026-10-07",
+  "source_relative_path": "output/research/reproduction_ledger_checks_v1/followup/summary.json",
+  "source_sha256": "1b53d597737e0c0ba7a32a759d031393731b301727a4434ee0dbe3c4d0668ae8",
+  "transform": "JSON parsed; numeric values preserved; private absolute paths/host addresses redacted. Matrix adds parsed seed_metrics.csv rows.",
+  "data": {
+    "status": "completed",
+    "backfill_requested": 217,
+    "backfill_inferred": 217,
+    "original_rescored": 11929,
+    "remaining_missing_tokens": [],
+    "tables": {
+      "11929": [
+        {
+          "method": "AutoVLA published",
+          "n": 11929,
+          "score": 89.57149587018125,
+          "no_at_fault_collisions": 99.39642887081901,
+          "drivable_area_compliance": 96.00134126917595,
+          "time_to_collision_within_bound": 97.59409841562578,
+          "ego_progress": 82.7274710926231,
+          "comfort": 99.89102187945343,
+          "driving_direction_compliance": 98.10545728895968
+        },
+        {
+          "method": "ReCogDrive-2B trained GRPO",
+          "n": 11929,
+          "score": 91.03711288952007,
+          "no_at_fault_collisions": 98.17252074775756,
+          "drivable_area_compliance": 98.18928661245704,
+          "time_to_collision_within_bound": 95.12113337245368,
+          "ego_progress": 86.48894609547075,
+          "comfort": 100.0,
+          "driving_direction_compliance": 96.46240254841143
+        },
+        {
+          "method": "ReCogDrive-8B trained GRPO",
+          "n": 11929,
+          "score": 90.95509793982113,
+          "no_at_fault_collisions": 98.0886914242602,
+          "drivable_area_compliance": 98.1557548830581,
+          "time_to_collision_within_bound": 95.33070668119709,
+          "ego_progress": 86.17484906582327,
+          "comfort": 100.0,
+          "driving_direction_compliance": 96.76418811300192
+        },
+        {
+          "method": "ReCogDrive-2B published RL",
+          "n": 11929,
+          "score": 90.7851415917514,
+          "no_at_fault_collisions": 98.12641461983402,
+          "drivable_area_compliance": 97.87073518316707,
+          "time_to_collision_within_bound": 95.3810042752955,
+          "ego_progress": 86.06457576579125,
+          "comfort": 100.0,
+          "driving_direction_compliance": 96.79771984240087
+        },
+        {
+          "method": "ReCogDrive-8B published RL",
+          "n": 11929,
+          "score": 90.4358882490919,
+          "no_at_fault_collisions": 97.67792773912315,
+          "drivable_area_compliance": 97.72822533322156,
+          "time_to_collision_within_bound": 94.76066728141504,
+          "ego_progress": 86.15584992197091,
+          "comfort": 100.0,
+          "driving_direction_compliance": 97.58152401710119
+        },
+        {
+          "method": "2B-IL (P_IL)",
+          "n": 11929,
+          "score": 86.2276541411792,
+          "no_at_fault_collisions": 98.08030849191047,
+          "drivable_area_compliance": 94.55109397267164,
+          "time_to_collision_within_bound": 94.17386201693353,
+          "ego_progress": 80.62580758314711,
+          "comfort": 99.97485120295079,
+          "driving_direction_compliance": 98.02162796546232
+        },
+        {
+          "method": "WAM-Flow framework",
+          "n": 11929,
+          "score": 90.37752018467897,
+          "no_at_fault_collisions": 99.43834353256769,
+          "drivable_area_compliance": 98.4826892446978,
+          "time_to_collision_within_bound": 97.09950540699137,
+          "ego_progress": 82.27650088579716,
+          "comfort": 99.57247045016346,
+          "driving_direction_compliance": 98.08030849191047
+        }
+      ],
+      "12146": [
+        {
+          "method": "AutoVLA published",
+          "n": 12146,
+          "score": 89.56623933998993,
+          "no_at_fault_collisions": 99.40309566935616,
+          "drivable_area_compliance": 95.9739832043471,
+          "time_to_collision_within_bound": 97.62061584060596,
+          "ego_progress": 82.73441493136488,
+          "comfort": 99.89296887864317,
+          "driving_direction_compliance": 98.1393051210275
+        },
+        {
+          "method": "ReCogDrive-2B trained GRPO",
+          "n": 12146,
+          "score": 91.03313243383195,
+          "no_at_fault_collisions": 98.19693726329656,
+          "drivable_area_compliance": 98.15577144739008,
+          "time_to_collision_within_bound": 95.16713321258027,
+          "ego_progress": 86.47313802817723,
+          "comfort": 100.0,
+          "driving_direction_compliance": 96.49267248476865
+        },
+        {
+          "method": "ReCogDrive-8B trained GRPO",
+          "n": 12146,
+          "score": 90.90900931907754,
+          "no_at_fault_collisions": 98.11460563148361,
+          "drivable_area_compliance": 98.08990614193974,
+          "time_to_collision_within_bound": 95.34826280256874,
+          "ego_progress": 86.1308815892589,
+          "comfort": 100.0,
+          "driving_direction_compliance": 96.79729952247654
+        },
+        {
+          "method": "ReCogDrive-2B published RL",
+          "n": 12146,
+          "score": 90.77102212171526,
+          "no_at_fault_collisions": 98.15988802898073,
+          "drivable_area_compliance": 97.80997859377572,
+          "time_to_collision_within_bound": 95.44706076074428,
+          "ego_progress": 86.0393247037515,
+          "comfort": 100.0,
+          "driving_direction_compliance": 96.80141610406719
+        },
+        {
+          "method": "ReCogDrive-8B published RL",
+          "n": 12146,
+          "score": 90.43546394967547,
+          "no_at_fault_collisions": 97.71941379878149,
+          "drivable_area_compliance": 97.67824798287502,
+          "time_to_collision_within_bound": 94.81310719578462,
+          "ego_progress": 86.16003423527174,
+          "comfort": 100.0,
+          "driving_direction_compliance": 97.60414951424337
+        },
+        {
+          "method": "2B-IL (P_IL)",
+          "n": 12146,
+          "score": 86.19170258924945,
+          "no_at_fault_collisions": 98.11048904989296,
+          "drivable_area_compliance": 94.45908117898897,
+          "time_to_collision_within_bound": 94.22855260991273,
+          "ego_progress": 80.59069807481613,
+          "comfort": 99.97530051045612,
+          "driving_direction_compliance": 98.04050716285197
+        },
+        {
+          "method": "WAM-Flow framework",
+          "n": 12146,
+          "score": 90.37244851307808,
+          "no_at_fault_collisions": 99.44837806685328,
+          "drivable_area_compliance": 98.45216532191668,
+          "time_to_collision_within_bound": 97.14309237609089,
+          "ego_progress": 82.26059199102738,
+          "comfort": 99.5718755145727,
+          "driving_direction_compliance": 98.10637246830233
+        }
+      ]
+    },
+    "sources": {
+      "AutoVLA published": [
+        "$RESEARCH_ROOT/output/research/reproduction_ledger_checks_v1/followup/autovla_original_rescore/scores.jsonl",
+        "$RESEARCH_ROOT/output/research/reproduction_ledger_checks_v1/followup/autovla_backfill_scores.jsonl"
+      ],
+      "2B-IL (P_IL)": "$RESEARCH_ROOT/output/research/reproduction_ledger_checks_v1/followup/p_il_completed_reference_scores.csv",
+      "ReCogDrive-2B trained GRPO": "<server-path-redacted>",
+      "ReCogDrive-8B trained GRPO": "<server-path-redacted>",
+      "ReCogDrive-2B published RL": "<server-path-redacted>",
+      "ReCogDrive-8B published RL": "<server-path-redacted>",
+      "WAM-Flow framework": "$RESEARCH_ROOT/output/wamflow_framework_full_gpu4567_resumable_score/scores.jsonl"
+    },
+    "units": "0-100; per-token scores stored on 0-1 scale",
+    "matrix_access": "read completed reference_comparison.csv IL rows only; no source file modification"
+  }
+}

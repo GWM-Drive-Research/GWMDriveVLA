@@ -4,6 +4,18 @@
 用于帮助协作者找到结果、理解实验边界并安全接续；不是自动刷新的运行看板，
 也不是启动训练、升级代码或占用 GPU 的授权。
 
+## 当前结果与论文入口
+
+不连接服务器也可在本分支直接阅读：
+
+- [结果与结论总览](../results/RESEARCH_RESULTS_SUMMARY.md)：七公开方法、RSVLA、AlpaSim，区分版本、协议、分母、负结果和未完成项。
+- [完整因素消融附表](../results/FACTOR_ABLATION_20261007.md)：选择集区间、全部navtest水平和三条件结果。
+- [用户确认的8张结果表](../results/USER_CONFIRMED_RESULTS_20261006.md)：保留提供值，不覆盖已有版本。
+- [论文框架与证据边界](../research/PAPER_FRAMEWORK.md)：motivation、架构、贡献、章节/表图、可否证问题及剩余验证。
+- [数值证据与来源说明](../results/evidence/research_20261007/README.md)：完整分项、seed、来源SHA256及脱敏范围。
+
+这些是2026-10-07的文档快照。当前没有稳定超基线的新方法结论；结果总览中的GRPO进度也只是注明时间的共享文件状态。
+
 共享科研根目录由项目负责人提供，记为 `$RESEARCH_ROOT`。不要将机器地址、
 账号、凭据或个人绝对路径写入仓库。下文标注“仅服务器”的文件不随本页发布，
 必须在已获授权的共享存储上读取；不需要复制权重、数据或训练缓存。
@@ -45,8 +57,8 @@
 严格成功率为0%；应写“流程完成、驾驶质量不足”，不能写“达到论文性能”。
 AlpaSim 已发布的修正 XYZ 结果只覆盖100/1,485场景（6.73%），全量尚未验收；
 不同模型的输入和历史预热条件不同，不能据此构造严格的公平排行榜。
-ReCogDrive、MindDrive、WAM-Flow 的共享结果与用户确认表不在这些集中页面中，
-页面缺失不代表实验未完成。
+ReCogDrive、MindDrive、WAM-Flow 的共享结果与用户确认表现已补入上方总览及附表；
+它们与这6份仓库原件采用不同证据来源，不合并成一份未经区分的排行榜。
 
 服务器中的 `output/research/upstream_results_b0edfa1_originals/` 保存本快照原件、
 `SHA256SUMS` 和导入收据；`upstream_results_ead40be_originals/` 保留旧版本。

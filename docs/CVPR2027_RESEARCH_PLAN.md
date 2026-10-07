@@ -1,5 +1,11 @@
 # CVPR 2027 research and experiment plan
 
+> Historical plan (2026-09-14), retained for provenance. For the current
+> evidence and paper structure, read the [2026-10-07 paper framework](research/PAPER_FRAMEWORK.md)
+> and [results/conclusions overview](results/RESEARCH_RESULTS_SUMMARY.md).
+> The integration and running-job statuses below are not current; proposed methods
+> are not validated contributions. Recheck official submission dates before acting.
+
 Updated: 2026-09-14. This is a proposed research plan, not a claim of novelty,
 completed experiments or acceptance readiness.
 

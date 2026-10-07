@@ -1,0 +1,213 @@
+{
+  "snapshot_date": "2026-10-07",
+  "source_relative_path": "output/research/reproduction_ledger_checks_v1/nuscenes_collision_results.json",
+  "source_sha256": "5df302632b8661762355c96f97e7d59f28f547fa57419e4c883e29062e1de408",
+  "transform": "JSON parsed; numeric values preserved; private absolute paths/host addresses redacted. Matrix adds parsed seed_metrics.csv rows.",
+  "data": {
+    "status": "completed",
+    "source_code": "<server-path-redacted>",
+    "source_code_sha256": "cbac2b0762888e91ec14d7c15801c3f49afe1902a7bb94febbf079a6c0e46108",
+    "method": "same unchanged collision helpers for both models; occupancy normalization selected by source asset format; ST-P3 vs UniAD differs only in horizon aggregation",
+    "denominator": 6019,
+    "prediction_identity_verified": {
+      "OpenDriveVLA": {
+        "path": "<server-path-redacted>",
+        "sha256": "70734f581c8264f1211e1883fdac2d41729c82f7e1240f2fb2d84135c8082d9b"
+      },
+      "UniDriveVLA": {
+        "path": "<server-path-redacted>",
+        "sha256": "a812e0a68e1445dd45b0701f1681fb5d7858fdc9a38000095d4e0575d6f394f0"
+      }
+    },
+    "annotation_order": {
+      "path": "<server-path-redacted>",
+      "rule": "timestamp ascending, native dataset load_annotations; validated by reproducing saved native mean L2 from native GT"
+    },
+    "l2_alignment_check": {
+      "UniDriveVLA": {
+        "stp3": {
+          "1s": 0.2686388863961314,
+          "2s": 0.5095728385774969,
+          "3s": 0.8224272736368791,
+          "avg": 0.5335463328701692
+        },
+        "uniad": {
+          "1s": 0.3590374107659788,
+          "2s": 0.9020658733287671,
+          "3s": 1.6409893073642967,
+          "avg": 0.9673641971530141
+        }
+      },
+      "OpenDriveVLA": {
+        "stp3": {
+          "1s": 0.1466941506148277,
+          "2s": 0.30846517388482164,
+          "3s": 0.5506088461078262,
+          "avg": 0.3352560568691585
+        },
+        "uniad": {
+          "1s": 0.19985648192387964,
+          "2s": 0.5811253522693253,
+          "3s": 1.2039721589322134,
+          "avg": 0.6616513310418061
+        }
+      }
+    },
+    "native_UniDriveVLA_L2_order_guard": 0.5339046696001535,
+    "shared_GT_note": "Both models use the same gt_traj.pkl. UniDriveVLA native cumulative GT is a different asset, with incomplete-future padding differences; native L2 0.5339046696 was separately reproduced as an order guard, while harmonized GT gives 0.5335463329. No native metric is overwritten.",
+    "results": [
+      {
+        "model": "UniDriveVLA",
+        "occupancy": "vehicle",
+        "protocol": "stp3",
+        "n": 6019,
+        "box_collision_percent": {
+          "1s": 0.024921083236418014,
+          "2s": 0.09137730520019938,
+          "3s": 0.2796699340975799,
+          "avg": 0.13198944084473244
+        },
+        "point_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0,
+          "3s": 0.011076036993963562,
+          "avg": 0.0036920123313211872
+        }
+      },
+      {
+        "model": "UniDriveVLA",
+        "occupancy": "vehicle",
+        "protocol": "uniad",
+        "n": 6019,
+        "box_collision_percent": {
+          "1s": 0.033228110981890685,
+          "2s": 0.18275461040039873,
+          "3s": 0.7808606080744309,
+          "avg": 0.33228110981890674
+        },
+        "point_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0,
+          "3s": 0.06645622196378137,
+          "avg": 0.022152073987927123
+        }
+      },
+      {
+        "model": "OpenDriveVLA",
+        "occupancy": "vehicle",
+        "protocol": "stp3",
+        "n": 6019,
+        "box_collision_percent": {
+          "1s": 0.008307027745472671,
+          "2s": 0.04568865260009969,
+          "3s": 0.227058758376253,
+          "avg": 0.09368481290727511
+        },
+        "point_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0,
+          "3s": 0.0276900924849089,
+          "avg": 0.009230030828302966
+        }
+      },
+      {
+        "model": "OpenDriveVLA",
+        "occupancy": "vehicle",
+        "protocol": "uniad",
+        "n": 6019,
+        "box_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0830702774547267,
+          "3s": 0.7476324970925403,
+          "avg": 0.276900924849089
+        },
+        "point_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0,
+          "3s": 0.1661405549094534,
+          "avg": 0.0553801849698178
+        }
+      },
+      {
+        "model": "UniDriveVLA",
+        "occupancy": "vehicle_pedestrian",
+        "protocol": "stp3",
+        "n": 6019,
+        "box_collision_percent": {
+          "1s": 0.041535138727363356,
+          "2s": 0.12460541618209006,
+          "3s": 0.29074597109154343,
+          "avg": 0.15229550866699895
+        },
+        "point_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0,
+          "3s": 0.01384504624245445,
+          "avg": 0.004615015414151483
+        }
+      },
+      {
+        "model": "UniDriveVLA",
+        "occupancy": "vehicle_pedestrian",
+        "protocol": "uniad",
+        "n": 6019,
+        "box_collision_percent": {
+          "1s": 0.06645622196378137,
+          "2s": 0.2824389433460708,
+          "3s": 0.7808606080744309,
+          "avg": 0.37658525779476104
+        },
+        "point_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0,
+          "3s": 0.0830702774547267,
+          "avg": 0.0276900924849089
+        }
+      },
+      {
+        "model": "OpenDriveVLA",
+        "occupancy": "vehicle_pedestrian",
+        "protocol": "stp3",
+        "n": 6019,
+        "box_collision_percent": {
+          "1s": 0.024921083236418014,
+          "2s": 0.06645622196378137,
+          "3s": 0.27136290635210725,
+          "avg": 0.12091340385076887
+        },
+        "point_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0,
+          "3s": 0.030459101733399788,
+          "avg": 0.010153033911133263
+        }
+      },
+      {
+        "model": "OpenDriveVLA",
+        "occupancy": "vehicle_pedestrian",
+        "protocol": "uniad",
+        "n": 6019,
+        "box_collision_percent": {
+          "1s": 0.033228110981890685,
+          "2s": 0.13291244392756274,
+          "3s": 0.9137730520019937,
+          "avg": 0.3599712023038157
+        },
+        "point_collision_percent": {
+          "1s": 0.0,
+          "2s": 0.0,
+          "3s": 0.18275461040039873,
+          "avg": 0.060918203466799575
+        }
+      }
+    ],
+    "limitations": "post-hoc harmonized occupancy rescore, original accepted metrics unchanged; no inference or training",
+    "ground_truth_paths": {
+      "trajectory": "<server-path-redacted>",
+      "mask": "<server-path-redacted>",
+      "vehicle": "<server-path-redacted>",
+      "vehicle_and_pedestrian": "<server-path-redacted>"
+    },
+    "cpu_runtime": "<server-path-redacted>"
+  }
+}

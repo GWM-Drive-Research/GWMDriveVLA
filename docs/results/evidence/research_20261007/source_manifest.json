@@ -1,0 +1,174 @@
+{
+  "snapshot_date": "2026-10-07",
+  "scope": "Read-only source copy via authorized old host; all listed bytes matched server SHA256 before publication. Source paths are relative to RESEARCH_ROOT. Hashes identify inputs, not a rerun audit or clean Git tree.",
+  "upstream_results_commit": "b0edfa1a63cee68d3b667670a16cfd90f10a2dce",
+  "research_git_head": "439976ecefe9d39f4e5d235092733f25bb591ced",
+  "research_tree_dirty": true,
+  "files": [
+    {
+      "source_relative_path": "docs/experiments/2026-09-28-carf-scientific-review.md",
+      "bytes": 15939,
+      "sha256": "bc09d39b2bc09e415085ae79a0da33c791eb2cf89b18dadb387a8f5294e096da"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-09-30-carf-gain-oof-results.md",
+      "bytes": 3532,
+      "sha256": "8735ecd81a40fabf2ef7da947ba0e6b32adb2eb7086a8ca56618f02f146d21f0"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-09-30-carf-token-content-control-results.md",
+      "bytes": 6414,
+      "sha256": "25eb12361cb06a3d66e05cd36de45d4815885f670882a7486e5a33a118ca0fd2"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-10-02-controller-heldout-results.md",
+      "bytes": 3968,
+      "sha256": "a8fb9b5b412619f5e6cc2e1897d14d6671d177412defacd0af283b6d020da33a"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-10-02-feature-drift-results.md",
+      "bytes": 5561,
+      "sha256": "cf01486bb7043fd04a8a0ff1391e650e5d9069bb347b479ae89e604ea529c2c8"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-10-02-paired-visual-features-results.md",
+      "bytes": 5881,
+      "sha256": "7633f528cac89234e2b34a2fbadc1e5346c75716b6d90355a3abedce8399c958"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-10-02-road-uncertainty-results.md",
+      "bytes": 7092,
+      "sha256": "3367368b090b515e0bea99fa1e2671f666b32b192f69125e8b34df09c585f8ab"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-10-02-visual-sampling-results.md",
+      "bytes": 5830,
+      "sha256": "592b16f5a473c7dec87143c155767c1d42fcf144183990d5b727ad3972d3bcef"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-10-03-p1-equal-budget-training-v2-results.md",
+      "bytes": 3165,
+      "sha256": "39aa7b1a7228531d12ee94d1609a1c69a43d12917ee93fc38c49f657a383a54c"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-10-03-residual-mechanism-controls-results-v2.md",
+      "bytes": 6124,
+      "sha256": "e9e7eb48daa33e380a53e4f62b714d4b88f38e683d189df7ea15b1ed87d95290"
+    },
+    {
+      "source_relative_path": "docs/experiments/2026-10-07-navsim-factor-ablation-results.md",
+      "bytes": 3648,
+      "sha256": "d4a45d2a461d1b1129c5bbcb206e2d9e49d24597ede87ad966d13266262c45a4"
+    },
+    {
+      "source_relative_path": "docs/handoff/2026-10-06-autovla-all-camera-robustness-handoff.md",
+      "bytes": 3101,
+      "sha256": "da771d59cb0b04acc21a29b5875a42d85c86241e30e57810c78868bf519ef386"
+    },
+    {
+      "source_relative_path": "docs/handoff/2026-10-06-cross-method-robustness-full-navtest-handoff.md",
+      "bytes": 2908,
+      "sha256": "63bf31ac4de8b43d84f4cdd043fe4bfecde6348e74e380937f406e2a952f8b45"
+    },
+    {
+      "source_relative_path": "docs/handoff/2026-10-07-ruling3-sync-grpo-start-handoff.md",
+      "bytes": 2417,
+      "sha256": "3d18999f1e814ba26acd810364ff917b0c6f534dda210ef6669e277c51c4b79e"
+    },
+    {
+      "source_relative_path": "docs/handoff/PROJECT_STATE.md",
+      "bytes": 6557,
+      "sha256": "d3f444902774f1fde47b47511348cf699f430d7ede89a86cc74f70fe40860e8f"
+    },
+    {
+      "source_relative_path": "docs/handoff/SYNC_STATUS.json",
+      "bytes": 4822,
+      "sha256": "d4b141076a83d267ced6dc8ff254bb2a1ef539ac3955dfc66fa1dd7613ba3caf"
+    },
+    {
+      "source_relative_path": "docs/research/2026-10-02-advisor-review-and-research-plan.md",
+      "bytes": 36676,
+      "sha256": "b073ba94cbf3a025c3df94e2085d4cb371443eb31ee7223b50b8c4a193eb733e"
+    },
+    {
+      "source_relative_path": "docs/research/2026-10-03-navsim-factor-ablation-task.md",
+      "bytes": 19417,
+      "sha256": "933f51d8778c2beebc7ecb622d6e69fa4a4ab70e8a56684e305ec8170425885f"
+    },
+    {
+      "source_relative_path": "docs/research/2026-10-05-post-matrix-ruling.md",
+      "bytes": 4481,
+      "sha256": "be5fff4da579fd59cd947052f27bce584651a3bbe8fbe5fcf2ac99d436a354a2"
+    },
+    {
+      "source_relative_path": "docs/research/model-results-ledger.md",
+      "bytes": 7527,
+      "sha256": "fe6a81a07a43563c1674846ca1a34bc5cb121ab932453a1d3cc878d26a9a11ee"
+    },
+    {
+      "source_relative_path": "output/research/autovla_all_camera_robustness_v1/summary.json",
+      "bytes": 6732,
+      "sha256": "5c2ec7a9be06ed63c79e76f1a96989260d916a0141a6d89ac61f43a1bef76dfb"
+    },
+    {
+      "source_relative_path": "output/research/cross_method_robustness_full_navtest_v1/completion.json",
+      "bytes": 257,
+      "sha256": "29b4a1809c3313931a9717c3b1296f79c2481da4a8a1a7b5c5ae8bfa252b1b91"
+    },
+    {
+      "source_relative_path": "output/research/cross_method_robustness_full_navtest_v1/summary.json",
+      "bytes": 12070,
+      "sha256": "8499cb9a7bdff62a5a4b254b06a0ff1d4fd76cf3ec9911d96d9765faf92b3b5e"
+    },
+    {
+      "source_relative_path": "output/research/navsim_factor_ablation_v1/analysis_navtest.json",
+      "bytes": 34138,
+      "sha256": "e86ac044b48773f958fef75659639feee67516699b5eda5aaa10fbef9e9dd518"
+    },
+    {
+      "source_relative_path": "output/research/navsim_factor_ablation_v1/analysis_selection.json",
+      "bytes": 33036,
+      "sha256": "68049be02c7df71f0426ae9a9b799192c2b4f873687a80026a734c33a816866d"
+    },
+    {
+      "source_relative_path": "output/research/navsim_factor_ablation_v1/completion.json",
+      "bytes": 284,
+      "sha256": "dec3d9fe98a52fce7023b61ea0e2b504bcd3a42814872d67306b1b9bf86b422d"
+    },
+    {
+      "source_relative_path": "output/research/navsim_factor_ablation_v1/seed_metrics.csv",
+      "bytes": 38065,
+      "sha256": "d7e60ee48757581da7ffc03a27ebde6e9c57bdd8a8c853ddc6962098222ca61e"
+    },
+    {
+      "source_relative_path": "output/research/navsim_factor_ablation_v1/selections.json",
+      "bytes": 2907,
+      "sha256": "510b3bd168c713177774434f3d12e104874e35e3938c6279a389fa3b8488039d"
+    },
+    {
+      "source_relative_path": "output/research/navsim_factor_ablation_v1/summary.json",
+      "bytes": 82963,
+      "sha256": "4e75ea780e3d23da33ce34c6b767f2fcbe692433f781a25bd3c107b62f8867e1"
+    },
+    {
+      "source_relative_path": "output/research/reproduction_ledger_checks_v1/followup/summary.json",
+      "bytes": 7964,
+      "sha256": "1b53d597737e0c0ba7a32a759d031393731b301727a4434ee0dbe3c4d0668ae8"
+    },
+    {
+      "source_relative_path": "output/research/reproduction_ledger_checks_v1/nuscenes_collision_results.json",
+      "bytes": 6832,
+      "sha256": "5df302632b8661762355c96f97e7d59f28f547fa57419e4c883e29062e1de408"
+    },
+    {
+      "source_relative_path": "output/research/reproduction_ledger_checks_v1/user_tables_20261006/provided_data.json",
+      "bytes": 10024,
+      "sha256": "b6d25c0b33db6b9a2014612abfdf6f4a18f11c94c355eb602b4f5b5fbcc36f86"
+    },
+    {
+      "source_relative_path": "output/research/reproduction_ledger_checks_v1/user_tables_20261006/provided_tables.md",
+      "bytes": 3875,
+      "sha256": "ff22018ed3f36e8f43a8145905114e9d817467753a849ecc2e77ae425dabdf45"
+    }
+  ]
+}

@@ -12,6 +12,13 @@ their native model networks.
 
 ## What's New
 
+- **[October 7, 2026, research snapshot]**: [Results and conclusions](docs/results/RESEARCH_RESULTS_SUMMARY.md),
+  [complete factor ablations](docs/results/FACTOR_ABLATION_20261007.md), and the
+  [paper framework](docs/research/PAPER_FRAMEWORK.md) are available with source hashes
+  and numeric evidence. This is a documentation update, not a runtime code migration
+  or a claim that a new method consistently beats the baseline. September entries
+  and candidate gates below describe their historical code snapshot; current experiment
+  evidence is versioned separately in the results overview.
 - **[September 2026, v2 candidate]**: Existing ReCogDrive/MindDrive adapters and
   reproducible-experiment tools are migrated onto v2. ReCogDrive has a real-weight
   two-sample inference and short IL/resume gate; MindDrive remains an unverified

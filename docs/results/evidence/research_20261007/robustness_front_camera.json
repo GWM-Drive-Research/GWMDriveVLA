@@ -1,0 +1,495 @@
+{
+  "snapshot_date": "2026-10-07",
+  "source_relative_path": "output/research/cross_method_robustness_full_navtest_v1/summary.json",
+  "source_sha256": "8499cb9a7bdff62a5a4b254b06a0ff1d4fd76cf3ec9911d96d9765faf92b3b5e",
+  "transform": "JSON parsed; numeric values preserved; private absolute paths/host addresses redacted. Matrix adds parsed seed_metrics.csv rows.",
+  "data": {
+    "status": "completed",
+    "model_status": {
+      "recogdrive_rl": {
+        "completed": true,
+        "scored_logs": 136,
+        "total_logs": 136,
+        "scored_tokens": 12146,
+        "target_tokens": 12146
+      },
+      "recogdrive_il": {
+        "completed": true,
+        "scored_logs": 136,
+        "total_logs": 136,
+        "scored_tokens": 12146,
+        "target_tokens": 12146
+      },
+      "wamflow": {
+        "completed": true,
+        "scored_logs": 136,
+        "total_logs": 136,
+        "scored_tokens": 12146,
+        "target_tokens": 12146
+      },
+      "autovla": {
+        "completed": true,
+        "scored_logs": 136,
+        "total_logs": 136,
+        "scored_tokens": 12146,
+        "target_tokens": 12146
+      }
+    },
+    "completed_models": 4,
+    "target_models": 4,
+    "target_predictions": 145752,
+    "comparisons": [
+      {
+        "model": "recogdrive_rl",
+        "condition": "blur4",
+        "n": 12146,
+        "log_n": 136,
+        "evaluation_seed": 8101,
+        "pdms_clean": 90.70567496064776,
+        "pdms_perturbed": 87.34060514872064,
+        "D": {
+          "mean": -3.3650698119271,
+          "ci95": [
+            -4.0385846434822446,
+            -2.707265975861433
+          ]
+        },
+        "component_deltas": {
+          "no_at_fault_collisions": {
+            "mean": -1.3831714144574345,
+            "ci95": [
+              -1.8375963265078405,
+              -0.9569752613409194
+            ]
+          },
+          "drivable_area_compliance": {
+            "mean": -2.008891816235798,
+            "ci95": [
+              -2.691643411036825,
+              -1.3882986998220879
+            ]
+          },
+          "time_to_collision_within_bound": {
+            "mean": -3.869586695208299,
+            "ci95": [
+              -4.676036819417401,
+              -3.1479583830538638
+            ]
+          },
+          "ego_progress": {
+            "mean": -1.243113639480194,
+            "ci95": [
+              -1.9564687212840455,
+              -0.5434049157616623
+            ]
+          }
+        },
+        "pilot_D": {
+          "mean": -3.024327995412123,
+          "ci95": [
+            -4.2116991341770005,
+            -1.844988466862016
+          ]
+        },
+        "pilot_n": 2000,
+        "full_minus_pilot_D": -0.3407418165149769
+      },
+      {
+        "model": "recogdrive_rl",
+        "condition": "dim050",
+        "n": 12146,
+        "log_n": 136,
+        "evaluation_seed": 8101,
+        "pdms_clean": 90.70567496064776,
+        "pdms_perturbed": 90.18113997031732,
+        "D": {
+          "mean": -0.5245349903304444,
+          "ci95": [
+            -0.8101800029417097,
+            -0.22661572420251075
+          ]
+        },
+        "component_deltas": {
+          "no_at_fault_collisions": {
+            "mean": -0.3622591799769471,
+            "ci95": [
+              -0.5785300010013223,
+              -0.15375441091363673
+            ]
+          },
+          "drivable_area_compliance": {
+            "mean": -0.2140622427136506,
+            "ci95": [
+              -0.4565811473164829,
+              0.019139903388294133
+            ]
+          },
+          "time_to_collision_within_bound": {
+            "mean": -0.9715132553927219,
+            "ci95": [
+              -1.3065331455742586,
+              -0.6534082742165449
+            ]
+          },
+          "ego_progress": {
+            "mean": 0.1607799754727285,
+            "ci95": [
+              -0.15468736162746888,
+              0.47846179015288587
+            ]
+          }
+        },
+        "pilot_D": {
+          "mean": -0.37001340540896976,
+          "ci95": [
+            -1.1220002958424022,
+            0.32919094202039384
+          ]
+        },
+        "pilot_n": 2000,
+        "full_minus_pilot_D": -0.1545215849214746
+      },
+      {
+        "model": "recogdrive_il",
+        "condition": "blur4",
+        "n": 12146,
+        "log_n": 136,
+        "evaluation_seed": 8101,
+        "pdms_clean": 86.3631264816361,
+        "pdms_perturbed": 82.87006937633785,
+        "D": {
+          "mean": -3.4930571052982167,
+          "ci95": [
+            -4.295494064940988,
+            -2.703743621302567
+          ]
+        },
+        "component_deltas": {
+          "no_at_fault_collisions": {
+            "mean": -1.004445908117899,
+            "ci95": [
+              -1.347560803715558,
+              -0.6897420382717174
+            ]
+          },
+          "drivable_area_compliance": {
+            "mean": -2.362917833031451,
+            "ci95": [
+              -3.2152911343895876,
+              -1.5574948095999255
+            ]
+          },
+          "time_to_collision_within_bound": {
+            "mean": -3.276798946155113,
+            "ci95": [
+              -4.0637036925208285,
+              -2.529006492836804
+            ]
+          },
+          "ego_progress": {
+            "mean": -1.861456701679661,
+            "ci95": [
+              -2.6007801272027242,
+              -1.143599403590908
+            ]
+          }
+        },
+        "pilot_D": {
+          "mean": -3.2587619731967497,
+          "ci95": [
+            -4.7631976729771095,
+            -1.7805413462592479
+          ]
+        },
+        "pilot_n": 2000,
+        "full_minus_pilot_D": -0.23429513210146702
+      },
+      {
+        "model": "recogdrive_il",
+        "condition": "dim050",
+        "n": 12146,
+        "log_n": 136,
+        "evaluation_seed": 8101,
+        "pdms_clean": 86.3631264816361,
+        "pdms_perturbed": 85.81251078419677,
+        "D": {
+          "mean": -0.5506156974393046,
+          "ci95": [
+            -0.9799463132827436,
+            -0.12575499078617264
+          ]
+        },
+        "component_deltas": {
+          "no_at_fault_collisions": {
+            "mean": -0.21817882430429772,
+            "ci95": [
+              -0.4038185829110854,
+              -0.03817310332166178
+            ]
+          },
+          "drivable_area_compliance": {
+            "mean": -0.22229540589494484,
+            "ci95": [
+              -0.5616160184589423,
+              0.11452672699163238
+            ]
+          },
+          "time_to_collision_within_bound": {
+            "mean": -0.9385806026675448,
+            "ci95": [
+              -1.334835922616652,
+              -0.5340713816293585
+            ]
+          },
+          "ego_progress": {
+            "mean": -0.008946543449884764,
+            "ci95": [
+              -0.39672530254242294,
+              0.3751065560220956
+            ]
+          }
+        },
+        "pilot_D": {
+          "mean": -0.12737145045557305,
+          "ci95": [
+            -1.0217101158529829,
+            0.7384331237230872
+          ]
+        },
+        "pilot_n": 2000,
+        "full_minus_pilot_D": -0.42324424698373153
+      },
+      {
+        "model": "wamflow",
+        "condition": "blur4",
+        "n": 12146,
+        "log_n": 136,
+        "evaluation_seed": 8101,
+        "pdms_clean": 90.35016883105196,
+        "pdms_perturbed": 88.22193499248391,
+        "D": {
+          "mean": -2.1282338385680597,
+          "ci95": [
+            -2.566137403182732,
+            -1.6993096299274628
+          ]
+        },
+        "component_deltas": {
+          "no_at_fault_collisions": {
+            "mean": -0.749217849497777,
+            "ci95": [
+              -0.9981277177181571,
+              -0.5151774124065603
+            ]
+          },
+          "drivable_area_compliance": {
+            "mean": -1.4161040671826115,
+            "ci95": [
+              -1.8469363481961243,
+              -1.0233285666747105
+            ]
+          },
+          "time_to_collision_within_bound": {
+            "mean": -1.5149020253581427,
+            "ci95": [
+              -1.9448751757298701,
+              -1.1042932674815573
+            ]
+          },
+          "ego_progress": {
+            "mean": -1.439054783471776,
+            "ci95": [
+              -1.8550054540395653,
+              -1.0390894680882576
+            ]
+          }
+        },
+        "pilot_D": {
+          "mean": -1.8421304951715591,
+          "ci95": [
+            -2.701380445795666,
+            -0.9943646420430483
+          ]
+        },
+        "pilot_n": 2000,
+        "full_minus_pilot_D": -0.28610334339650056
+      },
+      {
+        "model": "wamflow",
+        "condition": "dim050",
+        "n": 12146,
+        "log_n": 136,
+        "evaluation_seed": 8101,
+        "pdms_clean": 90.35016883105196,
+        "pdms_perturbed": 87.97790242049214,
+        "D": {
+          "mean": -2.372266410559832,
+          "ci95": [
+            -2.8592191014122665,
+            -1.9005716921149574
+          ]
+        },
+        "component_deltas": {
+          "no_at_fault_collisions": {
+            "mean": -0.8974147867610736,
+            "ci95": [
+              -1.2007837887934616,
+              -0.6126591865262068
+            ]
+          },
+          "drivable_area_compliance": {
+            "mean": -1.5396015149020255,
+            "ci95": [
+              -1.993215880299801,
+              -1.1210086015773089
+            ]
+          },
+          "time_to_collision_within_bound": {
+            "mean": -2.239420385312037,
+            "ci95": [
+              -2.815961642944176,
+              -1.7373357130217988
+            ]
+          },
+          "ego_progress": {
+            "mean": -1.1570782174558154,
+            "ci95": [
+              -1.622076643644105,
+              -0.6982558858357782
+            ]
+          }
+        },
+        "pilot_D": {
+          "mean": -2.4062431046006854,
+          "ci95": [
+            -3.3165786675826663,
+            -1.538287387105432
+          ]
+        },
+        "pilot_n": 2000,
+        "full_minus_pilot_D": 0.03397669404085324
+      },
+      {
+        "model": "autovla",
+        "condition": "blur4",
+        "n": 12146,
+        "log_n": 136,
+        "evaluation_seed": 8101,
+        "pdms_clean": 89.48261547618283,
+        "pdms_perturbed": 88.39148910654104,
+        "D": {
+          "mean": -1.0911263696418056,
+          "ci95": [
+            -1.35445083148386,
+            -0.8260417966870586
+          ]
+        },
+        "component_deltas": {
+          "no_at_fault_collisions": {
+            "mean": -0.30051045611724025,
+            "ci95": [
+              -0.42694357443858494,
+              -0.1709211081445778
+            ]
+          },
+          "drivable_area_compliance": {
+            "mean": -0.8562489708546024,
+            "ci95": [
+              -1.121480419145075,
+              -0.5844855892685417
+            ]
+          },
+          "time_to_collision_within_bound": {
+            "mean": -0.7162851967726,
+            "ci95": [
+              -0.9529419779057082,
+              -0.47400882236648767
+            ]
+          },
+          "ego_progress": {
+            "mean": -0.8371212057226192,
+            "ci95": [
+              -1.0889626994479606,
+              -0.5946557953329672
+            ]
+          }
+        },
+        "pilot_D": {
+          "mean": -0.9447106739098519,
+          "ci95": [
+            -1.60318845814092,
+            -0.2869387000551741
+          ]
+        },
+        "pilot_n": 2000,
+        "full_minus_pilot_D": -0.1464156957319538
+      },
+      {
+        "model": "autovla",
+        "condition": "dim050",
+        "n": 12146,
+        "log_n": 136,
+        "evaluation_seed": 8101,
+        "pdms_clean": 89.48261547618283,
+        "pdms_perturbed": 87.17046211418827,
+        "D": {
+          "mean": -2.312153361994559,
+          "ci95": [
+            -2.6598672824866174,
+            -1.948350755773095
+          ]
+        },
+        "component_deltas": {
+          "no_at_fault_collisions": {
+            "mean": -0.7162851967726,
+            "ci95": [
+              -0.9076987817887077,
+              -0.5293843235512558
+            ]
+          },
+          "drivable_area_compliance": {
+            "mean": -1.687798452165322,
+            "ci95": [
+              -2.1087775374917275,
+              -1.3011097771757159
+            ]
+          },
+          "time_to_collision_within_bound": {
+            "mean": -1.5560678412646138,
+            "ci95": [
+              -1.9110819306487308,
+              -1.2028112983212074
+            ]
+          },
+          "ego_progress": {
+            "mean": -1.808284051848887,
+            "ci95": [
+              -2.132357612421847,
+              -1.4864214649933156
+            ]
+          }
+        },
+        "pilot_D": {
+          "mean": -1.4664728060479513,
+          "ci95": [
+            -2.349081720785913,
+            -0.6163465483861892
+          ]
+        },
+        "pilot_n": 2000,
+        "full_minus_pilot_D": -0.8456805559466078
+      }
+    ],
+    "evaluation_seed": 8101,
+    "bootstrap": {
+      "cluster": "log",
+      "replicates": 5000,
+      "seed": 20271003
+    },
+    "only_new_paired_clean": true,
+    "matrix_selection_use": false,
+    "gpu_hours_observed": 34.10152160366376,
+    "updated_at": "2026-10-06T10:25:28.162264+08:00",
+    "pilot_comparison_limitation": "The pilot is a nested subset; differences are descriptive, not independent replications."
+  }
+}
