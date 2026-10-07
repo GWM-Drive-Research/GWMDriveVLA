@@ -1,0 +1,235 @@
+{
+  "schema_version": 1,
+  "model": "RSVLA feed-forward Qwen3.5-0.8B",
+  "last_verified": "2026-10-07",
+  "verification_scope": "Review of saved final-checkpoint metrics and independent acceptance evidence; no new training, inference, or scoring.",
+  "selection": "Latest accepted final checkpoint per dataset. Intermediate, smoke, zero-shot, and loss-ablation checkpoints excluded.",
+  "metric_units": {
+    "l2_ade_fde": "metres",
+    "nuscenes_collision_pct_fields": "percent, already scaled; do not multiply by 100 again",
+    "closed_loop_success_ability_smoothness": "raw ratios, displayed as percent in Markdown",
+    "closed_loop_driving_efficiency_pct": "percent, already scaled",
+    "closed_loop_driving_score": "score"
+  },
+  "nuscenes": {
+    "dataset": "nuScenes v1.0-trainval",
+    "split": "validation",
+    "training": {
+      "stages": 1,
+      "initializer": "original Qwen3.5-0.8B backbone",
+      "accepted_train_samples": 14801,
+      "gpus": 8,
+      "gpu_model": "H20",
+      "per_gpu_batch": 4,
+      "gradient_accumulation": 1,
+      "global_batch": 32,
+      "optimizer_updates": 100000,
+      "completed_at": "2026-10-03T16:14:10+08:00",
+      "scope": "Filtered public nuScenes supervised adaptation, not private PD/Thoru paper reproduction."
+    },
+    "checkpoint": {
+      "sha256": "9a612fd93cffc2886d6ef7a85ce1f455b139e12c981f90ef3b6397ae09399c1a",
+      "bytes": 12195790595,
+      "global_step": 100000,
+      "model_tensors": 1431,
+      "finite_checkpoint_tensors": 4483,
+      "replay_ranks": 8,
+      "optimizer_steps": [100000],
+      "model_metadata_exact_match": true,
+      "normalization_sha256": "b3c78a2ce6ca57d12a1f105a68b1be04d80d5927be0053191ae93d1a0076730b"
+    },
+    "evaluation": {
+      "native_inference_date": "2026-10-03",
+      "corrected_scoring_date": "2026-10-05",
+      "sample_count": 6019,
+      "unique_count": 6019,
+      "all_native_predictions_finite": true,
+      "native_shape": [64, 2],
+      "native_dt_seconds": 0.1,
+      "native_predictions_sha256": "785f2b8f6a5bd30ebac18d834af821eef6c47e535122753b320890f042611ea6",
+      "aligned_predictions_sha256": "5901c3a2db02426bfa8a8f187006d6883635b4237e6662e95b5b191b6d6ba8c4",
+      "reconstructed_native_max_difference_m": 0.00002288818359375,
+      "prediction_alignment": "LiDAR sensor-origin transform and actual future keyframe timestamps, not legacy uniform-index conversion",
+      "future_ego_pose_read_for_predictions": false,
+      "correction_loaded_model": false,
+      "correction_used_gpu": false,
+      "original_phase_exit_codes": {
+        "regression-tests": 0,
+        "inference-gate32": 0,
+        "scoring-gate32": 0,
+        "inference-full": 0,
+        "scoring-full": 0
+      },
+      "corrected_adapter_audit": "passed"
+    },
+    "metrics": {
+      "stp3": {
+        "box_collision_1s_pct": 0.033228110981890685,
+        "box_collision_2s_pct": 0.17029406878218975,
+        "box_collision_3s_pct": 0.5178047294677964,
+        "box_collision_avg_pct": 0.24044230307729228,
+        "l2_1s": 0.24794774101670444,
+        "l2_2s": 0.5490324423402015,
+        "l2_3s": 0.9511786513787307,
+        "l2_avg": 0.5827196115785456,
+        "point_collision_1s_pct": 0,
+        "point_collision_2s_pct": 0.033228110981890685,
+        "point_collision_3s_pct": 0.10799136069114472,
+        "point_collision_avg_pct": 0.04707315722434513
+      },
+      "uniad": {
+        "box_collision_1s_pct": 0,
+        "box_collision_2s_pct": 0.3821232762917428,
+        "box_collision_3s_pct": 1.511879049676026,
+        "box_collision_avg_pct": 0.6313341086559229,
+        "l2_1s": 0.3560002579248213,
+        "l2_2s": 1.0416771064266883,
+        "l2_3s": 2.0155817540226804,
+        "l2_avg": 1.1377530394580633,
+        "point_collision_1s_pct": 0,
+        "point_collision_2s_pct": 0.13291244392756274,
+        "point_collision_3s_pct": 0.3322811098189068,
+        "point_collision_avg_pct": 0.15506451791548984
+      }
+    },
+    "sources": {
+      "original_final_inference_audit": {
+        "file": "full-audit.json",
+        "sha256": "f6d5c82a347d6408be25a2349763d4357c5b6f843222133b1a2f844c0aaca19d",
+        "purpose": "Final checkpoint identity, native coverage and exit evidence only; its legacy converted metrics are superseded."
+      },
+      "corrected_metrics": {
+        "file": "initial100k-aligned-metrics.json",
+        "sha256": "5041e92f81c045e2a33e44264f936b8d21d295cffe416ceadaa107479a40dc59",
+        "field_rule": "Metrics copied without scaling from matching protocol and field names."
+      },
+      "corrected_adapter_audit": {
+        "file": "initial100k-aligned.audit.json",
+        "sha256": "ed90d01ea0dc987457045f67d2d4e47b16c2cfb78635df5c65693ebccd9acea0"
+      }
+    }
+  },
+  "bench2drive": {
+    "training": {
+      "stages": 1,
+      "initializer": "original Qwen3.5-0.8B backbone",
+      "gpus": 8,
+      "gpu_model": "H20",
+      "per_gpu_batch": 4,
+      "gradient_accumulation": 1,
+      "global_batch": 32,
+      "epochs": 20,
+      "optimizer_updates": 60800,
+      "all_eight_ranks_contiguous_finite_updates": true,
+      "all_model_and_optimizer_tensors_finite": true,
+      "gradient_norm_log_available": false,
+      "scope": "Filtered public Bench2Drive supervised adaptation, not online RL or the original private-data paper recipe."
+    },
+    "checkpoint": {
+      "sha256": "103476f10533bf9e6935d1c104e506ebe4a3413e696cfda360ebc9edfb8e5da4",
+      "bytes": 12195790595,
+      "global_step": 60800,
+      "model_tensors": 1431,
+      "strict_gpu_load": true,
+      "validation_config_sha256": "112c05e4fc6e5ecd7f146ad6a766be7056fc2ac677960d233459005be2665c34",
+      "action_space_fingerprint": "a597c4c55dfd9918669574761f478b9dc0a34ad12734f9b50eb8d293dcd6f636"
+    },
+    "open_loop": {
+      "samples": 5291,
+      "unique_samples": 5291,
+      "interval_seconds": 0.1,
+      "native_future_steps": 64,
+      "scope": "Filtered public adaptation heldout; not official220 closed-loop or paper metrics.",
+      "ADE_6p4s_m": 2.628616884846968,
+      "FDE_6p4s_m": 7.592012016659935,
+      "L2_at_1s_m": 0.26948825125303516,
+      "L2_at_3s_m": 1.7180355105154508,
+      "L2_at_6s_m": 6.682762399860076
+    },
+    "closed_loop": {
+      "protocol": "closed_loop/official@1",
+      "accepted_at_utc": "2026-10-05T14:17:11.809064+00:00",
+      "node_gpu_model": "H20",
+      "node_gpus": 8,
+      "route_workers": 6,
+      "route_count": 220,
+      "unique_official_routes": 220,
+      "completed_shard_counts": [37, 37, 37, 37, 36, 36],
+      "exit_code": 0,
+      "independent_acceptance_complete": true,
+      "quality_acceptance": false,
+      "all_metric_scalars_finite": true,
+      "all_saved_metric_fields_exactly_recomputed": true,
+      "independent_mean_composed_driving_score": 14.2404321,
+      "strict_success_count": 0,
+      "all_failed_driving_routes_retained": true,
+      "predictions_sha256": "d0bd82aa8bece8cb0a4651aec6cb04e777adfe22aff8d99dc9d53366ff2b3707",
+      "native_carla_sha256": "ce4e36463ac0d4882e8f87ef6942a90738a01fc9de47fe7bcfb44d202fd498f7",
+      "native_compass_guard_sha256": "348fdc54e226499742ce5b7719bf8b95cf7483ceb43a1958fcec73a6e09c9f44",
+      "status_counts": {
+        "Completed": 26,
+        "Failed - Agent got blocked": 65,
+        "Failed - Agent deviated from the route": 40,
+        "Failed - TickRuntimeError: RuntimeError, tick_count > 4000": 89
+      },
+      "completed_routes_all_have_disqualifying_infractions": true,
+      "metrics": {
+        "closed_loop/official@1/ability_emergency_brake": 0.0,
+        "closed_loop/official@1/ability_give_way": 0.0,
+        "closed_loop/official@1/ability_mean": 0.042105263157894736,
+        "closed_loop/official@1/ability_merging": 0.0,
+        "closed_loop/official@1/ability_overtaking": 0.0,
+        "closed_loop/official@1/ability_traffic_signs": 0.21052631578947367,
+        "closed_loop/official@1/driving_efficiency_missing_route_count": 5.0,
+        "closed_loop/official@1/driving_efficiency_observed_route_count": 215.0,
+        "closed_loop/official@1/driving_efficiency_pct": 120.64260703628997,
+        "closed_loop/official@1/driving_efficiency_route_coverage": 0.9772727272727273,
+        "closed_loop/official@1/driving_score": 14.240432100000005,
+        "closed_loop/official@1/driving_smoothness_rate": 0.3809401386419219,
+        "closed_loop/official@1/route_count": 220.0,
+        "closed_loop/official@1/success_rate": 0.0
+      },
+      "qualification": {
+        "fresh_uniform_runtime_run": false,
+        "resumed_record_groups": {
+          "pre_native_compass_guard": 21,
+          "guarded_continuation": 190,
+          "guarded_wall_deadline_recovery": 9
+        },
+        "original_21_and_211_ordered_prefixes_preserved": true,
+        "global_wall_deadline_hours_before_after": [48, 72],
+        "route_tick_limit": 4000,
+        "scoring_changed": false,
+        "efficiency_available_routes": 215,
+        "efficiency_missing_routes": 5,
+        "efficiency_missing_values_zero_filled": false,
+        "interpretation": "Complete route/evidence acceptance with poor driving quality; not a fresh uniform220 run, paper reproduction, or independent eight-worker L20 result."
+      }
+    },
+    "sources": {
+      "independent_acceptance": {
+        "file": "independent-acceptance.json",
+        "sha256": "968a56109caeeb984d9d58c4260e5de3e1e0d187751272d29dec75b07379ed7d"
+      },
+      "closed_loop_metrics": {
+        "file": "official-full220-metrics.json",
+        "sha256": "15d1ff3c997417f2a3164620debed599709c8ac11401069adada0e363ab61268",
+        "field_rule": "Closed-loop metrics copied unchanged from the results object."
+      },
+      "training_and_heldout_audit": {
+        "file": "completed-training-and-heldout-gates.json",
+        "sha256": "5d6ce0442602c4061965babdc252ac75bf93f47b17ddb865a393971c01198aab",
+        "heldout_field": "$.result.heldout_metrics"
+      },
+      "official_route_coverage": {
+        "file": "independent-official-route-coverage.json",
+        "sha256": "8b2c859f063e4e405934cd315479a931952fd4c1b3e801ce9c88ff5b64373abe"
+      },
+      "independent_score_formula": {
+        "file": "independent-score-formula.json",
+        "sha256": "e3643095c739d4428ade30539f42f574aa8ec4ffe6f4b31d8fc1c5230927ef53"
+      }
+    }
+  },
+  "privacy": "Source basenames and hashes only. Raw data, weights, predictions, private paths, machine addresses, credentials, and operational identity are not included."
+}
