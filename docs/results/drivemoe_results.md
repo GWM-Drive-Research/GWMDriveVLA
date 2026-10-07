@@ -49,6 +49,21 @@ metric implementation have not yet been proven identical to the paper setup.
 | CWMDriveVLA-trained H20 minus paper | -1.4550 | -2.2764 pp | +5.90 | +1.41 pp |
 | CWMDriveVLA-trained H20 minus released checkpoint | **+0.8817** | 0.0000 pp | +0.18 | **+1.05 pp** |
 
+## AlpaSim closed-loop public subset
+
+The released **DriveMoE H10** checkpoint completed a separate AlpaSim
+nuPlan / MTGS evaluation on 100 public navtest scenes with the corrected XYZ
+adapter. Accepted on 2026-10-04 and reviewed for publication on 2026-10-07, it
+achieves **0.475459 mean scene score** and **81.00% driving pass rate (81/100)**,
+with 900 genuine inferences and zero inference errors, straight fallbacks,
+or deadline misses.
+
+These are AlpaSim scores, distinct from Bench2Drive DS/SR and normalized
+open-loop losses. Coverage is **100/1,485 scenes (6.73%)**; the full evaluation
+is incomplete. See the [AlpaSim results](alpasim_results.md) for full-precision
+metrics, checkpoint hashes, native H10 timing, sensor/geometry limits,
+and separately labelled historical local H20 and old-adapter runs.
+
 ## Open-loop framework metrics
 
 The following L1 and MSE values are computed on normalized trajectory
