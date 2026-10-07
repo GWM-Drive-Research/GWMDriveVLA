@@ -61,6 +61,21 @@ for L2 and three decimals for collision percentages. ST-P3 means use the full
 precision saved metrics, rounded here to six decimals. These native collision
 values should be interpreted with their stated vehicle-occupancy scope.
 
+## AlpaSim closed-loop public subset
+
+The released **UniDriveVLA Stage-3 2B** checkpoint completed a separate
+AlpaSim nuPlan / MTGS evaluation on 100 public navtest scenes with the
+corrected XYZ adapter. Accepted on 2026-10-04 and reviewed for publication on
+2026-10-07, it achieves **0.693689 mean scene score** and **70.00% driving pass
+rate (70/100)**, with 600 genuine inferences and zero inference errors,
+straight fallbacks, or deadline misses.
+
+This checkpoint and closed-loop protocol differ from the locally trained
+nuScenes checkpoint above. Coverage is **100/1,485 scenes (6.73%)**; the full
+evaluation is incomplete. See the [AlpaSim results](alpasim_results.md) for
+the exact evidence, history warmup, sensor/geometry limits, LTF reference,
+and separately labelled historical adapter results.
+
 ## Framework training record
 
 The experiment uses eight H20 GPUs and the native nuScenes training path.
