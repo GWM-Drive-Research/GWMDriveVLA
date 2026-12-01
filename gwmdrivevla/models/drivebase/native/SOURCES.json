@@ -1,0 +1,47 @@
+{
+  "lora.py": {
+    "original_file": "e36_lora_model.py",
+    "original_sha256": "c0a0775f8afd5214d5af180a1c482a1210474184b8064cf62d1842ca3c3a66a2",
+    "port_changes": "Public package imports; removed unused cluster helpers; teacher feature-width assertion accepts native 2B or 8B; no change to objective equations."
+  },
+  "policy.py": {
+    "original_file": "policy.py",
+    "original_sha256": "08268a4fd0297b82fc28b30c6694f71688b1b8b24e4a5c12e9c84920b92da3f6",
+    "port_changes": "Public package imports; removed unused cluster helpers; teacher feature-width assertion accepts native 2B or 8B; no change to objective equations."
+  },
+  "dual_objective.py": {
+    "original_file": "dual_context_reference_objective.py",
+    "original_sha256": "bf2044cf7c21a55c1db483eec2a27354cc526b65723cd432b99cdfed64b97e55",
+    "port_changes": "Public package imports; removed unused cluster helpers; teacher feature-width assertion accepts native 2B or 8B; no change to objective equations."
+  },
+  "scoring.py": {
+    "original_file": "scoring.py",
+    "original_sha256": "bee72bc4a58daa8074614e589456b81810f7530401aedda8aa6460f5cf2184b9",
+    "port_changes": "Public package imports; removed unused cluster helpers; teacher feature-width assertion accepts native 2B or 8B; no change to objective equations."
+  },
+  "engine.py": {
+    "original_file": "engine.py",
+    "original_sha256": "9785993a406da4f82cf8d64626e609c1d00fa702b07f51d978c452fa92cd43cb",
+    "port_changes": "Public package imports; removed unused cluster helpers; teacher feature-width assertion accepts native 2B or 8B; no change to objective equations."
+  },
+  "perturbations.py": {
+    "original_file": "online_features_original.py",
+    "original_sha256": "212be6bc397533b9bb2dcd4028a276f370d268e143537dff167453789b2b987d",
+    "port_changes": "Public package imports; removed unused cluster helpers; teacher feature-width assertion accepts native 2B or 8B; no change to objective equations."
+  },
+  "base_il": {
+    "original_file": "train_il.py",
+    "original_sha256": "d3cf305a6c6b757a4975c0ffc05dd260a65b982ae420e264feb99d63cd8ca503",
+    "port_changes": "Portable dataset/checkpoint entry; registered batching, RNG, optimizer and learning-rate schedule retained; no cluster scheduling code."
+  },
+  "adapt_il": {
+    "original_file": "E36_train_end_to_end.py",
+    "original_sha256": "c3878034ad11ed75b732bab49b973fe220993a0048932a05363b0b4ef0d10f18",
+    "port_changes": "Portable dataset/checkpoint entry; registered batching, RNG, optimizer and learning-rate schedule retained; no cluster scheduling code."
+  },
+  "weather.py": {
+    "original_file": "r10_corruptions_v1.py",
+    "original_sha256": "907cfcc04bed4da23a65ef16c4194656f5eece169ff92ad140b84015a46dbf58",
+    "port_changes": "None; byte-identical final experiment source."
+  }
+}

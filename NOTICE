@@ -1,0 +1,16 @@
+GWMDriveVLA
+===========
+
+Original framework code: Apache License 2.0.
+Included upstream models and runtime components retain their own licenses and
+copyright notices. See THIRD_PARTY_NOTICES.md and model-local LICENSE/NOTICE files.
+Dataset, checkpoint, pretrained-model and simulator assets are not distributed.
+
+Framework changes include the package namespace, model adapters, dataset input
+conversion, training/evaluation entry points and execution interfaces. Original
+copyright headers are retained. OpenStereo informed the documentation layout:
+https://github.com/XiandaGuo/OpenStereo
+
+WAM-Flow contains Meta Flow Matching under CC BY-NC 4.0. Its noncommercial
+restriction remains in force; see gwmdrivevla/models/wamflow/NOTICE and the embedded LICENSE.
+It does not replace the licenses of unrelated framework components.

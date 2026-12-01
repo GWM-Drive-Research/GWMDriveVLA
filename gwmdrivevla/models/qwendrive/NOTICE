@@ -1,0 +1,7 @@
+GWMDriveVLA includes the necessary upstream runtime source.
+Upstream: https://github.com/QwenLM/Qwen-Drive-1.0
+Revision: 28091c1532e869bc7aee91fc0aef6b3e6fd0b2e0
+License: Apache-2.0; see LICENSE and original file headers.
+The ten native Python files are relocated unchanged from the pinned source.
+GWMDriveVLA lifecycle integration is implemented in the surrounding wrappers.
+Weights and datasets are distributed separately by their respective owners.

@@ -1,0 +1,12 @@
+DATA:
+  NAME: bench2drive
+  VERSION: v1
+  SPLIT: val
+EVALUATION:
+  TASKS:
+    - NAME: closed_loop
+      PROTOCOLS:
+        - NAME: official
+          VERSION: "1"
+          EXPECTED_ROUTE_COUNT: 220
+          ROUTE_METADATA: ../../../data/bench2drive/evaluation/route_metadata.json

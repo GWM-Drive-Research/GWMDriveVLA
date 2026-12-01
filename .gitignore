@@ -1,0 +1,57 @@
+# Python and build outputs
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Machine-specific configuration and credentials
+.env
+.env.*
+!.env.example
+local.yaml
+local.*.yaml
+cfgs/local/
+*.pem
+*.key
+.aws/
+.ssh/
+.codex/
+
+# Runtime assets and generated outputs
+output/
+outputs/
+artifacts/
+logs/
+wandb/
+*.log
+*.pkl
+*.pickle
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.npy
+*.npz
+*.bin
+*.tar
+*.tar.gz
+*.zip
+data/**
+!data/**/
+!data/**/README.md
+weights/**
+!weights/**/
+!weights/**/README.md
+assets/
+
+# Editor / operating system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,15 @@
+AlpaSim driver adaptation
+
+Upstream: https://github.com/NVlabs/alpasim
+Branch: e2e_challenge
+Commit: 20235345d7ea9eed5d5156099cf219cd35b2e4dc
+Source: e2e_challenge/sample_submission_simscale_navsim_transfuser/navsim_transfuser_challenge
+Copyright (c) 2026 NVIDIA Corporation, Apache-2.0 (LICENSE included).
+
+driver.py, batch_worker.py, navigation.py and trajectory.py are adapted from
+the official sample. Changes: framework imports, framework version ID,
+completed-session counter retention and removal of the standalone entry point.
+Additional safeguards: response-based fallback counting, finite egomotion input
+validation and finite absolute RPC trajectory validation.
+No model training code or datasets are included. Model inference-only files
+are under gwmdrivevla.models.transfuser; their source license is included there.

@@ -1,0 +1,39 @@
+# Source: OpenDriveVLA 10e8095bc618d508cb70cca37b6956ac4db6e9f3
+# mmcv-full is built from the official repository's PyTorch-2.1-compatible source.
+variables:
+  MMCV_WITH_OPS: "1"
+  FORCE_CUDA: "1"
+  MMCV_NO_COMPILER_CHECK: "1"
+name: gwmdrivevla-opendrivevla
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip>=23.3
+  - pytorch=2.1.2
+  - torchvision=0.16.2
+  - pytorch-cuda=11.8
+  - numpy=1.26.1
+  - pip:
+      - "mmcv-full @ git+https://github.com/DriveVLA/OpenDriveVLA.git@10e8095bc618d508cb70cca37b6956ac4db6e9f3#subdirectory=third_party/mmcv_1_7_2"
+      - mmdet==2.26.0
+      - mmsegmentation==0.29.1
+      - mmengine==0.9.0
+      - "transformers @ git+https://github.com/huggingface/transformers.git@1c39974a4c4036fd641bc1191cc32799f85715a4"
+      - tokenizers==0.15.2
+      - deepspeed==0.14.2
+      - accelerate==0.29.3
+      - peft==0.4.0
+      - flash-attn==2.5.7
+      - bitsandbytes==0.41.0
+      - pytorch-lightning==1.2.5
+      - torchmetrics==0.11.4
+      - open-clip-torch
+      - einops==0.6.1
+      - einops-exts==0.0.4
+      - scipy==1.10.1
+      - scikit-image==0.19.3
+      - nuscenes-devkit==1.1.11
+      - casadi==3.6.0

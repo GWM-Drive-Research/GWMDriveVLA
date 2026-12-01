@@ -1,0 +1,25 @@
+MindDrive upstream: https://github.com/xiaomi-mlab/MindDrive
+Pinned commit: 1a4085dab1c20895a0c8d2b67b4f8e65712fa8de
+Imported: 2026-09-06
+Main source license: Apache-2.0 (see LICENSE). Bundled dependencies have
+additional terms. In native/mmcv/ops/csrc/pytorch/, fused_bias_leakyrelu.cpp
+and upfirdn2d.cpp retain the NVIDIA 2021 StyleGAN2-ADA license. The CUDA files
+cuda/fused_bias_leakyrelu_cuda.cu and cuda/upfirdn2d_kernel.cu retain NVIDIA
+2019 Source Code License-NC. Both restrict use to noncommercial research
+and evaluation and require same-license redistribution with notices.
+Complete texts are in repository licenses/NVIDIA-StyleGAN2-ADA.txt and
+licenses/NVIDIA-StyleGAN2-License-NC.txt; see THIRD_PARTY_NOTICES.md for all
+embedded MIT/BSD dependencies. The root Apache license does not replace them.
+
+native/mmcv and native/adzoo/minddrive contain the upstream custom network
+stack and native configuration resources. Native setup.py and requirements.txt
+are retained for building the model-owned CUDA extensions, not shared runtime
+installation. No upstream Runner or Lightning training lifecycle is invoked.
+The wrapper selects the 0.5B inference recipe, rewrites asset paths, removes
+unused can_bus collection, and isolates the native mmcv namespace.
+Local source change: mmcv/runner/__init__.py lazily imports legacy runners,
+so inference hook imports do not require the unintegrated CARLA/PPO lifecycle.
+Original native forward/loss/trajectory-decoding mathematics are unchanged.
+The 0.5B checkpoint is used with the separate Qwen2-0.5B-derived VLM assets.
+The 3B/Qwen2.5-3B recipe has additional upstream license terms and is not exposed.
+Bench2Drive data is subject to CC BY-NC-ND 4.0; code licensing does not replace it.

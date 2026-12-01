@@ -1,0 +1,27 @@
+# Prediction export only; not an official MindDrive closed-loop reproduction.
+RUN: {MODE: eval}
+DATA:
+  NAME: bench2drive
+  SPLIT: val
+  SOURCE:
+    TYPE: info
+    ROOT: data/bench2drive
+    ANN_FILE: data/bench2drive/infos/b2d_infos_val.pkl
+    IMAGE_SIZE: [900, 1600]
+    FUTURE_FRAMES: 6
+    SAMPLE_RATE: 5
+  INPUTS: [images, calibration, lidar, ego_pose, navigation]
+  TASKS: {}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 0, SHUFFLE: false}
+MODEL:
+  NAME: MindDrive
+  ASSET_ROOT: weights/minddrive
+  CHECKPOINT: minddrive_rltrain.pth
+  TRUST_CHECKPOINT: false
+  VLM_PATH: llava-qwen2-0.5b
+  INTERVAL_SECONDS: 0.5
+  CONFIG: {VLM_SIZE: 0.5b}
+TRAINER:
+  AMP: false
+  MOVE_MODEL_TO_DEVICE: true

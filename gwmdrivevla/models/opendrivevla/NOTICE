@@ -1,0 +1,8 @@
+Upstream: https://github.com/DriveVLA/OpenDriveVLA
+Pinned source: 10e8095bc618d508cb70cca37b6956ac4db6e9f3
+Main source license: Apache-2.0 (LICENSE); original file notices are retained.
+GWMDriveVLA integrates model construction, dataset inputs, training and prediction
+through the surrounding framework adapters. Nested EVA/BEiT/OpenCLIP, OpenAI
+CLIP and flamingo-pytorch source retains MIT terms. Q-Former retains LAVIS
+BSD-3-Clause terms. See repository THIRD_PARTY_NOTICES.md and licenses/.
+Model weights, UniAD feature caches and datasets are external assets.

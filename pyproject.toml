@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gwmdrivevla"
+version = "0.1.0rc2"
+description = "Unified datasets, models, training, and evaluation for driving VLA methods"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "PyYAML>=6"]
+
+[project.scripts]
+gwmdrivevla-eval = "gwmdrivevla.evaluation.cli:main"
+
+[project.optional-dependencies]
+data = ["Pillow>=9", "PyYAML>=6", "torch>=2"]
+evaluation = ["nuscenes-devkit>=1.1.11", "scikit-image>=0.21", "scipy>=1.11"]
+simulation = [
+    "py-trees==0.8.3",
+    "networkx>=2.8",
+    "Shapely>=1.7",
+    "ephem>=4",
+    "tabulate>=0.9",
+    "simple-watchdog-timer>=0.1",
+    "scipy>=1.11",
+    "six>=1.16",
+]
+
+[tool.setuptools]
+include-package-data = true
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "licenses/*.txt", "gwmdrivevla/**/LICENSE*", "gwmdrivevla/**/NOTICE*"]
+
+[tool.setuptools.package-data]
+cfgs = ["**/*.yaml", "**/*.yml"]
+gwmdrivevla = ["**/*.yaml", "**/*.yml", "**/*.json", "**/*.txt", "**/*.txt.gz", "**/*.cu", "**/*.cpp", "**/*.cuh", "**/*.h", "**/*.hpp", "**/*.tmpl", "**/*.jinja", "**/*.jinja2", "**/LICENSE*", "**/NOTICE*"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["gwmdrivevla*", "cfgs*"]
+

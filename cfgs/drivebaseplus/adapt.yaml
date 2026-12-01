@@ -1,0 +1,14 @@
+RUN: {MODE: train, SEED: 1}
+MODEL:
+  NAME: DriveBasePlus
+  ASSET_ROOT: .
+  CHECKPOINT: output/drivebase-8b-il/final.pt
+  VLM_PATH: weights/recogdrive/ReCogDrive-VLM-8B
+  CONFIG: {VLM_SIZE: 8b, USE_CACHED_VLM: false, ADAPT_VLM: true, INFERENCE_STEPS: 5}
+REPRODUCTION:
+  STAGE: adapt
+  INDEX: data/drivebase/train_online.jsonl
+  EPOCHS: 3
+  EXPECTED_TOKENS: 92944
+  MICROBATCH: 2
+  SAVE_EVERY: 50

@@ -1,0 +1,11 @@
+DATA:
+  NAME: nuscenes
+  DATA_ROOT: ../../../data/nuscenes
+  VERSION: v1.0-trainval
+  SPLIT: val
+EVALUATION:
+  TASKS:
+    - NAME: tracking
+      PROTOCOLS:
+        - NAME: official
+          VERSION: "1"

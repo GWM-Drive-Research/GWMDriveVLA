@@ -1,0 +1,26 @@
+# Official SDK, single sample, NAVSIM interp grid (8 poses at 2Hz).
+RUN: {MODE: eval, SEED: 3407}
+DATA:
+  NAME: navsim
+  SPLIT: navtest
+  SOURCE:
+    TYPE: qwen_drive_json
+    PATH: data/qwendrive/navsim_navtest.jsonl
+    SENSOR_ROOT: data/navsim/sensor_blobs
+  INPUTS: [images, ego_status, ego_history, navigation, navsim_feature]
+  TASKS: {}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 0, SHUFFLE: false}
+MODEL:
+  NAME: QwenDrive
+  ASSET_ROOT: weights/Qwen-Drive-1.0-4B
+  CONFIG:
+    PLANNER: rl
+    MODE: reasoning_planning
+    NUM_SAMPLES: 1
+    DTYPE: bfloat16
+    ATTN_IMPLEMENTATION: sdpa
+    SEED: 3407
+TRAINER:
+  AMP: false
+  MOVE_MODEL_TO_DEVICE: true

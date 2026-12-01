@@ -1,0 +1,39 @@
+# Final published Stage-3 UniDriveVLA 8B nuScenes open-loop inference.
+RUN: {MODE: inference}
+DATA:
+  NAME: NuScenesDataset
+  ROOT: data/nuscenes
+  SPLIT: val
+  SOURCE:
+    TYPE: unidrive_info
+    ANN_FILE: data/infos/nuscenes_infos_val.pkl
+    CONTEXT_CACHE: data/infos/vad_nuscenes_infos_temporal_val.pkl
+    CONTEXT_FIELDS: [gt_ego_his_trajs]
+  INPUTS: [images, lidar, calibration, ego_status, ego_history, ego_pose, navigation]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+  TASKS:
+    planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+    detection: {}
+    map: {}
+    motion: {}
+DATALOADER:
+  BATCH_SIZE: 1
+  NUM_WORKERS: 4
+  SHUFFLE: false
+  EVAL_SAMPLER: scene_contiguous
+MODEL:
+  NAME: UniDriveVLA
+  RECIPE: nuscenes_stage3_8b_inference
+  ASSET_ROOT: weights/unidrivevla/nuscenes
+  ASSETS:
+    VLM: UniDriveVLA_Nusc_Large_Stage1
+    OCCVAE: occvae_latest.pth
+    DATA_INFOS: data/infos
+  CHECKPOINT: UniDriveVLA_Stage3_Nuscenes_8B_no_ema.pt
+  INTERVAL_SECONDS: 0.5
+TRAINER:
+  AMP: false
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: null
+  BROADCAST_MODEL_ON_INIT: false
+  GRADIENT_ACCUMULATION_STEPS: 1

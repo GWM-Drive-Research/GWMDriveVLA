@@ -1,0 +1,15 @@
+ReCogDrive upstream: https://github.com/xiaomi-research/recogdrive
+Pinned commit: 6b8d8f5e01346c71094651c81dcaf66405dbc04e
+Imported: 2026-09-06
+License: Apache-2.0 (see LICENSE). Preserve upstream file notices.
+
+native/ preserves the planner, DiT, blocks, backbone, conversation and image
+preprocessing from navsim/agents/recogdrive/. No Lightning runner is used.
+Local changes: lazy NAVSIM reward imports; remove unused decord import;
+backbone tensors follow the actual model device instead of hard-coded cuda.
+Wrapper construction/prompt/feature semantics follow recogdrive_agent.py and
+recogdrive_features.py at the pinned revision. GRPO training is not exposed.
+VLM code/weights and dataset assets retain their separate upstream terms.
+
+The DiT source retains LightningDiT MIT attribution; see repository
+licenses/LightningDiT-MIT.txt and THIRD_PARTY_NOTICES.md.

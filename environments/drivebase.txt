@@ -1,0 +1,15 @@
+# Existing experiment environment: Python 3.10, CUDA 12.4.
+# Install the CUDA-specific PyTorch build first, then these dependencies.
+torch==2.6.0
+torchvision==0.21.0
+transformers==4.51.3
+diffusers==0.32.2
+accelerate>=1,<2
+timm==1.0.15
+einops==0.8.1
+omegaconf==2.3.0
+numpy<2
+Pillow>=9
+scipy>=1.11
+# Online InternVL requires a flash-attn build matching torch/CUDA.
+# GRPO / PDMS additionally require the official NAVSIM v1.1 / nuPlan devkits.

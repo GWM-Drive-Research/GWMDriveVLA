@@ -1,0 +1,12 @@
+# Training paths only. Copy to local.yaml.
+# Use the split-matched real context cache, never a placeholder zero-history cache.
+DATA:
+  SPLIT: train
+  ROOT: /datasets/nuscenes
+  SOURCE:
+    FEATURE_MODE: cache
+    ANN_FILE: /datasets/nuscenes/infos/nuscenes_infos_temporal_train.pkl
+    CONTEXT_CACHE: /datasets/nuscenes/infos/cached_nuscenes_info_train.pkl
+    FEATURE_ROOT: /datasets/nuscenes/uniad_results_for_vlm/train
+MODEL:
+  MODEL_PATH: /models/opendrivevla/OpenDriveVLA-checkpoint

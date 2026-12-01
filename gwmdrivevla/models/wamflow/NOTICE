@@ -1,0 +1,16 @@
+WAM-Flow runtime: includes noncommercial components.
+Upstream: https://github.com/fudan-generative-vision/WAM-Flow
+Revision: 747dad929a419e11c7fb2fcbd57fec90e9e31a55
+Root source license: Apache-2.0 (LICENSE).
+Embedded Meta Flow Matching and native/fudoki/eval_loop.py: CC BY-NC 4.0
+(native/flow_matching/LICENSE). native/fudoki/vq_model.py also derives from
+LlamaGen and taming-transformers; their MIT licenses are in repository licenses/.
+Upstream: https://github.com/facebookresearch/flow_matching
+Janus-derived files: MIT, Copyright 2023 DeepSeek (native/fudoki/LICENSE-JANUS).
+NAVSIM support files: Apache-2.0 (native/navsim/LICENSE).
+Changes: package-local imports and GWMDriveVLA input/output binding.
+The root Apache license does not remove the embedded noncommercial restriction.
+Weights and data are external assets under separate terms.
+
+Redistribution of the embedded Flow Matching material must comply with CC BY-NC 4.0, including its attribution, change-notice and NonCommercial conditions.
+The complete WAM runtime is not offered under Apache-2.0 alone.

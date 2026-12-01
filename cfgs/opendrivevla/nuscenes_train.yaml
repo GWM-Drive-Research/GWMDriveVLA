@@ -1,0 +1,34 @@
+# OpenDriveVLA teacher-forced training with official temporal/context/UniAD caches.
+RUN: {MODE: train}
+DATA:
+  NAME: NuScenesDataset
+  ROOT: data/nuscenes
+  SPLIT: train
+  SOURCE:
+    TYPE: opendrivevla
+    FEATURE_MODE: cache
+    ANN_FILE: data/infos/nuscenes_infos_temporal_train.pkl
+    CONTEXT_CACHE: data/infos/cached_nuscenes_info_train.pkl
+    FEATURE_ROOT: data/opendrivevla/uniad_results_for_vlm/train
+    FEATURE_TEMPLATE: "{sample_id}.pth"
+    FEATURE_REQUIRED: true
+  INPUTS: [images, lidar, calibration, ego_status, ego_history, navigation, uniad_feature]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+  TASKS:
+    planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: true}
+MODEL:
+  NAME: OpenDriveVLA
+  MODEL_PATH: weights/opendrivevla/OpenDriveVLA-checkpoint
+  FUTURE_STEPS: 6
+  INTERVAL_SECONDS: 0.5
+  MAX_NEW_TOKENS: 512
+  DEVICE_MAP: auto
+  AUTOCAST_DTYPE: bfloat16
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  MOVE_MODEL_TO_DEVICE: false
+  GRADIENT_ACCUMULATION_STEPS: 1
+OPTIMIZATION: {NAME: AdamW, LR: 0.00002, WEIGHT_DECAY: 0.0}

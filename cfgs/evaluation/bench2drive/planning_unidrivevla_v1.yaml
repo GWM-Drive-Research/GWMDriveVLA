@@ -1,0 +1,11 @@
+DATA:
+  NAME: bench2drive
+  VERSION: v1
+  SPLIT: val
+  GROUND_TRUTH: ../../../data/bench2drive/evaluation/ground_truth.pkl
+EVALUATION:
+  TASKS:
+    - NAME: planning
+      PROTOCOLS:
+        - NAME: unidrivevla
+          VERSION: "1"

@@ -1,0 +1,11 @@
+DATA:
+  NAME: nuscenes
+  VERSION: v1.0-trainval
+  SPLIT: val
+  GROUND_TRUTH_SOURCE: dataset
+EVALUATION:
+  TASKS:
+    - NAME: map
+      PROTOCOLS:
+        - NAME: official
+          VERSION: "1"

@@ -1,0 +1,3 @@
+DriveBase / DriveBase+ implementation by GWM-Drive-Research.
+Planner derived from ReCogDrive (Apache-2.0); see ../recogdrive/NOTICE.
+Numerical component source hashes are recorded in native/SOURCES.json.

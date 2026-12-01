@@ -1,0 +1,29 @@
+# WAM-Flow official NAVSIM inference recipe. Fill in the five asset paths before running.
+RUN: {MODE: eval}
+DATA:
+  NAME: navsim
+  SPLIT: navtest
+  SOURCE:
+    TYPE: scene_log
+    LOG_PATH: data/navsim/logs/test
+    SENSOR_ROOT: data/navsim/sensor_blobs/test
+    HISTORY_FRAMES: 4
+    FUTURE_FRAMES: 8
+  INPUTS: [images, ego_status, navigation]
+  TASKS: {}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 0, SHUFFLE: false}
+MODEL:
+  NAME: WAMFlow
+  ASSET_ROOT: weights/wamflow
+  FUDOKI_PATH: weights/wamflow/pretrained_model/fudoki
+  WAM_FLOW_PATH: weights/wamflow/pretrained_model/wam-flow
+  TEXT_EMBEDDING_PATH: weights/wamflow/pretrained_model/fudoki/text_embedding.pt
+  IMAGE_EMBEDDING_PATH: weights/wamflow/pretrained_model/fudoki/image_embedding.pt
+  HEADING_MLP_PATH: weights/wamflow/pretrained_model/wam-flow/best_model_epoch95.pt
+  DISCRETE_FM_STEPS: 2
+  FUTURE_STEPS: 8
+  INTERVAL_SECONDS: 0.5
+TRAINER:
+  MOVE_MODEL_TO_DEVICE: false
+  BROADCAST_MODEL_ON_INIT: false

@@ -1,0 +1,14 @@
+RUN: {MODE: train, SEED: 1}
+MODEL:
+  NAME: DriveBase
+  ASSET_ROOT: .
+  CHECKPOINT: null
+  CONFIG: {VLM_SIZE: 8b, USE_CACHED_VLM: true, INFERENCE_STEPS: 5}
+REPRODUCTION:
+  STAGE: il
+  INDEX: data/drivebase/8b/train/index.jsonl
+  EPOCHS: 128
+  EXPECTED_TOKENS: 92944
+  AMP: false
+  MICROBATCH: 16
+  SAVE_EVERY: 50

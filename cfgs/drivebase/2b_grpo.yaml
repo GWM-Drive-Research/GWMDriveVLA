@@ -1,0 +1,17 @@
+RUN: {MODE: train, SEED: 1}
+MODEL:
+  NAME: DriveBase
+  ASSET_ROOT: .
+  CHECKPOINT: output/drivebase-2b-il/final.pt
+  CONFIG: {VLM_SIZE: 2b, USE_CACHED_VLM: true, INFERENCE_STEPS: 5}
+REPRODUCTION:
+  STAGE: grpo
+  INDEX: data/drivebase/2b/train/index.jsonl
+  EPOCHS: 10
+  EXPECTED_TOKENS: 92944
+  AMP: false
+  MICROBATCH: 8
+  SAVE_EVERY: 50
+  REFERENCE_CHECKPOINT: weights/recogdrive/ReCogDrive_Diffusion_Planner_2B_IL.ckpt
+  REFERENCE_INDEX: data/drivebase/2b/train/index.jsonl
+  SCORE_WORKERS: 6

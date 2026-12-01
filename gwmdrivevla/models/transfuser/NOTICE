@@ -1,0 +1,6 @@
+policy.py and preprocessing.py originate from NVlabs/alpasim,
+e2e_challenge/sample_submission_simscale_navsim_transfuser/navsim_transfuser_challenge,
+commit 20235345d7ea9eed5d5156099cf219cd35b2e4dc.
+Copyright (c) 2026 NVIDIA Corporation, Apache-2.0.
+The inference-only simscale_ltf source has its own LICENSE and NOTICE.md.
+The framework adds checkpoint identity verification and BaseModel construction.

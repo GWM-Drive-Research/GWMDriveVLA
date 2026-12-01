@@ -1,0 +1,13 @@
+include LICENSE NOTICE README.md THIRD_PARTY_NOTICES.md
+include requirements.txt
+recursive-include licenses *.txt
+recursive-include cfgs *.py *.yaml *.yml
+recursive-include environments *.yaml *.yml *.md *.txt
+recursive-include docs *.md
+recursive-include examples *.md *.yaml
+recursive-include data README.md
+recursive-include weights README.md
+recursive-include scripts *.py *.sh
+recursive-include tools *.py
+recursive-include gwmdrivevla *.yaml *.yml *.json *.txt *.txt.gz *.cu *.cpp *.cc *.cuh *.c *.h *.hpp *.tmpl *.jinja *.jinja2 LICENSE* NOTICE*
+global-exclude __pycache__ *.py[cod] *.ckpt *.safetensors *.pth *.pkl

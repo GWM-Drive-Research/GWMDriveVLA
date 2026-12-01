@@ -1,0 +1,12 @@
+# Validation paths only. Copy to local.val.yaml.
+# Use the split-matched real context cache, never a placeholder zero-history cache.
+DATA:
+  SPLIT: val
+  ROOT: /datasets/nuscenes
+  SOURCE:
+    FEATURE_MODE: cache
+    ANN_FILE: /datasets/nuscenes/infos/nuscenes_infos_temporal_val.pkl
+    CONTEXT_CACHE: /datasets/nuscenes/infos/cached_nuscenes_info_val.pkl
+    FEATURE_ROOT: /datasets/nuscenes/uniad_results_for_vlm/val
+MODEL:
+  MODEL_PATH: /models/opendrivevla/OpenDriveVLA-checkpoint

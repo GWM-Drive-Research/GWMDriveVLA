@@ -1,0 +1,4 @@
+MODEL:
+  CONFIG:
+    PLANNER: sft
+    MODE: direct_planning

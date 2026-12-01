@@ -1,0 +1,8 @@
+Upstream: https://github.com/xiaomi-research/unidrivevla
+Pinned source: a93c175af893b35dc16618e659eca4d18bb1ec86
+Main source license: Apache-2.0 (LICENSE.txt); original file notices are retained.
+GWMDriveVLA integrates native recipes, model construction, temporal inputs,
+optimizer groups and outputs through the surrounding framework adapters.
+Nested VAE source retains taming-transformers MIT terms; see repository
+THIRD_PARTY_NOTICES.md and licenses/taming-transformers-MIT.txt.
+Model weights, VLM assets and datasets are obtained separately.

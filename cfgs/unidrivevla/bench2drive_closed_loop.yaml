@@ -1,0 +1,55 @@
+# Published UniDriveVLA 2B Stage-3 Bench2Drive closed-loop evaluation.
+RUN: {MODE: eval}
+DATA:
+  NAME: bench2drive
+  VERSION: v1
+  SPLIT: val
+  INPUTS: [images, calibration, ego_status, ego_pose, navigation]
+  TASKS:
+    planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+
+MODEL:
+  NAME: UniDriveVLA
+  RECIPE: bench2drive_stage3_2b_inference
+  ASSET_ROOT: weights/unidrivevla/bench2drive
+  ASSETS:
+    PROJECT_ROOT: .
+    VLM: Qwen3-VL-2B-Instruct
+  CHECKPOINT: UniDriveVLA_Stage3_Bench2drive_2B.pt
+  INTERVAL_SECONDS: 0.5
+
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+
+EVALUATION:
+  RUNTIME: simulation
+  SIMULATOR: bench2drive
+  MODE: closed_loop
+  TASKS:
+    - NAME: closed_loop
+      PROTOCOLS:
+        - NAME: official
+          VERSION: "1"
+          EXPECTED_ROUTE_COUNT: 220
+          ROUTE_METADATA: auto
+
+SIMULATOR:
+  NAME: carla
+  VERSION: "0.9.15"
+  ROOT: data/carla/CARLA_0.9.15
+  HOST: 127.0.0.1
+  OFFSCREEN: true
+  # Preserve CARLA's default camera appearance for benchmark comparisons.
+  QUALITY_LEVEL: Epic
+  STARTUP_TIMEOUT_SECONDS: 120
+  SHUTDOWN_TIMEOUT_SECONDS: 30
+  BASE_RPC_PORT: 30000
+  BASE_TM_PORT: 50000
+
+CLOSED_LOOP:
+  ROUTES: data/bench2drive/routes/bench2drive220.xml
+  RESUME: true
+  REPETITIONS: 1
+  WORKER_TIMEOUT_SECONDS: 86400

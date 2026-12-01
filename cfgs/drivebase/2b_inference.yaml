@@ -1,0 +1,22 @@
+RUN: {MODE: eval, SEED: 8101}
+DATA:
+  NAME: navsim
+  SPLIT: navtest
+  SOURCE:
+    TYPE: scene_log
+    LOG_PATH: data/navsim/logs/test
+    SENSOR_ROOT: data/navsim/sensor_blobs/test
+    HISTORY_FRAMES: 4
+    FUTURE_FRAMES: 8
+  INPUTS: [images, ego_status, ego_history, navigation]
+  TASKS:
+    planning: {FUTURE_STEPS: 8, INTERVAL_SECONDS: 0.5}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 0, SHUFFLE: false}
+MODEL:
+  NAME: DriveBase
+  ASSET_ROOT: weights/recogdrive
+  CHECKPOINT: ../../output/drivebase-2b-grpo/final.pt
+  VLM_PATH: ReCogDrive-VLM-2B
+  INTERVAL_SECONDS: 0.5
+  CONFIG: {VLM_SIZE: 2b, SAMPLING_METHOD: ddim, USE_CACHED_VLM: false, TRAIN_BACKBONE: false, GRPO: false, INFERENCE_STEPS: 3}

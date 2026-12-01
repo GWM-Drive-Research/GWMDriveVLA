@@ -1,0 +1,46 @@
+# UniDriveVLA nuScenes stage-1 2B (official no-cotraining recipe).
+RUN: {MODE: train}
+DATA:
+  NAME: NuScenesDataset
+  ROOT: data/nuscenes
+  SPLIT: train
+  SOURCE:
+    TYPE: unidrive_info
+    ANN_FILE: data/infos/nuscenes_infos_train.pkl
+  INPUTS: [images, lidar, calibration, ego_status, ego_pose, navigation]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+  TASKS:
+    planning: {FUTURE_STEPS: 6, INTERVAL_SECONDS: 0.5}
+    detection: {}
+    tracking: {}
+    map: {}
+    occupancy: {}
+DATALOADER:
+  BATCH_SIZE: 4
+  NUM_WORKERS: 4
+  SHUFFLE: true
+  TRAIN_SAMPLER: group_in_batch
+  SAMPLER_SEED: 0
+  SEQUENCES_SPLIT_NUM: 2
+  # Geometry from the selected official recipe; shared within each split sequence.
+  DATA_AUG_CONF:
+    H: 900
+    W: 1600
+    FINAL_DIM: [544, 960]
+    RESIZE_LIM: [0.6, 0.6]
+    BOT_PCT_LIM: [0.0, 0.0]
+    ROT_LIM: [-5.4, 5.4]
+    RAND_FLIP: true
+    ROT3D_RANGE: [0, 0]
+MODEL:
+  NAME: UniDriveVLA
+  RECIPE: nuscenes_stage1_2b
+  ASSET_ROOT: weights/unidrivevla/nuscenes
+  ASSETS:
+    VLM: Qwen3-VL-2B-Instruct
+    OCCVAE: occvae_latest.pth
+    DATA_INFOS: data/infos
+    DEEPSPEED: zero_configs/adam_zero1_bf16.json
+  OFFICIAL_DISTRIBUTED_TRAINING_PARITY: false
+  INTERVAL_SECONDS: 0.5
+TRAINER: {AMP: true, AMP_DTYPE: bfloat16, MODEL_DTYPE: bfloat16}

@@ -1,0 +1,7 @@
+# Merge after a model's complete NAVSIM experiment. Fill model-specific paths too.
+DATA:
+  SOURCE:
+    LOG_PATH: /datasets/navsim/logs/test
+    SENSOR_ROOT: /datasets/navsim/sensor_blobs/test
+MODEL:
+  ASSET_ROOT: /models/recogdrive

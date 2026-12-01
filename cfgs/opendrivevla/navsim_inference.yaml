@@ -1,0 +1,39 @@
+# OpenDriveVLA NAVSIM xy prediction using a separately generated UniAD feature cache.
+# No validated heading adapter is supplied for NAVSIM PDMS scoring.
+RUN: {MODE: inference}
+EVALUATION: {PREDICT_ONLY: true}
+DATA:
+  NAME: NAVSIMDataset
+  SPLIT: navtest
+  SOURCE:
+    TYPE: feature_cache
+    CACHE_ROOT: data/navsim/uniad_cache
+    TEMPLATE: "{token}.pkl"
+    REQUIRED: true
+    BASE:
+      TYPE: scene_log
+      LOG_PATH: data/navsim/logs/navtest
+      SENSOR_ROOT: data/navsim/sensor_blobs/navtest
+      HISTORY_FRAMES: 4
+      FUTURE_FRAMES: 10
+      LOAD_SENSORS: true
+  INPUTS: [images, ego_status, ego_history, navigation, navsim_feature]
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+  TASKS:
+    planning: {FUTURE_STEPS: 10, INTERVAL_SECONDS: 0.5}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 4, SHUFFLE: false}
+MODEL:
+  NAME: OpenDriveVLA
+  MODEL_PATH: weights/opendrivevla/OpenDriveVLA-checkpoint
+  FUTURE_STEPS: 10
+  INTERVAL_SECONDS: 0.5
+  MAX_NEW_TOKENS: 512
+  DEVICE_MAP: auto
+  ATTN_IMPLEMENTATION: sdpa
+  AUTOCAST_DTYPE: bfloat16
+TRAINER:
+  AMP: true
+  AMP_DTYPE: bfloat16
+  MODEL_DTYPE: bfloat16
+  MOVE_MODEL_TO_DEVICE: false
+  GRADIENT_ACCUMULATION_STEPS: 1
