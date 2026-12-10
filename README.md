@@ -3,6 +3,8 @@
 # GWMDriveVLA
 ### A unified framework for driving vision-language-action models
 
+[Paper (arXiv)](https://arxiv.org/abs/2611.40897) · [BibTeX](#citation)
+
 [Getting started](docs/0.get_started.md) · [Model zoo](docs/1.model_zoo.md) · [Data](docs/2.prepare_dataset.md) · [Evaluation](docs/5.evaluation.md)
 
 </div>
@@ -93,6 +95,20 @@ GWMDriveVLA/
 
 Original framework code is licensed under [Apache-2.0](LICENSE). Upstream components
 retain their respective licenses, detailed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Citation
+
+```bibtex
+@misc{fu2026gwmdrivevla,
+  title         = {{GWMDriveVLA}: A Comprehensive Benchmark for Driving Vision-Language-Action Models},
+  author        = {Pinhan Fu and Xianda Guo and Qian Zhou and Ruijie Luo and Jian Liang and Yanlun Peng and Mang Ye},
+  year          = {2026},
+  eprint        = {2611.40897},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2611.40897}
+}
+```
 
 ## Contributors
 
