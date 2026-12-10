@@ -96,20 +96,6 @@ GWMDriveVLA/
 Original framework code is licensed under [Apache-2.0](LICENSE). Upstream components
 retain their respective licenses, detailed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Citation
-
-```bibtex
-@misc{fu2026gwmdrivevla,
-  title         = {{GWMDriveVLA}: A Comprehensive Benchmark for Driving Vision-Language-Action Models},
-  author        = {Pinhan Fu and Xianda Guo and Qian Zhou and Ruijie Luo and Jian Liang and Yanlun Peng and Mang Ye},
-  year          = {2026},
-  eprint        = {2611.40897},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.CV},
-  url           = {https://arxiv.org/abs/2611.40897}
-}
-```
-
 ## Contributors
 
 - [Pinhan Fu (傅品翰)](https://scholar.google.com/citations?user=jsK0hcEAAAAJ&hl=zh-CN&oi=ao), [fupinhan168@163.com](mailto:fupinhan168@163.com)
@@ -134,3 +120,17 @@ retain their respective licenses, detailed in [THIRD_PARTY_NOTICES.md](THIRD_PAR
 The documentation and public experiment layout follow OpenStereo's concise
 landing-page and model-config organization. We thank all upstream authors and
 contributors whose work makes this unified framework possible.
+
+## Citation
+
+```bibtex
+@misc{fu2026gwmdrivevla,
+  title         = {{GWMDriveVLA}: A Comprehensive Benchmark for Driving Vision-Language-Action Models},
+  author        = {Pinhan Fu and Xianda Guo and Qian Zhou and Ruijie Luo and Jian Liang and Yanlun Peng and Mang Ye},
+  year          = {2026},
+  eprint        = {2611.40897},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2611.40897}
+}
+```
