@@ -1,6 +1,6 @@
 # Third-party notices
 
-License review date: **2026-11-30**. Original framework code uses Apache-2.0.
+Initial license review date: **2026-11-30**. Original framework code uses Apache-2.0.
 Upstream components retain their own terms and copyright notices; the root
 license does not relicense them. This review concerns source redistribution,
 not permission to distribute model weights, datasets or simulator assets.
@@ -9,7 +9,7 @@ not permission to distribute model weights, datasets or simulator assets.
 
 | Component | Source license | Included here | Evidence / disposition |
 |---|---|---|---|
-| AutoVLA | Academic Software License | No | [License](https://github.com/ucla-mobility/AutoVLA/blob/main/LICENSE); prohibits further transfer, including derivatives. Excluded from the OpenSource edition. |
+| AutoVLA | Academic Software License | Yes, with permission | [Upstream](https://github.com/ucla-mobility/AutoVLA), [retained license](gwmdrivevla/models/autovla/LICENSE) and [attribution](gwmdrivevla/models/autovla/NOTICE). The permission covers inclusion in this source release. The license governs downstream use. |
 | DriveMoE | No redistribution grant verified | No | [Upstream](https://github.com/Thinklab-SJTU/DriveMoE); pinned source e39df2f has no retained repository license; LICENSE / LICENSE.md / LICENSE.txt were not found upstream. No explicit redistribution grant was verified. Excluded from the OpenSource edition. |
 | OpenDriveVLA | Apache-2.0 | Yes | [License](https://github.com/DriveVLA/OpenDriveVLA/blob/10e8095bc618d508cb70cca37b6956ac4db6e9f3/LICENSE) |
 | UniDriveVLA | Apache-2.0 | Yes | [License](https://github.com/xiaomi-research/unidrivevla/blob/a93c175af893b35dc16618e659eca4d18bb1ec86/LICENSE.txt) |

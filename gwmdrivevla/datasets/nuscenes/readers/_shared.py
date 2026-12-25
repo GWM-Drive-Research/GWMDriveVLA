@@ -296,6 +296,32 @@ def _flatten_map(value):
     return {"vectors": value, "labels": np.zeros(len(value), dtype=np.int64)}
 
 
+def _autovla_images(raw, sensor_root):
+    aliases = (
+        ("CAM_FRONT", ("front_camera_paths", "front_camera")),
+        ("CAM_FRONT_LEFT", ("front_left_camera_paths", "left_camera_paths", "front_left_camera", "left_camera")),
+        ("CAM_FRONT_RIGHT", ("front_right_camera_paths", "right_camera_paths", "front_right_camera", "right_camera")),
+        ("CAM_BACK", ("back_camera_paths", "back_camera")),
+        ("CAM_BACK_LEFT", ("back_left_camera_paths", "back_left_camera")),
+        ("CAM_BACK_RIGHT", ("back_right_camera_paths", "back_right_camera")),
+    )
+    images = {}
+    for camera, keys in aliases:
+        values = first(raw, *keys)
+        if values is None:
+            continue
+        if not isinstance(values, (list, tuple)):
+            values = [values]
+        paths = []
+        for value in values:
+            path = Path(str(value))
+            if sensor_root is not None and not path.is_absolute():
+                path = sensor_root / path
+            paths.append(path.as_posix())
+        images[camera] = paths
+    return images
+
+
 def _class_index(name):
     normalized = name.split(".")[-1]
     if normalized == "human":

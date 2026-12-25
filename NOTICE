@@ -11,6 +11,9 @@ conversion, training/evaluation entry points and execution interfaces. Original
 copyright headers are retained. OpenStereo informed the documentation layout:
 https://github.com/XiandaGuo/OpenStereo
 
+AutoVLA source is included with permission from the AutoVLA team. See the
+Academic Software License and NOTICE under gwmdrivevla/models/autovla.
+
 WAM-Flow contains Meta Flow Matching under CC BY-NC 4.0. Its noncommercial
 restriction remains in force; see gwmdrivevla/models/wamflow/NOTICE and the embedded LICENSE.
 It does not replace the licenses of unrelated framework components.

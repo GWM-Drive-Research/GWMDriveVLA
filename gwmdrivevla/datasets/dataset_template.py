@@ -70,7 +70,7 @@ def _legacy_input_fields(config: Mapping[str, Any]) -> frozenset[str]:
             fields.update({"images", "calibration", "projection", "image_size"})
         if sensors.get("LIDAR"):
             fields.add("lidar")
-    if source_type in {"scene_log", "feature_cache"}:
+    if source_type in {"autovla_json", "scene_log", "feature_cache"}:
         fields.update({"images", "ego_status", "ego_history", "navigation_command"})
     if source_type in {
         "uniad_info",

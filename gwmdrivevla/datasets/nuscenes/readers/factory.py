@@ -29,6 +29,10 @@ def build_nuscenes_reader(config):
     source_type = str(source.get("TYPE", "raw")).lower()
     if source_type == "raw":
         return NuScenesRawReader(merged)
+    if source_type == "autovla_json":
+        from .autovla import AutoVLAJsonReader
+
+        return AutoVLAJsonReader(merged)
     if source_type == "opendrivevla":
         return OpenDriveVLAReader(merged)
     if source_type in {"info", "uniad_info", "unidrive_info", "official_info"}:

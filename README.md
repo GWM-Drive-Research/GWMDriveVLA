@@ -12,7 +12,7 @@
 GWMDriveVLA brings driving models into shared data, training and evaluation
 interfaces while retaining each model's native preprocessing, losses and decoding.
 
-The framework includes nine model integrations for training, trajectory prediction
+The framework includes ten model integrations for training, trajectory prediction
 and driving evaluation. See the [model zoo](docs/1.model_zoo.md) for supported routes.
 
 ## Highlights
@@ -55,6 +55,7 @@ steps are documented in the [model zoo](docs/1.model_zoo.md).
 
 | Model | Included route | Configuration |
 |---|---|---|
+| [AutoVLA](https://github.com/ucla-mobility/AutoVLA) | NAVSIM SFT/GRPO and PDMS evaluation; nuScenes open-loop prediction | [`autovla`](cfgs/autovla) |
 | [OpenDriveVLA](https://github.com/DriveVLA/OpenDriveVLA) | nuScenes training/prediction; NAVSIM feature-cache x/y prediction only | [`opendrivevla`](cfgs/opendrivevla) |
 | [UniDriveVLA](https://github.com/xiaomi-research/unidrivevla) | nuScenes perception/planning; Bench2Drive training/closed loop | [`unidrivevla`](cfgs/unidrivevla) |
 | DriveBase | 2B / 8B augmented IL and clean GRPO | [Recipes](cfgs/drivebase) |
@@ -95,6 +96,8 @@ GWMDriveVLA/
 
 Original framework code is licensed under [Apache-2.0](LICENSE). Upstream components
 retain their respective licenses, detailed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+AutoVLA is included with permission and retains its
+[Academic Software License](gwmdrivevla/models/autovla/LICENSE).
 
 ## Contributors
 

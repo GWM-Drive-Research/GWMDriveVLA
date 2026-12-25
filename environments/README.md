@@ -6,6 +6,7 @@ Create the environment for the model you want to run.
 
 | Profile | Use |
 |---|---|
+| [autovla.yaml](autovla.yaml) | AutoVLA and the Qwen2.5-VL runtime |
 | [drivebase.txt](drivebase.txt) | DriveBase / DriveBase+ native planner and InternVL |
 | [wamflow.txt](wamflow.txt) | Bundled WAM-Flow runtime |
 | [qwendrive.txt](qwendrive.txt) | Bundled Qwen-Drive planning runtime |
@@ -37,12 +38,25 @@ own Torch/CUDA stack: install the profile's Torch build first, then install
 WAM-Flow uses `wamflow.txt`, not the Qwen or DriveBase profile. Do not install
 all profiles into one environment.
 
+## AutoVLA
+
+```bash
+conda env create -f environments/autovla.yaml
+conda activate gwmdrivevla-autovla
+python -m pip install -e . --no-deps
+```
+
+The profile retains the original nuPlan NumPy pin. For NAVSIM PDMS and
+GRPO, install the NAVSIM devkit from the matching
+[AutoVLA checkout](https://github.com/ucla-mobility/AutoVLA#3-navsim-setup)
+and set its map and data paths as described upstream.
+
 ## NAVSIM readers and scoring
 
 The shared `scene_log` reader imports the external `navsim` package even when
 scoring is disabled. A `feature_cache` reader with `BASE.TYPE: scene_log` has the
-same requirement. The model profiles do not install the top-level NAVSIM/nuPlan
-packages: install compatible checkouts using the model's upstream installation
+same requirement. Install compatible NAVSIM and nuPlan checkouts where required,
+using the model's upstream installation
 instructions, including `python -m pip install -e /path/to/nuplan-devkit` and
 `python -m pip install -e /path/to/navsim`. Keep these packages in the selected
 model environment. DriveBase/DriveBase+ require NAVSIM v1.1; retain the model's

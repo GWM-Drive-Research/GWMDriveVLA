@@ -1,0 +1,13 @@
+AutoVLA
+-------
+
+Copyright 2026 UCLA Mobility Lab.
+Upstream source: https://github.com/ucla-mobility/AutoVLA
+Paper: https://arxiv.org/abs/2506.13757
+
+GWMDriveVLA includes this AutoVLA integration with permission from the
+AutoVLA team. AutoVLA source and its derivatives retain the Academic
+Software License in this directory.
+
+The integration adapts the package imports, configuration, data inputs,
+and training and inference entry points for GWMDriveVLA.

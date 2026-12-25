@@ -30,6 +30,10 @@ def build_navsim_reader(config):
         return NAVSIMQwenDriveJsonReader(merged)
     if source_type == "scene_log":
         return NAVSIMSceneReader(merged)
+    if source_type == "autovla_json":
+        from .autovla import NAVSIMAutoVLAJsonReader
+
+        return NAVSIMAutoVLAJsonReader(merged)
     if source_type == "feature_cache":
         return NAVSIMFeatureCacheReader(merged)
     raise DatasetConfigError(f"Unsupported NAVSIM Reader type: {source_type}")
