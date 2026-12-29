@@ -8,6 +8,7 @@ from .errors import DatasetConfigError, MissingDependencyError
 from .multimodal import MultimodalConversationDataset
 from .navsim import NAVSIMDataset
 from .nuscenes import NuScenesDataset
+from .physicalai import PhysicalAIDataset
 from .transformed import TransformedDataset
 from .transforms import build_dataset_transforms
 from gwmdrivevla.utils.config import experiment_data_config
@@ -17,6 +18,7 @@ DATASETS = {
     "multimodalconversation": MultimodalConversationDataset,
     "navsim": NAVSIMDataset,
     "nuscenes": NuScenesDataset,
+    "physicalai": PhysicalAIDataset,
 }
 
 

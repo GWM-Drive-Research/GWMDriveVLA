@@ -8,6 +8,15 @@ import numpy as np
 
 def sampling_overrides(profile):
     if profile=='official-compatible':return []
+    if profile=='alpamayo2edge-mtgs-transfer-v1':
+        # Real camera input extends two seconds into the past. Keep the transfer
+        # warmup explicit; the established baselines and official preset stay unchanged.
+        cameras = ','.join('{logical_id:'+name+',frame_interval_us:100000,height:1080,width:1920}'
+                           for name in ('CAM_F0','CAM_L0','CAM_L1','CAM_L2','CAM_R0','CAM_R1','CAM_R2','CAM_B0'))
+        return ['++runtime.simulation_config.force_gt_duration_us=2000000',
+                '++runtime.simulation_config.skip_driver_during_force_gt=true',
+                '++runtime.simulation_config.pose_reporting_interval_us=100000',
+                '++runtime.simulation_config.cameras=['+cameras+']']
     if profile=='unidrivevla-history-warmup-v1':
         # Trajdata MTGS begins with only 0/17ms poses. The frozen Stage2
         # requires two seconds of real history; this explicit experiment

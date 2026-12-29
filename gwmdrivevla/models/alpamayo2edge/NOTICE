@@ -1,0 +1,8 @@
+GWMDriveVLA Alpamayo 2 Edge adapter, 2026-12-03.
+Original framework glue: CPU-preserving input packaging, dataset integration,
+lazy SDK loading and native XYZ/rotation to planning-output conversion.
+The numerical model, preprocessing and sampler are supplied by the external
+NVIDIA SDK, pinned at 02f55a7aeabc1a2b9f7a80445c08e40bddc89f5e.
+SDK: https://github.com/NVlabs/alpamayo2-edge (Apache-2.0).
+Weights: https://huggingface.co/nvidia/Alpamayo2-Edge (OpenMDW-1.1).
+No weights or gated data are included in this adapter.

@@ -19,6 +19,7 @@ not permission to distribute model weights, datasets or simulator assets.
 | Qwen-Drive | Apache-2.0 | Yes | [License](https://github.com/QwenLM/Qwen-Drive-1.0/blob/28091c1532e869bc7aee91fc0aef6b3e6fd0b2e0/LICENSE); necessary planning source bundled; weights external. |
 | WAM-Flow | Mixed Apache-2.0 / CC BY-NC 4.0 / MIT | Yes, under component terms | Root Apache-2.0; embedded [Meta Flow Matching](gwmdrivevla/models/wamflow/native/flow_matching/LICENSE) is CC BY-NC 4.0 (noncommercial); Janus-derived files are MIT. Original licenses, attribution and modification notices are retained. The complete runtime is not licensed under Apache-2.0 alone. |
 | TransFuser / AlpaSim | Apache-2.0 | Yes | [License](https://github.com/NVlabs/alpasim/blob/20235345d7ea9eed5d5156099cf219cd35b2e4dc/e2e_challenge/sample_submission_simscale_navsim_transfuser/navsim_transfuser_challenge/simscale_ltf/LICENSE); [SimScale license](https://github.com/OpenDriveLab/SimScale/blob/main/LICENSE) and retained model-local license also apply. |
+| Alpamayo 2 Edge | Apache-2.0 code; OpenMDW-1.1 weights | Framework adapter only; SDK and assets external | [Official SDK](https://github.com/NVlabs/alpamayo2-edge/tree/02f55a7aeabc1a2b9f7a80445c08e40bddc89f5e); [model card and weight terms](https://huggingface.co/nvidia/Alpamayo2-Edge). PhysicalAI-AV access and data terms apply separately. |
 
 
 ## Bundled dependencies and modifications

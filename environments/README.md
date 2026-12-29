@@ -9,6 +9,7 @@ Create the environment for the model you want to run.
 | [drivebase.txt](drivebase.txt) | DriveBase / DriveBase+ native planner and InternVL |
 | [wamflow.txt](wamflow.txt) | Bundled WAM-Flow runtime |
 | [qwendrive.txt](qwendrive.txt) | Bundled Qwen-Drive planning runtime |
+| [alpamayo2edge.txt](alpamayo2edge.txt) | External official Alpamayo 2 Edge SDK; isolated Python 3.12 |
 | [opendrivevla.yaml](opendrivevla.yaml) | OpenDriveVLA native dependencies |
 | [unidrivevla.yaml](unidrivevla.yaml) | UniDriveVLA native dependencies |
 

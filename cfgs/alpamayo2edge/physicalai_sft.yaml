@@ -1,0 +1,11 @@
+RUN: {MODE: train}
+DATA:
+  NAME: physicalai
+  SPLIT: train
+  SOURCE:
+    ROOT: data/physicalai
+MODEL:
+  NAME: Alpamayo2Edge
+  ASSET_ROOT: weights/Alpamayo2-Edge
+TRAINER:
+  NPROC_PER_NODE: 8
