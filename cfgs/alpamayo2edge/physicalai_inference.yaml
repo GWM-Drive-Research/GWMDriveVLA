@@ -1,0 +1,23 @@
+RUN: {MODE: eval, SEED: 43}
+DATA:
+  NAME: physicalai
+  SPLIT: evaluation
+  SOURCE:
+    PATH: data/physicalai/evaluation_manifest.jsonl
+  INPUTS: [physicalai]
+  TASKS: {}
+  TRANSFORMS: {TRAIN: [], EVAL: []}
+DATALOADER: {BATCH_SIZE: 1, NUM_WORKERS: 0, SHUFFLE: false}
+MODEL:
+  NAME: Alpamayo2Edge
+  ASSET_ROOT: weights/Alpamayo2-Edge
+  CONFIG:
+    REVISION: f8951d095de3589b3face1dec3f4394c8ecedb38
+    LOCAL_FILES_ONLY: true
+    DTYPE: bfloat16
+    ATTN_IMPLEMENTATION: sdpa
+    NUM_TRAJ_SAMPLES: 1
+    DIFFUSION_STEPS: 10
+    MAX_GENERATION_LENGTH: 256
+    SEED: 43
+TRAINER: {AMP: false, MOVE_MODEL_TO_DEVICE: true}

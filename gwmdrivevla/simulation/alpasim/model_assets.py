@@ -40,19 +40,32 @@ def manifest_sha(manifest: dict) -> str:
 
 
 def validate_model_config(name, config, *, checkpoint_role='self_trained_stage2'):
+    if name == 'alpamayo2edge':
+        from gwmdrivevla.models.alpamayo2edge.alpamayo2edge import validate_config
+        validate_config(config)
+        if checkpoint_role != 'official_pretrained':
+            raise ValueError('Edge requires its official pretrained checkpoint')
+        return
     if name != 'unidrivevla':
         raise ValueError('unsupported online model in this distribution')
 
 
 def validate_assets(manifest: dict) -> str:
     name = manifest.get("model_name")
-    expected = {"unidrivevla": (6, .5, {"vlm", "tokenizer", "occvae"})}
+    expected = {"unidrivevla": (6, .5, {"vlm", "tokenizer", "occvae"}),
+                "alpamayo2edge": (64, .1, {"weight_shard_1", "config", "tokenizer", "processor"})}
     if name not in expected or manifest.get("schema_version") != 1:
         raise ValueError("unsupported online model manifest")
     steps, interval, roles = expected[name]
     role=manifest.get('checkpoint_role')
     released={'unidrivevla':'released_stage3_overlay'}
-    if role==released[name]:
+    if name=='alpamayo2edge':
+        from .policies.alpamayo2edge import observation_requirements
+        if role!='official_pretrained' or manifest.get('online_contract')!='alpamayo2edge-mtgs-transfer-v1':
+            raise ValueError('Edge MTGS transfer contract must be explicit')
+        if manifest.get('requirements')!=observation_requirements():
+            raise ValueError('Edge observed history or forecast grid differs')
+    elif role==released[name]:
         if manifest.get('online_contract')!='released-causal-v1':
             raise ValueError('released checkpoint requires an explicit causal online contract')
         roles={'stage1','tokenizer','occvae','anchors'}
@@ -64,7 +77,7 @@ def validate_assets(manifest: dict) -> str:
         raise ValueError('incompatible frozen online runtime')
     if (
         manifest.get("future_steps") != steps or manifest.get("interval_seconds") != interval or
-        manifest.get("predict_api") not in {"infer_closed_loop", "forward_get_predictions"} or
+        manifest.get("predict_api") not in ({"native_edge_forward"} if name=='alpamayo2edge' else {"infer_closed_loop", "forward_get_predictions"}) or
         manifest.get("reset_api") not in {"reset_closed_loop", "new_worker_per_session"}):
         raise ValueError("incompatible frozen online runtime")
     composite = manifest.get("composite_files", [])

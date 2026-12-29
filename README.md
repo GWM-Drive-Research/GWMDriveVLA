@@ -50,8 +50,9 @@ install the [profile](environments/README.md) for the model you use.
 
 ## Model Zoo
 
-Supported experiment routes, required checkpoints, dependencies and reproduction
-steps are documented in the [model zoo](docs/1.model_zoo.md).
+The [model zoo](docs/1.model_zoo.md) lists supported routes, checkpoints and setup
+instructions. See [benchmark results](docs/8.benchmark_results.md) for scores,
+rankings and evaluation coverage.
 
 | Model | Included route | Configuration |
 |---|---|---|
@@ -64,6 +65,7 @@ steps are documented in the [model zoo](docs/1.model_zoo.md).
 | [Qwen-Drive](https://github.com/QwenLM/Qwen-Drive-1.0) | Bundled native SFT/RL checkpoint inference | [`qwendrive`](cfgs/qwendrive) |
 | [WAM-Flow](https://github.com/fudan-generative-vision/WAM-Flow) | Bundled native NAVSIM inference | [`wamflow`](cfgs/wamflow) |
 | [TransFuser / AlpaSim](https://github.com/NVlabs/alpasim) | SimScale Latent TransFuser inference and AlpaSim bridge | [model source](gwmdrivevla/models/transfuser) |
+| [Alpamayo 2 Edge](https://github.com/NVlabs/alpamayo2-edge) | Official PhysicalAI-AV trajectory SFT and inference; AlpaSim MTGS adapter | [`alpamayo2edge`](cfgs/alpamayo2edge) |
 
 ## Documentation
 
@@ -72,6 +74,7 @@ steps are documented in the [model zoo](docs/1.model_zoo.md).
 - [Dataset preparation](docs/2.prepare_dataset.md)
 - [Configuration and distributed execution](docs/3.detailed_config.md)
 - [DriveBase / DriveBase+ reproduction](docs/6.drivebase.md)
+- [Alpamayo 2 Edge training and inference](docs/7.alpamayo2edge.md)
 - [Adding a model](docs/4.how_to_create_your_model.md)
 - [Open-loop and closed-loop evaluation](docs/5.evaluation.md)
 

@@ -1,0 +1,5 @@
+# Isolated Python 3.12 only. Do not upgrade an existing model environment.
+# Install the checked-out official SDK offline with: pip install /path/to/upstream
+# Or, where GitHub is reachable, use this pinned official source:
+alpamayo2-edge @ git+https://github.com/NVlabs/alpamayo2-edge.git@02f55a7aeabc1a2b9f7a80445c08e40bddc89f5e
+physical-ai-av==0.2.0

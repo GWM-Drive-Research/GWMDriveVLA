@@ -212,7 +212,11 @@ class GenericOnlineDriver(egodriver_pb2_grpc.EgodriverServiceServicer):
                     "anchor_to_local":obs.anchor_to_local.tolist(),
                     "route_xyz_local":obs.route_xyz_local.tolist() if obs.route_xyz_local is not None else None,
                     "inference_seconds":time.monotonic()-started,"prediction_end_seconds":float(prediction.sample_times_s[-1])})
-                return ego.DriveResponse(trajectory=trajectory)
+                response = ego.DriveResponse(trajectory=trajectory)
+                if getattr(self.policy, "manifest", {}).get("model_name") == "alpamayo2edge":
+                    # Edge returns one sample. Expose that same forecast to MinADE.
+                    response.debug_info.sampled_trajectories.add().CopyFrom(trajectory)
+                return response
             except Exception as exc:
                 counters["inference_error"]+=1
                 if isinstance(exc,TimeoutError):counters["deadline_miss"]+=1
