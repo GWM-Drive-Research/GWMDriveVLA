@@ -68,55 +68,31 @@ steps are documented in the [model zoo](docs/1.model_zoo.md).
 
 ## Benchmark Results
 
-### NAVSIM · Robustness
+Rankings cover models with integrations in this repository. Each table uses
+one evaluation protocol and identifies the score used to rank the runs.
 
-**DriveBase+ leads with 90.78 mean PDMS across the five primary corruptions.**
-Evaluation covers 12,146 navtest tokens from 136 logs, NAVSIM v1.1, one 4-second
-trajectory per input. The five corruptions are blur, dimming, motion blur,
-JPEG compression and Gaussian noise. Weather results are in the paper.
+### NAVSIM · Planning and robustness
+
+**DriveBase+ reaches 91.27 clean PDMS and 90.78 mean PDMS across five
+corruptions.** The evaluation covers 12,146 navtest tokens from 136 logs
+using NAVSIM v1.1 and one 4-second trajectory per input. The ranking uses
+mean PDMS under blur, dimming, motion blur, JPEG compression and Gaussian noise.
 
 | Rank | Method | Five-corruption PDMS ↑ | Clean PDMS ↑ | Seen drop ↓ | Unseen drop ↓ |
 |---:|---|---:|---:|---:|---:|
-| 1 | DriveBase+ | **90.78** | **91.27** | 0.31 | **0.60** |
-| 2 | Equal-update control | 90.64 | 91.23 | 0.48 | 0.67 |
-| 3 | DriveBase-8B | 90.62 | 91.24 | 0.52 | 0.68 |
-| 4 | DriveBase (2B) | 90.07 | 91.05 | 0.84 | 1.07 |
-| 5 | ReCogDrive-8B RL | 89.93 | 90.91 | 1.09 | 0.89 |
-| 6 | DriveWAM | 88.86 | 90.08 | 1.84 | 0.82 |
-| 7 | ReCogDrive-2B RL | 88.76 | 90.71 | 1.94 | 1.95 |
-| 8 | Qwen-Drive RL | 88.62 | 90.50 | 1.44 | 2.18 |
-| 9 | WAM-Flow | 88.49 | 90.35 | 2.25 | 1.60 |
-| 10 | OneVL | 87.96 | 88.93 | 1.35 | 0.72 |
-| 11 | NoRD RL | 84.59 | 85.80 | 1.87 | 0.77 |
-| 12 | AutoVLA | 83.92 | 89.48 | 7.18 | 4.48 |
+| 1 | DriveBase+ | **90.78** | **91.27** | **0.31** | **0.60** |
+| 2 | DriveBase-8B | 90.62 | 91.24 | 0.52 | 0.68 |
+| 3 | DriveBase (2B) | 90.07 | 91.05 | 0.84 | 1.07 |
+| 4 | ReCogDrive-2B RL | 88.76 | 90.71 | 1.94 | 1.95 |
+| 5 | Qwen-Drive RL | 88.62 | 90.50 | 1.44 | 2.18 |
+| 6 | WAM-Flow | 88.49 | 90.35 | 2.25 | 1.60 |
 
-[GWMDriveVLA Table 2: model comparison and training ablations](https://arxiv.org/html/2611.40897v1#S4.T2)
-
-### NAVSIM · Clean planning
-
-Selected published single-sample VLA results on clean navtest.
-Evaluation covers 12,146 tokens, NAVSIM v1.1 PDMS, one predicted trajectory per input.
-
-| Rank | Method | Clean PDMS ↑ |
-|---:|---|---:|
-| 1 | DynVLA | **91.70** |
-| 2 | LaST-VLA-8B | 91.30 |
-| 3 | DriveBase+ | 91.27 |
-| 4 | LaST-VLA-2B | 91.10 |
-| 5 | DriveBase (2B) | 91.05 |
-| 6 | ReCogDrive-2B | 90.80 |
-| 7 | DriveTeach-VLA | 90.40 |
-| 8= | AdaThinkDrive | 90.30 |
-| 8= | WAM-Flow | 90.30 |
-| 10 | AutoVLA | 89.10 |
-
-[DynVLA Table 1](https://arxiv.org/html/2603.11041v2),
-[GWMDriveVLA Table 10](https://arxiv.org/html/2611.40897v1#A6.T10)
+[GWMDriveVLA Table 2](https://arxiv.org/html/2611.40897v1#S4.T2)
 
 ### nuScenes · Open-loop planning
 
-**OpenDriveVLA-0.5B has the lowest mean L2 in the framework comparison at 0.34 m.**
-Evaluation covers 6,019 validation samples, ST-P3 protocol, L2 averaged over 1, 2 and 3 s.
+**OpenDriveVLA-0.5B reaches 0.34 m mean L2.** The ST-P3 evaluation covers
+6,019 validation examples and averages L2 at 1, 2 and 3 seconds.
 
 | Rank | Method | 1 s L2 ↓ | 2 s L2 ↓ | 3 s L2 ↓ | Mean L2 ↓ | Paper mean L2 ↓ |
 |---:|---|---:|---:|---:|---:|---:|
@@ -127,81 +103,53 @@ Evaluation covers 6,019 validation samples, ST-P3 protocol, L2 averaged over 1, 
 
 ### Bench2Drive · Closed-loop driving
 
-**AlignDrive leads the public leaderboard at 89.07 Driving Score.**
-Evaluation covers 220 CARLA routes. The public top five and GWMDriveVLA comparison use
-the benchmark's Driving Score. Success rate is shown for the project runs.
+**UniDriveVLA leads with a Driving Score of 76.99.** Both runs cover 220
+routes in CARLA 0.9.15.
 
-| Public rank | Method | Driving Score ↑ |
-|---:|---|---:|
-| 1 | AlignDrive | **89.07** |
-| 2 | BridgeDrive | 86.87 |
-| 3 | HiP-AD | 86.77 |
-| 4 | R2SE | 86.28 |
-| 5 | SimLingo-Base (CarLLaVa) | 85.94 |
-
-| Project rank | Method | Driving Score ↑ | Success rate ↑ | Run |
+| Rank | Method | Driving Score ↑ | Success rate ↑ | Evaluated checkpoint |
 |---:|---|---:|---:|---|
-| 1 | UniDriveVLA | **76.99** | **49.55%** | Released checkpoint |
-| 2 | MindDrive | 74.97 | **49.55%** | Framework imitation learning |
-| 3 | DriveMoE | 73.84 | 49.09% | Framework |
+| 1 | UniDriveVLA | **76.99** | 49.55% | Released weights |
+| 2 | MindDrive | 74.97 | 49.55% | Imitation learning, GWMDriveVLA paper |
 
-[Official Bench2Drive leaderboard](https://carlaleaderboard-bench2drive.hf.space/),
-[GWMDriveVLA Table 9](https://arxiv.org/html/2611.40897v1#A5.T9)
+[GWMDriveVLA Table 9](https://arxiv.org/html/2611.40897v1#A5.T9),
+[Available routes](docs/1.model_zoo.md)
 
 ### AlpaSim · nuPlan/MTGS closed loop
 
-**LaDrive+ leads the published comparison below at 94.5/100. Alpamayo 2 Edge
-leads the GWMDriveVLA runs at 84.45/100.** Rank is by mean scene score.
+**Alpamayo 2 Edge leads with a mean scene score of 84.45/100.** Both rows use
+the same 1,470-scene evaluation subset from the 1,485-scene nuPlan/MTGS
+roster. Each run uses its model's history and inference cadence.
 
-| Published rank | Method | Mean scene score ↑ | Scope |
-|---:|---|---:|---|
-| 1 | LaDrive+ | **94.50 / 100** | LaDrive protocol, 1,485 scenes |
-| 2 | LaDrive, V-JEPA 2.1-L | 94.40 / 100 | LaDrive protocol, 1,485 scenes |
-| 3 | LaDrive, DINOv2-B | 92.70 / 100 | LaDrive protocol, 1,485 scenes |
-
-The GWMDriveVLA runs use each model's history and
-inference cadence. The scores below cover the 1,470 scenes completed by all
-three models on the 1,485-scene nuPlan/MTGS roster.
-
-| Project rank | Method | Mean scene score ↑ | Driving passes ↑ |
+| Rank | Method | Mean scene score ↑ | Driving passes ↑ |
 |---:|---|---:|---:|
 | 1 | Alpamayo 2 Edge | **84.45 / 100** | **84.49% (1,242/1,470)** |
 | 2 | UniDriveVLA Stage 3 | 63.84 / 100 | 64.97% (955/1,470) |
-| 3 | DriveMoE H10 | 48.47 / 100 | 82.38% (1,211/1,470) |
 
-[LaDrive Table 2](https://arxiv.org/html/2612.25437v1#S4.T2),
 [Alpamayo 2 Edge setup](docs/7.alpamayo2edge.md)
 
 ### PhysicalAI-AV · Open-loop planning
 
-Public PhysicalAI-AV 26.11 split, six sampled trajectories per example.
-Ranks use the SDPA runs within each forecast horizon. The official-code
-FlashAttention 2 retest used SDPA in the Super and 1.5 action experts.
+The Alpamayo 2 Edge released checkpoint was evaluated at 5 seconds with six
+sampled trajectories on the public 26.11 split. The reported NVIDIA result
+uses the model card's evaluation set.
 
-| Horizon rank | Model | Horizon | SDPA minADE@6 ↓ | FA2 retest minADE@6 ↓ | Measured examples | NVIDIA minADE@6 ↓ | NVIDIA examples |
-|---|---|---:|---:|---:|---:|---:|---:|
-| 5 s · 1 | Alpamayo 2 Edge | 5.0 s | **0.5316 m** | 0.5379 m | 1,434 | 0.52 m | 1,392 |
-| 6.4 s · 1 | Alpamayo 2 Super | 6.4 s | **0.9562 m** | 0.9655 m | 1,434 | 0.911 m | 1,434 |
-| 6.4 s · 2 | Alpamayo 1.5 | 6.4 s | 0.9571 m | 0.9622 m | 1,434 | 0.916 m | 1,434 |
+| Method | Run | Examples | minADE@6 ↓ |
+|---|---|---:|---:|
+| Alpamayo 2 Edge | Released checkpoint, SDPA | 1,434 | 0.5316 m |
+| Alpamayo 2 Edge | NVIDIA code, FlashAttention 2 | 1,434 | 0.5379 m |
+| Alpamayo 2 Edge | NVIDIA model card | 1,392 | 0.52 m |
 
-**Edge trajectory fine-tuning cut minADE@6 by 14.02%, from 1.1066 m to
-0.9515 m.** This comparison uses 1,055 held-out PhysicalAI-AV validation examples,
-a 6.4 s horizon, sampling seeds 42 and 43, and three epochs of joint trajectory SFT.
+**Three epochs of Edge trajectory fine-tuning reduced minADE@6 by 14.02%.**
+The ranking below uses the same 1,055 held-out examples, 6.4-second horizon
+and sampling seeds 42 and 43 for both checkpoints.
 
-[NVIDIA Edge](https://huggingface.co/nvidia/Alpamayo2-Edge#evaluation-dataset),
-[NVIDIA Super](https://huggingface.co/nvidia/Alpamayo2-Super#evaluation-dataset),
-[NVIDIA Alpamayo 1.5](https://huggingface.co/nvidia/Alpamayo-1.5-10B#evaluation-dataset),
+| Rank | Alpamayo 2 Edge checkpoint | minADE@6 ↓ |
+|---:|---|---:|
+| 1 | After three SFT epochs | **0.9515 m** |
+| 2 | Released checkpoint | 1.1066 m |
+
+[NVIDIA Edge model card](https://huggingface.co/nvidia/Alpamayo2-Edge#evaluation-dataset),
 [Official SFT and framework setup](docs/7.alpamayo2edge.md)
-
-### AlpaSim · NuRec closed loop
-
-The benchmark scores kilometers per at-fault incident over 875 reconstructed
-scenes, with three runs per scene. FlowRDM reports **17.55 ± 3.46 km** for its held-out model on the public
-preset. NVIDIA reports **12.99 ± 0.63 km** for Edge on the public preset and
-**15.15 ± 0.04 km** with its per-scene routes.
-
-[FlowRDM held-out evaluation](https://huggingface.co/epfl-vita/flowrdm-weights/blob/main/driving/README.md),
-[NVIDIA Edge model card](https://huggingface.co/nvidia/Alpamayo2-Edge)
 
 ## Documentation
 
