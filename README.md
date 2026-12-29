@@ -121,6 +121,7 @@ AutoVLA is included with permission and retains its
 [Qwen-Drive](https://github.com/QwenLM/Qwen-Drive-1.0) &nbsp;
 [WAM-Flow](https://github.com/fudan-generative-vision/WAM-Flow) &nbsp;
 [SimScale](https://github.com/OpenDriveLab/SimScale) &nbsp;
+[Alpamayo 2 Edge](https://github.com/NVlabs/alpamayo2-edge) &nbsp;
 [AlpaSim](https://github.com/NVlabs/alpasim)
 
 The documentation and public experiment layout follow OpenStereo's concise
