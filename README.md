@@ -116,14 +116,16 @@ routes in CARLA 0.9.15.
 
 ### AlpaSim · nuPlan/MTGS closed loop
 
-**Alpamayo 2 Edge leads with a mean scene score of 84.45/100.** Both rows use
+**Alpamayo 2 Edge leads with a mean scene score of 84.45/100.** All three runs use
 the same 1,470-scene evaluation subset from the 1,485-scene nuPlan/MTGS
-roster. Each run uses its model's history and inference cadence.
+roster. Each run uses its model's history and inference cadence. DriveMoE H10
+was evaluated with the earlier v2 integration.
 
 | Rank | Method | Mean scene score ↑ | Driving passes ↑ |
 |---:|---|---:|---:|
 | 1 | Alpamayo 2 Edge | **84.45 / 100** | **84.49% (1,242/1,470)** |
 | 2 | UniDriveVLA Stage 3 | 63.84 / 100 | 64.97% (955/1,470) |
+| 3 | DriveMoE H10 | 48.47 / 100 | 82.38% (1,211/1,470) |
 
 [Alpamayo 2 Edge setup](docs/7.alpamayo2edge.md)
 
