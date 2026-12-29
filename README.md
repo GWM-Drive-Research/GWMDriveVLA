@@ -50,8 +50,9 @@ install the [profile](environments/README.md) for the model you use.
 
 ## Model Zoo
 
-Supported experiment routes, required checkpoints, dependencies and reproduction
-steps are documented in the [model zoo](docs/1.model_zoo.md).
+The [model zoo](docs/1.model_zoo.md) lists supported routes, checkpoints and setup
+instructions. See [benchmark results](docs/8.benchmark_results.md) for scores,
+rankings and evaluation coverage.
 
 | Model | Included route | Configuration |
 |---|---|---|
@@ -65,10 +66,6 @@ steps are documented in the [model zoo](docs/1.model_zoo.md).
 | [WAM-Flow](https://github.com/fudan-generative-vision/WAM-Flow) | Bundled native NAVSIM inference | [`wamflow`](cfgs/wamflow) |
 | [TransFuser / AlpaSim](https://github.com/NVlabs/alpasim) | SimScale Latent TransFuser inference and AlpaSim bridge | [model source](gwmdrivevla/models/transfuser) |
 | [Alpamayo 2 Edge](https://github.com/NVlabs/alpamayo2-edge) | Official PhysicalAI-AV trajectory SFT and inference; AlpaSim MTGS adapter | [`alpamayo2edge`](cfgs/alpamayo2edge) |
-
-## Benchmark Results
-
-[Benchmarks, rankings and evaluation coverage](docs/8.benchmark_results.md)
 
 ## Documentation
 
