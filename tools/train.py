@@ -41,6 +41,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--seed", type=int, help="override RUN.SEED (training default: 42)")
     parser.add_argument("--checkpoint-every-steps", type=int, default=0)
+    parser.add_argument(
+        "--print-config", action="store_true",
+        help="resolve and print the official Alpamayo 2 Edge training configuration",
+    )
     return parser
 
 
@@ -87,7 +91,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.checkpoint_every_steps < 0:
         raise ValueError("checkpoint-every-steps must be non-negative")
     config = normalized_config(load_configs(args.config))
-    if config.get('MODEL', {}).get('NAME', '').lower() in {'drivebase', 'drivebaseplus'} and 'REPRODUCTION' in config:
+    model_name = str(config.get("MODEL", {}).get("NAME", "")).lower()
+    if model_name == "alpamayo2edge":
+        from gwmdrivevla.models.alpamayo2edge.training import build_command, launch, validate_environment
+
+        if args.checkpoint_every_steps:
+            raise ValueError("Alpamayo 2 Edge uses the official epoch checkpoint schedule")
+        command = build_command(
+            config, args.output_dir, resume=args.resume, max_steps=args.max_steps,
+            epochs=args.epochs, seed=args.seed, print_config=args.print_config,
+        )
+        validate_environment(print_config=args.print_config)
+        if not args.print_config:
+            claim_training_output(config, args.output_dir.expanduser())
+        return launch(command)
+    if args.print_config:
+        raise ValueError("--print-config is supported by the Alpamayo 2 Edge training route")
+    if model_name in {"drivebase", "drivebaseplus"} and "REPRODUCTION" in config:
         from gwmdrivevla.models.drivebase.training import run
         if args.seed is not None: config.setdefault('RUN', {})['SEED'] = args.seed
         run(config, args.output_dir, resume=args.resume, max_steps=args.max_steps, epochs=args.epochs)

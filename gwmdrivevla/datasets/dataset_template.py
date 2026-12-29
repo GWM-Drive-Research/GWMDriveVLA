@@ -19,6 +19,7 @@ except ImportError:
 
 
 _INPUT_ALIASES = {
+    "physicalai": {"physicalai_native"},
     "camera": {"images"},
     "cameras": {"images"},
     "images": {"images"},

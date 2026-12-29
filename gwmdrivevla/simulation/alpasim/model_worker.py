@@ -87,7 +87,16 @@ def load_policy(manifest, sha):
     finally: torch.nn.Module.load_state_dict = original
     model.eval()
     processor = build_processor(config,model=model)
-    if manifest['model_name'] == 'unidrivevla':
+    if manifest['model_name'] == 'alpamayo2edge':
+        from .policies.alpamayo2edge import Alpamayo2EdgePolicy
+        counts={k:len(model.loading_info.get(k,[])) for k in ('missing_keys','unexpected_keys','mismatched_keys','error_msgs')}
+        if any(counts.values()):
+            raise ValueError('Native Edge checkpoint did not load strictly')
+        report={'loader':'official_alpamayo2_edge','strict_complete_load':True,**counts,
+                'input_contract':'alpamayo2edge-mtgs-transfer-v1',
+                'official_NuRec_reproduction':False}
+        policy=Alpamayo2EdgePolicy(model,processor,manifest,sha)
+    elif manifest['model_name'] == 'unidrivevla':
         from .policies.unidrivevla import UniDriveVLAPolicy
         report = _jsonable(model.native_model._gwmdrivevla_checkpoint_load_report)
         if not report.get('matched') or any(report.get(k) for k in ('missing','unexpected','mismatched_shape')):

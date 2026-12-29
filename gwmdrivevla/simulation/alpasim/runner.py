@@ -24,13 +24,15 @@ def build_plan(config, checkpoint=None):
     config = normalized_config(config)
     options = config.get("ALPASIM", {})
     model_name = str(config.get("MODEL", {}).get("NAME", "")).lower()
-    if model_name not in {"transfuser", "unidrivevla"}:
+    if model_name not in {"transfuser", "unidrivevla", "alpamayo2edge"}:
         raise ValueError("unsupported AlpaSim model")
     profile = str(options.get("PROFILE", "official-compatible"))
-    if profile not in {"official-compatible", "unidrivevla-history-warmup-v1"}:
+    if profile not in {"official-compatible", "unidrivevla-history-warmup-v1", "alpamayo2edge-mtgs-transfer-v1"}:
         raise ValueError("unsupported AlpaSim sampling profile")
     if ((profile == 'unidrivevla-history-warmup-v1' and model_name != 'unidrivevla')):
         raise ValueError('sampling profile belongs to a different frozen model')
+    if (profile == 'alpamayo2edge-mtgs-transfer-v1') != (model_name == 'alpamayo2edge'):
+        raise ValueError('Edge MTGS requires its explicit transfer profile')
     if model_name != "transfuser" and not options.get("MANIFEST"):
         raise ValueError("online model requires ALPASIM.MANIFEST")
     mode = str(options.get("MODE", "probe")).lower()
